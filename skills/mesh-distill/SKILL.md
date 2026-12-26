@@ -1,6 +1,6 @@
 ---
 name: mesh-distill
-description: Run idle-GPU Mixture-of-Agents (MoA) distillation with the mesh-distill plugin or CLI: inspect/prune captures, prepare redacted SFT/DPO datasets, plan/run/monitor preemptible LoRA/DPO training jobs, grade models, evaluate Go/No-Go gates, promote/rollback GGUFs, and verify bundle manifests.
+description: "Run idle-GPU Mixture-of-Agents (MoA) distillation with the mesh-distill plugin or CLI: inspect/prune captures, prepare redacted SFT/DPO datasets, plan/run/monitor preemptible LoRA/DPO training jobs, grade models, evaluate Go/No-Go gates, promote/rollback GGUFs, and verify bundle manifests."
 ---
 
 # mesh-distill
@@ -11,7 +11,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 
 - **Yield to foreground inference:** Keep `allow_inference_observation = true` on `[[plugin]]` (with `preempt_on_inference = true` in `[plugin.settings]`) so active GPU workers terminate immediately when local inference starts and hold 0 MB idle VRAM.
 - **Gate every promotion:** Promote a candidate GGUF only through `promote` / `promote_job` after comparing unmodified baseline vs. candidate reports on the same held-out suite (`GO` verdict required). Keep `rollback` available via `slot_status`.
-- **Prevent eval leakage and secret spills:** Keep secret redaction active (`--secret-policy redact` or `drop`) on `prepare` / `ingest` / `capture prune`, and pass `--holdout-tasks` whenever preparing `--open-traffic` captures so held-out prompts are blocked from training data.
+- **Prevent eval leakage and secret spills:** Keep secret redaction active (`--secret-policy redact` or `drop`) on `prepare` and `ingest`, pass `--drop-secrets` (plugin: `drop_secrets: true`) on `capture prune`, and pass `--holdout-tasks` whenever preparing `--open-traffic` captures so held-out prompts are blocked from training data.
 - **Verify host readiness first:** Run `check` before scheduling GPU jobs so missing worker venv packages, thermal ceilings, or low free disk surface early.
 
 ## Standard Distillation Loop
@@ -20,7 +20,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 2. **Inspect and clean captures:** Run `mesh-distill capture inspect <captures.jsonl>` (op: `capture_inspect`). Preview cleanup with `capture prune ... --dry-run` before pruning stale or secret-bearing turns in place (op: `capture_prune`).
 3. **Prepare verified datasets:**
    - Benchmark-driven: `mesh-distill prepare --capture <file> --tasks <suite.jsonl> --out-dir <dir> --recover-verified-drafts --secret-policy redact` (op: `prepare`).
-   - Open-traffic captures: add `--open-traffic --holdout-tasks <eval-suite.jsonl>`.
+   - Open-traffic captures: replace `--tasks <suite.jsonl>` with `--open-traffic --holdout-tasks <eval-suite.jsonl>` (`prepare` rejects `--tasks` together with `--open-traffic`).
    - Direct consented chat/tools/completions/text JSONL: `mesh-distill ingest` (op: `ingest_dataset`).
    - Done when `train_sft.jsonl` (and optional `train_dpo.jsonl`) + `manifest.json` exist with zero leaked holdout prompts.
 4. **Plan, run, and monitor bounded training:**
