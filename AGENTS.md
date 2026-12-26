@@ -18,7 +18,7 @@ Idle-GPU Mixture-of-Agents (MoA) distillation, deterministic execution verificat
 
 ## Conventions
 
-- **Rust safety & lints:** Rust Edition 2024 (`rust-version = "1.99"`). Enforced via `[workspace.lints.rust]` and `[workspace.lints.clippy]` (`missing_docs`, `unreachable_pub`, `unsafe_op_in_unsafe_fn`, `clippy::pedantic`, `-D warnings`): no `.unwrap()` outside tests, no `bool` flags in public library APIs, and every `unsafe` block carries a `// SAFETY:` comment.
+- **Rust safety & lints:** Rust Edition 2024. Enforced via `[workspace.lints.rust]` and `[workspace.lints.clippy]` (`missing_docs`, `unreachable_pub`, `unsafe_op_in_unsafe_fn`, `clippy::pedantic`, `-D warnings`): no `.unwrap()` outside tests, no `bool` flags in public library APIs, and every `unsafe` block carries a `// SAFETY:` comment.
 - **Version sync:** `Cargo.toml` and `plugin.toml` versions must match (`cargo xtask check-versions`).
 - **Max 2,000 LoC per source file:** Enforced on `crates/`, `xtask/`, `workers/`, and `benchmarks/gate0/{src,tests}/` via `cargo xtask check-loc`.
 - **Supply-chain policy:** Enforced unconditionally in CI via `deny.toml` (`cargo deny --locked check`); `cargo xtask preflight` also runs it when `cargo-deny` is on `PATH` (included in `nix develop`) and prints a warning if skipped.
