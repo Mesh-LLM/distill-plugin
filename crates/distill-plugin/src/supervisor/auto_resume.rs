@@ -1,0 +1,324 @@
+//! Idle-GPU auto-resume scheduler, worker stdout progress reader, and exit watcher tasks.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use distill_core::{JobError, JobId, JobPhase, JobProgress, JobRecord, JobStore};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::process::ChildStdout;
+
+use crate::worker_log::parse_worker_progress_line;
+use crate::worker_proc::is_recorded_worker_live;
+
+use super::TrainerSupervisor;
+use super::types::{ActiveProgressState, ObservationFreshness, PreemptPolicy, SupervisorError};
+
+impl TrainerSupervisor {
+    pub(super) async fn schedule_auto_resume_if_idle(&self) {
+        let scheduled = {
+            let mut guard = self.inner.lock().await;
+            let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
+                || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
+            match guard.auto_resume_cooldown {
+                Some(delay)
+                    if !guard.shutting_down
+                        && observation_ready
+                        && guard.active_inferences.is_empty()
+                        && guard.running.is_none()
+                        && guard.admitting.is_none()
+                        && guard.finalizing.is_empty() =>
+                {
+                    let next_gen = guard.auto_resume_generation.wrapping_add(1);
+                    guard.auto_resume_generation = next_gen;
+                    Some((delay, next_gen))
+                }
+                _ => None,
+            }
+        };
+        if let Some((delay, expected_gen)) = scheduled {
+            Self::spawn_auto_resume_timer(self.clone(), delay, expected_gen);
+        }
+    }
+
+    fn spawn_auto_resume_timer(sup: Self, delay: Duration, expected_gen: u64) {
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            sup.try_auto_resume_generation(expected_gen).await;
+        });
+    }
+
+    pub(super) fn set_active_progress(
+        &self,
+        job_id: &JobId,
+        phase: JobPhase,
+        progress: Option<JobProgress>,
+    ) {
+        if let Ok(mut slot) = self.active_progress.write() {
+            *slot = Some(ActiveProgressState {
+                job_id: job_id.clone(),
+                phase,
+                progress,
+            });
+        }
+        self.status_notify.notify_waiters();
+    }
+
+    pub(super) fn clear_active_progress(&self, job_id: &JobId) {
+        if let Ok(mut slot) = self.active_progress.write()
+            && slot.as_ref().is_some_and(|s| &s.job_id == job_id)
+        {
+            *slot = None;
+        }
+    }
+
+    pub(super) fn spawn_worker_progress_reader(
+        sup: Self,
+        job_id: JobId,
+        claim_token: Option<String>,
+        stdout: ChildStdout,
+    ) {
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::with_capacity(512);
+            let mut last_stage = String::new();
+            let mut last_persisted = Instant::now()
+                .checked_sub(Duration::from_secs(2))
+                .unwrap_or_else(Instant::now);
+            loop {
+                buf.clear();
+                let read_res = (&mut reader).take(8192).read_until(b'\n', &mut buf).await;
+                let Ok(n) = read_res else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                // If a line exceeded 8 KiB without newline, drain in constant memory until newline or EOF.
+                if !buf.ends_with(b"\n") {
+                    loop {
+                        let Ok(chunk) = reader.fill_buf().await else {
+                            return;
+                        };
+                        if chunk.is_empty() {
+                            return;
+                        }
+                        if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                            reader.consume(pos + 1);
+                            break;
+                        }
+                        let len = chunk.len();
+                        reader.consume(len);
+                    }
+                }
+                let line = String::from_utf8_lossy(&buf);
+                let Some(progress) = parse_worker_progress_line(&line) else {
+                    continue;
+                };
+                {
+                    let guard = sup.inner.lock().await;
+                    let still_same_claim = guard
+                        .running
+                        .as_ref()
+                        .is_some_and(|w| w.job_id == job_id && w.claim_token == claim_token);
+                    if still_same_claim {
+                        let was_dpo = sup.active_progress.read().ok().and_then(|slot| {
+                            slot.as_ref()
+                                .filter(|s| s.job_id == job_id)
+                                .map(|s| s.phase)
+                        }) == Some(JobPhase::RunningDpo);
+                        let phase = if was_dpo || progress.stage.eq_ignore_ascii_case("dpo") {
+                            JobPhase::RunningDpo
+                        } else {
+                            JobPhase::RunningSft
+                        };
+                        sup.set_active_progress(&job_id, phase, Some(progress.clone()));
+                    }
+                }
+                let stage_changed = progress.stage != last_stage;
+                if stage_changed || last_persisted.elapsed() >= Duration::from_secs(1) {
+                    last_stage.clone_from(&progress.stage);
+                    last_persisted = Instant::now();
+                    if let (Some(tok), Ok(store)) = (claim_token.clone(), sup.open_store()) {
+                        let id_copy = job_id.clone();
+                        let prog_copy = progress;
+                        let _ = tokio::task::spawn_blocking(move || {
+                            store.update_progress_for_claim_in_phases(
+                                &id_copy,
+                                &tok,
+                                &[JobPhase::RunningSft, JobPhase::RunningDpo],
+                                prog_copy,
+                            )
+                        })
+                        .await;
+                    }
+                }
+            }
+        });
+    }
+
+    pub(super) fn spawn_worker_exit_watcher(sup: Self, job_id: JobId) {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(75)).await;
+                sup.reap_finished_if_any().await;
+                let still_running = {
+                    let guard = sup.inner.lock().await;
+                    !guard.shutting_down
+                        && guard.running.as_ref().is_some_and(|w| w.job_id == job_id)
+                };
+                if !still_running {
+                    return;
+                }
+            }
+        });
+    }
+
+    async fn load_auto_resume_candidates(
+        store: &JobStore,
+        deferred_snapshot: &BTreeMap<JobId, u64>,
+        supervisor_max_wall: Option<u64>,
+    ) -> Option<Vec<JobRecord>> {
+        let store_for_list = store.clone();
+        let mut records = tokio::task::spawn_blocking(move || store_for_list.list())
+            .await
+            .ok()?
+            .ok()?;
+        Self::reconcile_abandoned_cancels(store, &records).await;
+        records.retain(|r| {
+            if deferred_snapshot.get(&r.id) == Some(&r.updated_at_unix_secs) {
+                return false;
+            }
+            if r.phase == JobPhase::Preempted
+                && Self::wall_budget_exhausted_elapsed(r, supervisor_max_wall).is_some()
+            {
+                return false;
+            }
+            r.phase == JobPhase::Preempted
+                || (matches!(r.phase, JobPhase::ExportingGguf | JobPhase::EvaluatingGate)
+                    && !r.cancel_requested
+                    && !is_recorded_worker_live(r.worker_pgid, r.worker_start_marker.as_deref())
+                    && !is_recorded_worker_live(r.owner_pid, r.owner_start_marker.as_deref()))
+        });
+        records.sort_by(|a, b| {
+            a.created_at_unix_secs
+                .cmp(&b.created_at_unix_secs)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Some(records)
+    }
+
+    async fn try_auto_resume_generation(&self, expected_gen: u64) {
+        self.reconcile_unreaped_if_exited().await;
+        let (deferred_snapshot, supervisor_max_wall) = {
+            let guard = self.inner.lock().await;
+            let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
+                || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
+            let eligible = !guard.shutting_down
+                && guard.auto_resume_generation == expected_gen
+                && guard.auto_resume_cooldown.is_some()
+                && observation_ready
+                && guard.active_inferences.is_empty()
+                && guard.running.is_none()
+                && guard.unreaped_worker.is_none()
+                && guard.admitting.is_none()
+                && guard.finalizing.is_empty();
+            if !eligible {
+                return;
+            }
+            (guard.auto_resume_deferred.clone(), guard.max_wall_secs)
+        };
+        let Ok(store) = self.open_store() else {
+            return;
+        };
+        let Some(records) =
+            Self::load_auto_resume_candidates(&store, &deferred_snapshot, supervisor_max_wall)
+                .await
+        else {
+            return;
+        };
+        let mut active_gen = expected_gen;
+        for rec in records {
+            match self.start_job_internal(&rec.id, Some(active_gen)).await {
+                Ok(_) => return,
+                Err(
+                    SupervisorError::ThermalThrottled { .. }
+                    | SupervisorError::PowerBudgetExceeded { .. },
+                ) => {
+                    tracing::info!(
+                        "deferring auto-resume of {} due to host-wide resource guardrail",
+                        rec.id
+                    );
+                    // `enforce_resource_guardrails` already released admission and rescheduled auto-resume.
+                    return;
+                }
+                Err(
+                    SupervisorError::InsufficientDisk { .. }
+                    | SupervisorError::WallTimeExhausted { .. },
+                ) => {
+                    tracing::info!(
+                        "skipping auto-resume of {} due to per-job resource/budget guardrail; trying remaining candidates",
+                        rec.id
+                    );
+                    let Some(next_gen) = self.current_auto_resume_gen().await else {
+                        return;
+                    };
+                    active_gen = next_gen;
+                }
+                Err(
+                    SupervisorError::InvalidStartPhase { .. }
+                    | SupervisorError::Job(JobError::NotFound(_)),
+                ) => {}
+                Err(
+                    SupervisorError::WorkerSpawn { .. }
+                    | SupervisorError::Json(_)
+                    | SupervisorError::Job(
+                        JobError::InvalidSpec(_)
+                        | JobError::MismatchedId { .. }
+                        | JobError::RecordJson { .. },
+                    ),
+                ) => {
+                    tracing::warn!("deferring failed auto-resume candidate {}", rec.id);
+                    let Some(next_gen) = self.defer_auto_resume_candidate(&store, &rec).await
+                    else {
+                        return;
+                    };
+                    active_gen = next_gen;
+                }
+                Err(err) => {
+                    tracing::debug!("auto-resume stopped on {}: {err}", rec.id);
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn defer_auto_resume_candidate(&self, store: &JobStore, rec: &JobRecord) -> Option<u64> {
+        let id_reload = rec.id.clone();
+        let st_reload = store.clone();
+        let stamp = tokio::task::spawn_blocking(move || {
+            st_reload.load(&id_reload).map(|r| r.updated_at_unix_secs)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(rec.updated_at_unix_secs);
+        let mut guard = self.inner.lock().await;
+        guard.auto_resume_deferred.insert(rec.id.clone(), stamp);
+        drop(guard);
+        self.current_auto_resume_gen().await
+    }
+
+    async fn current_auto_resume_gen(&self) -> Option<u64> {
+        let guard = self.inner.lock().await;
+        let obs_ok = guard.freshness != ObservationFreshness::AwaitingSnapshot
+            || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
+        (!guard.shutting_down
+            && guard.auto_resume_cooldown.is_some()
+            && obs_ok
+            && guard.active_inferences.is_empty()
+            && guard.running.is_none()
+            && guard.admitting.is_none()
+            && guard.finalizing.is_empty())
+        .then_some(guard.auto_resume_generation)
+    }
+}
