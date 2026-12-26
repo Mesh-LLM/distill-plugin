@@ -249,69 +249,47 @@ fn cmd_compare(
 
 fn cmd_stage_hf(target: StageHfCmd) -> Result<()> {
     match target {
-        StageHfCmd::Dataset {
-            prepared_dir,
-            tasks,
-            eval_reports,
-            out_dir,
-            repo_id,
-            source_repo_url,
-            domain_summary,
-            capture_note,
-        } => {
-            let mut parsed_reports = Vec::with_capacity(eval_reports.len());
-            for item in eval_reports {
+        StageHfCmd::Dataset(args) => {
+            let mut parsed_reports = Vec::with_capacity(args.eval_reports.len());
+            for item in args.eval_reports {
                 let Some((label, path_str)) = item.split_once('=') else {
                     bail!("expected --eval-report <label>=<path>, got {item:?}");
                 };
                 parsed_reports.push((label.trim().to_string(), std::path::PathBuf::from(path_str)));
             }
             let staged = stage_dataset_repo(&DatasetStageSpec {
-                prepared_dir,
-                tasks_path: tasks,
+                prepared_dir: args.prepared_dir,
+                tasks_path: args.tasks,
                 eval_reports: parsed_reports,
-                out_dir,
-                repo_id,
-                source_repo_url,
-                domain_summary,
-                capture_note,
+                out_dir: args.out_dir,
+                repo_id: args.repo_id,
+                model_repo_id: args.model_repo_id,
+                source_repo_url: args.source_repo_url,
+                domain_summary: args.domain_summary,
+                capture_note: args.capture_note,
             })?;
             println!("Staged dataset repo locally at {}", staged.display());
             Ok(())
         }
-        StageHfCmd::Model {
-            base_report,
-            tuned_report,
-            teacher_report,
-            run_config,
-            dpo_config,
-            adapter_dir,
-            quant_gguf_name,
-            quant_gguf_sha256,
-            quant_gguf_bytes,
-            export_method,
-            out_dir,
-            repo_id,
-            base_model,
-            dataset_repo_id,
-            source_repo_url,
-        } => {
+        StageHfCmd::Model(args) => {
             let staged = stage_model_repo(&ModelStageSpec {
-                base_report,
-                tuned_report,
-                teacher_report,
-                run_config_path: run_config,
-                dpo_config_path: dpo_config,
-                adapter_dir,
-                quant_gguf_name,
-                quant_gguf_sha256,
-                quant_gguf_bytes,
-                export_method,
-                out_dir,
-                repo_id,
-                base_model,
-                dataset_repo_id,
-                source_repo_url,
+                base_report: args.base_report,
+                tuned_report: args.tuned_report,
+                teacher_report: args.teacher_report,
+                run_config_path: args.run_config,
+                dpo_config_path: args.dpo_config,
+                adapter_dir: args.adapter_dir,
+                quant_gguf_name: args.quant_gguf_name,
+                quant_gguf_sha256: args.quant_gguf_sha256,
+                quant_gguf_bytes: args.quant_gguf_bytes,
+                export_method: args.export_method,
+                out_dir: args.out_dir,
+                repo_id: args.repo_id,
+                base_model: args.base_model,
+                dataset_repo_id: args.dataset_repo_id,
+                base_edge_repo_id: args.base_edge_repo_id,
+                quantized_by: args.quantized_by,
+                source_repo_url: args.source_repo_url,
             })?;
             println!("Staged model repo locally at {}", staged.display());
             Ok(())

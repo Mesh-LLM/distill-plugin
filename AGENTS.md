@@ -1,4 +1,4 @@
-# mesh-distill-plugin
+# distill-plugin
 
 Idle-GPU Mixture-of-Agents (MoA) distillation, deterministic execution verification, anti-regression gating, and bounded LoRA/DPO fine-tuning CLI and Mesh-LLM v3 plugin (`model-trainer.v1`).
 

@@ -1,4 +1,4 @@
-# mesh-distill-plugin
+# distill-plugin (`mesh-distill`)
 
 Idle-GPU Mixture-of-Agents (MoA) distillation engine, deterministic execution verifier, anti-regression promotion gate, and [Mesh-LLM](https://github.com/Mesh-LLM/mesh-llm) v3 plugin (`model-trainer.v1`).
 
@@ -36,11 +36,13 @@ Evaluated end-to-end through **unmodified `mesh-llm serve`** (`Q4_K_M`, `2.53 Gi
 
 ## Usage with Mesh-LLM
 
-Install the prebuilt release archive directly with `mesh-llm` (`v0.81.0+`):
+Install from the Mesh-LLM plugin catalog (`mesh-llm v0.81.0+`):
 
 ```bash
-mesh-llm plugins install kleinbem/mesh-distill-plugin
+mesh-llm plugins install mesh-distill
 ```
+
+Or download a prebuilt archive from GitHub Releases, add the extracted directory to `PATH` (or invoke the extracted binary by path for the setup commands below), and point `[[plugin]].command` in `~/.mesh-llm/config.toml` at the extracted `mesh-distill` binary.
 
 Bootstrap the isolated Python training venv (auto-detected by `mesh-distill`) and generate the `~/.mesh-llm/config.toml` stanza:
 
@@ -136,6 +138,21 @@ mesh-distill distill \
   --export-gguf \
   --dry-run            # omit --dry-run to launch training and verify bundle-manifest.json
 ```
+
+## Compatibility
+
+`mesh-distill` requires a Mesh-LLM host (`v0.81.0+`) supporting plugin protocol v3 (`local_inference_observation.v1`, `plugin_status.v1`, and `model-trainer.v1`). The `mesh-llm-plugin` SDK is pinned to the `v0.81.0` release commit (`ad237997506ee31297749f656483ab0c14fd093f`).
+
+## Release & Verify
+
+Update and commit matching versions in both `Cargo.toml` and `plugin.toml` before creating a `v*` tag (the release workflow rejects tags whose version does not match both manifests), then push the tag (or dispatch the Release workflow from the tagged commit) to build, test, and publish archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64`), and Windows (`x86_64`, `aarch64`). Each release carries a consolidated `SHA256SUMS` file covering all archives and GitHub build-provenance attestations:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify mesh-distill-<target>.tar.gz --repo Mesh-LLM/distill-plugin
+```
+
+Pass `--repo <owner>/<repo>` matching the repository that published the release (e.g., `Mesh-LLM/distill-plugin` for releases published after transfer, or `kleinbem/mesh-distill-plugin` for pre-transfer releases that carry attestations). Use `.zip` on Windows targets. On macOS, verify with `shasum -a 256 -c SHA256SUMS` when all archives are present; on Windows without GNU `sha256sum`, compare `Get-FileHash <archive> -Algorithm SHA256` against the matching `SHA256SUMS` line.
 
 ## Build & Verify
 

@@ -253,8 +253,10 @@ pub struct DatasetStageSpec {
     pub eval_reports: Vec<(String, PathBuf)>,
     /// Destination directory receiving sanitized dataset files and `README.md`.
     pub out_dir: PathBuf,
-    /// Target Hugging Face dataset repository ID (e.g., `"kleinbem/mesh-moa-distill-v0"`).
+    /// Target Hugging Face dataset repository ID (e.g., `"meshllm/mesh-moa-distill-v0"`).
     pub repo_id: String,
+    /// Optional linked Hugging Face model repository ID shown in the Dataset Card.
+    pub model_repo_id: Option<String>,
     /// Source GitHub repository URL linked in the Dataset Card.
     pub source_repo_url: String,
     /// Optional custom summary describing the evaluation split domain.
@@ -473,7 +475,7 @@ fn render_dataset_card(
     let tags = if counts.is_exec {
         "  - mesh-llm\n  - mixture-of-agents\n  - distillation\n  - sql\n  - qlora\n  - dpo\n  - execution-verified\n  - edge-ai\n  - jetson-orin-nano\n  - xet"
     } else {
-        "  - mesh-llm\n  - mixture-of-agents\n  - distillation\n  - rust\n  - nixos"
+        "  - mesh-llm\n  - mixture-of-agents\n  - distillation\n  - rust"
     };
     let configs_yaml = render_dataset_configs_yaml(counts);
     let extra = render_dataset_extra_bullets(counts);
@@ -493,6 +495,13 @@ fn render_dataset_card(
             format!("\n## Capture Provenance\n\n{note}\n")
         });
     let quick_load = render_dataset_quick_load(&spec.repo_id, counts);
+    let model_repo_line = spec
+        .model_repo_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map_or_else(String::new, |id| {
+            format!("- **Distilled Edge GGUF & `LoRA` Adapter**: [`{id}`](https://huggingface.co/{id})\n")
+        });
 
     format!(
         r#"---
@@ -510,8 +519,7 @@ tags:
 
 # {repo_id}
 
-- **Distilled Edge GGUF & `LoRA` Adapter**: [`kleinbem/Qwen3-4B-MoA-Distill-GGUF`](https://huggingface.co/kleinbem/Qwen3-4B-MoA-Distill-GGUF)
-- **Rust Trainer & Verifier Plugin (`model-trainer.v1`)**: [{source_url}]({source_url})
+{model_repo_line}- **Rust Trainer & Verifier Plugin (`model-trainer.v1`)**: [{source_url}]({source_url})
 - **Upstream Mesh-LLM Tracking**: [Mesh-LLM/mesh-llm#2575](https://github.com/Mesh-LLM/mesh-llm/issues/2575) · [#1923](https://github.com/Mesh-LLM/mesh-llm/issues/1923) · [#3298](https://github.com/Mesh-LLM/mesh-llm/pull/3298)
 
 {summary_lead} Mixture-of-Agents (`MoA`) committee turns, `#3298` worker-draft DPO preference pairs, and held-out 3-fixture SQLite benchmark tasks captured via `MESH_MOA_CAPTURE_PATH`.
@@ -781,12 +789,16 @@ pub struct ModelStageSpec {
     pub export_method: Option<String>,
     /// Destination directory receiving sanitized model-card files and `adapter/`.
     pub out_dir: PathBuf,
-    /// Target Hugging Face model repository ID (e.g., `"kleinbem/Qwen3-4B-MoA-Distill-GGUF"`).
+    /// Target Hugging Face model repository ID (e.g., `"meshllm/Qwen3-4B-MoA-Distill-GGUF"`).
     pub repo_id: String,
     /// Base Hugging Face model ID (e.g., `"Qwen/Qwen3-4B"`).
     pub base_model: String,
     /// Linked Hugging Face dataset repository ID.
     pub dataset_repo_id: String,
+    /// Optional linked Hugging Face base edge-quantization suite repository ID.
+    pub base_edge_repo_id: Option<String>,
+    /// Optional Hugging Face user or organization recorded in `quantized_by` frontmatter.
+    pub quantized_by: Option<String>,
     /// Source GitHub repository URL linked in the Model Card.
     pub source_repo_url: String,
 }
@@ -1138,6 +1150,22 @@ fn render_model_card(
         "LoRA weights were fused into BF16 SafeTensors with tied `lm_head.weight` materialized and converted/quantized to GGUF so the model runs directly through `mesh-llm serve` without requiring native `--lora` support.",
     );
     let adapter_load_block = render_adapter_load_block(spec, copied_adapter);
+    let quantized_by_line = spec
+        .quantized_by
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(String::new, |by| {
+            let quoted = serde_json::Value::String(by.to_string());
+            format!("quantized_by: {quoted}\n")
+        });
+    let base_edge_line = spec
+        .base_edge_repo_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map_or_else(String::new, |id| {
+            format!("- **Base Edge Quantization Suite**: [`{id}`](https://huggingface.co/{id})\n")
+        });
 
     format!(
         r"---
@@ -1145,8 +1173,7 @@ license: apache-2.0
 base_model: {base_model}
 base_model_relation: finetune
 library_name: gguf
-quantized_by: kleinbem
-pipeline_tag: text-generation
+{quantized_by_line}pipeline_tag: text-generation
 language:
   - en
 datasets:
@@ -1162,15 +1189,13 @@ tags:
   - sql
   - edge-ai
   - jetson-orin-nano
-  - nixos
   - xet
 {model_index_yaml}---
 
 # {repo_id}
 
 - **Training & Telemetry Dataset (Parquet + JSONL)**: [`datasets/{ds_repo}`](https://huggingface.co/datasets/{ds_repo})
-- **Base Edge Quantization Suite**: [`kleinbem/Qwen3-4B-Edge-GGUF`](https://huggingface.co/kleinbem/Qwen3-4B-Edge-GGUF)
-- **Rust Trainer & Verifier Plugin (`model-trainer.v1`)**: [{source_url}]({source_url})
+{base_edge_line}- **Rust Trainer & Verifier Plugin (`model-trainer.v1`)**: [{source_url}]({source_url})
 - **Upstream Mesh-LLM Tracking**: [Mesh-LLM/mesh-llm#2575](https://github.com/Mesh-LLM/mesh-llm/issues/2575) · [#1923](https://github.com/Mesh-LLM/mesh-llm/issues/1923) · [#3298](https://github.com/Mesh-LLM/mesh-llm/pull/3298)
 
 Bounded node-local Mixture-of-Agents (`MoA`) distillation artifact fine-tuned from [`{base_model}`](https://huggingface.co/{base_model}) on execution-verified `#3298` committee captures and worker-draft DPO preference pairs.
