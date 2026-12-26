@@ -1,6 +1,6 @@
 # Architecture
 
-High-level crate map, runtime boundaries, and navigation guide for `mesh-distill-plugin`.
+High-level crate map, runtime boundaries, and navigation guide for `distill-plugin` (`mesh-distill`).
 
 ## System Overview
 

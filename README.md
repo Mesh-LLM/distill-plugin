@@ -40,6 +40,7 @@ Install from the Mesh-LLM plugin catalog (`mesh-llm v0.81.0+`):
 
 ```bash
 mesh-llm plugins install mesh-distill
+mesh-llm skills install        # optional: install the bundled mesh-distill agent skill
 ```
 
 Or download a prebuilt archive from GitHub Releases, add the extracted directory to `PATH` (or invoke the extracted binary by path for the setup commands below), and point `[[plugin]].command` in `~/.mesh-llm/config.toml` at the extracted `mesh-distill` binary.
