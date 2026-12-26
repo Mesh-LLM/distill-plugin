@@ -13,6 +13,11 @@ from .train_lora import (
     _apply_chat_template,
     _pretrained_dtype_kwarg,
     compute_tokens_per_sec,
+)
+from .worker_common import (
+    atomic_replace_adapter_dir,
+    build_hf_progress_callback,
+    is_positive_finite,
     sha256_file,
 )
 
@@ -65,41 +70,28 @@ def format_dpo_row(tokenizer: Any, row: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def run_dpo_training(
+def _load_dpo_model_and_tokenizer(
     *,
     base_model: str,
-    model_revision: str | None = None,
+    model_revision: str | None,
     sft_adapter_dir: Path,
-    dpo_file: Path,
-    output_dir: Path,
-    beta: float = 0.1,
-    learning_rate: float = 1.5e-5,
-    epochs: int = 2,
-    batch_size: int = 1,
-    grad_accum: int = 8,
-    max_seq_len: int = 1024,
-    seed: int = 42,
-) -> dict[str, Any]:
-    import torch  # pyright: ignore[reportMissingImports]
-    from datasets import load_dataset  # pyright: ignore[reportMissingImports]
+    torch_mod: Any,
+) -> tuple[Any, Any, Any]:
     from peft import PeftModel  # pyright: ignore[reportMissingImports]
     from transformers import (  # pyright: ignore[reportMissingImports]
         AutoModelForCausalLM,
         AutoTokenizer,
         BitsAndBytesConfig,
     )
-    from trl import DPOConfig, DPOTrainer  # pyright: ignore[reportMissingImports]
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    use_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8
-    compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    use_bf16 = torch_mod.cuda.is_available() and torch_mod.cuda.get_device_capability(0)[0] >= 8
+    compute_dtype = torch_mod.bfloat16 if use_bf16 else torch_mod.float16
     quant_config = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
         bnb_4bit_use_double_quant=True,
         bnb_4bit_compute_dtype=compute_dtype,
     )
-
     tokenizer = AutoTokenizer.from_pretrained(str(sft_adapter_dir), use_fast=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -114,6 +106,11 @@ def run_dpo_training(
     )
     base.config.use_cache = False
     model = PeftModel.from_pretrained(base, str(sft_adapter_dir), is_trainable=True)
+    return model, tokenizer, compute_dtype
+
+
+def _prepare_dpo_dataset(tokenizer: Any, dpo_file: Path, max_seq_len: int) -> tuple[Any, int]:
+    from datasets import load_dataset  # pyright: ignore[reportMissingImports]
 
     raw_ds = load_dataset("json", data_files=str(dpo_file), split="train")
     mapped = raw_ds.map(
@@ -131,6 +128,48 @@ def run_dpo_training(
     dropped = len(mapped) - len(train_ds)
     if len(train_ds) == 0:
         raise ValueError(f"all {len(mapped)} DPO rows exceeded max_seq_len={max_seq_len}")
+    return train_ds, dropped
+
+
+def _resolve_dpo_final_epoch(trainer: Any, train_out: Any, default_epochs: int) -> float:
+    state_epoch = getattr(getattr(trainer, "state", None), "epoch", None)
+    if is_positive_finite(state_epoch):
+        return float(state_epoch)
+    metrics_obj = getattr(train_out, "metrics", None)
+    metrics_epoch = (
+        metrics_obj.get("epoch", default_epochs)
+        if isinstance(metrics_obj, dict)
+        else default_epochs
+    )
+    return float(metrics_epoch) if is_positive_finite(metrics_epoch) else float(default_epochs)
+
+
+def run_dpo_training(
+    *,
+    base_model: str,
+    model_revision: str | None = None,
+    sft_adapter_dir: Path,
+    dpo_file: Path,
+    output_dir: Path,
+    beta: float = 0.1,
+    learning_rate: float = 1.5e-5,
+    epochs: int = 2,
+    batch_size: int = 1,
+    grad_accum: int = 8,
+    max_seq_len: int = 1024,
+    seed: int = 42,
+) -> dict[str, Any]:
+    import torch  # pyright: ignore[reportMissingImports]
+    from trl import DPOConfig, DPOTrainer  # pyright: ignore[reportMissingImports]
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    model, tokenizer, compute_dtype = _load_dpo_model_and_tokenizer(
+        base_model=base_model,
+        model_revision=model_revision,
+        sft_adapter_dir=sft_adapter_dir,
+        torch_mod=torch,
+    )
+    train_ds, dropped = _prepare_dpo_dataset(tokenizer, dpo_file, max_seq_len)
 
     eff_batch = max(1, batch_size * grad_accum)
     total_steps = max(1, math.ceil(len(train_ds) / eff_batch) * epochs)
@@ -162,32 +201,8 @@ def run_dpo_training(
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
-    import os
-
-    callbacks: list[Any] = []
-    if os.environ.get("MESH_DISTILL_PROGRESS") == "1":
-        from transformers import TrainerCallback  # pyright: ignore[reportMissingImports]
-
-        class _MeshProgressCallback(TrainerCallback):  # type: ignore[misc]
-            def on_log(
-                self, args: Any, state: Any, control: Any, logs: Any = None, **kwargs: Any
-            ) -> None:
-                step = int(getattr(state, "global_step", 0))
-                total = int(getattr(state, "max_steps", 0))
-                payload: dict[str, Any] = {"stage": "dpo", "completed": step}
-                if total > 0:
-                    payload["total"] = total
-                    payload["message"] = f"step {step}/{total}"
-                if isinstance(logs, dict) and isinstance(logs.get("loss"), (int, float)):
-                    payload["loss"] = round(float(logs["loss"]), 4)
-                print(
-                    f"MESH_DISTILL_PROGRESS:{json.dumps(payload, separators=(',', ':'))}",
-                    flush=True,
-                )
-
-        callbacks.append(_MeshProgressCallback())
-
-    t0 = time.monotonic()
+    progress_cb = build_hf_progress_callback("dpo")
+    callbacks: list[Any] = [progress_cb] if progress_cb is not None else []
     trainer = DPOTrainer(
         model=model,
         ref_model=None,
@@ -196,31 +211,11 @@ def run_dpo_training(
         processing_class=tokenizer,
         callbacks=callbacks,
     )
+    t0 = time.monotonic()
     train_out = trainer.train()
     wall_s = round(time.monotonic() - t0, 2)
 
-    state_epoch = getattr(getattr(trainer, "state", None), "epoch", None)
-    if (
-        isinstance(state_epoch, (int, float))
-        and not isinstance(state_epoch, bool)
-        and math.isfinite(state_epoch)
-        and state_epoch > 0
-    ):
-        final_epoch = float(state_epoch)
-    else:
-        metrics_epoch = (
-            train_out.metrics.get("epoch", epochs)
-            if isinstance(getattr(train_out, "metrics", None), dict)
-            else epochs
-        )
-        final_epoch = (
-            float(metrics_epoch)
-            if isinstance(metrics_epoch, (int, float))
-            and not isinstance(metrics_epoch, bool)
-            and math.isfinite(metrics_epoch)
-            and metrics_epoch > 0
-            else float(epochs)
-        )
+    final_epoch = _resolve_dpo_final_epoch(trainer, train_out, epochs)
     tokenized_rows = getattr(trainer, "train_dataset", None)
     epoch_tokens = count_dpo_epoch_tokens(
         tokenizer, tokenized_rows if tokenized_rows is not None else train_ds, max_seq_len
@@ -228,22 +223,13 @@ def run_dpo_training(
     trained_tokens = round(epoch_tokens * final_epoch)
     tokens_per_sec = compute_tokens_per_sec(trained_tokens, wall_s)
 
-    import shutil
+    def _save_adapter(tmp_dir: Path) -> None:
+        trainer.save_model(str(tmp_dir))
+        tokenizer.save_pretrained(str(tmp_dir))
 
-    adapter_dir = output_dir / "adapter"
-    tmp_adapter = output_dir / f".adapter.{os.getpid()}.tmp"
-    if tmp_adapter.exists():
-        shutil.rmtree(tmp_adapter)
-    trainer.save_model(str(tmp_adapter))
-    tokenizer.save_pretrained(str(tmp_adapter))
-    (tmp_adapter / "adapter_complete.json").write_text(
-        json.dumps({"stage": "dpo", "complete": True}) + "\n", encoding="utf-8"
-    )
-    if adapter_dir.exists():
-        shutil.rmtree(adapter_dir)
-    tmp_adapter.replace(adapter_dir)
+    atomic_replace_adapter_dir(output_dir, "dpo", _save_adapter)
 
-    telemetry = {
+    telemetry: dict[str, Any] = {
         "base_model": base_model,
         "model_revision": model_revision,
         "sft_adapter_dir": str(sft_adapter_dir),

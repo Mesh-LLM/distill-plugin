@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import inspect
 import json
 import math
@@ -11,6 +10,15 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from .worker_common import (
+    atomic_replace_adapter_dir,
+    build_hf_progress_callback,
+    is_positive_finite,
+    is_positive_int,
+    read_json_dict,
+    sha256_file,
+)
 
 
 def _pretrained_dtype_kwarg(model_cls: Any, dtype: Any) -> dict[str, Any]:
@@ -100,14 +108,6 @@ TARGET_MODULES = [
     "up_proj",
     "down_proj",
 ]
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def build_run_config(
@@ -220,37 +220,22 @@ def compute_tokens_per_sec(trained_tokens: int, wall_secs: float) -> float | Non
     return round(rate, 2) if math.isfinite(rate) and rate > 0.0 else None
 
 
-def run_training(config: dict[str, Any]) -> dict[str, Any]:
-    import bitsandbytes  # pyright: ignore[reportMissingImports]
-    import peft  # pyright: ignore[reportMissingImports]
-    import torch  # pyright: ignore[reportMissingImports]
-    import transformers  # pyright: ignore[reportMissingImports]
-    import trl  # pyright: ignore[reportMissingImports]
-    from datasets import load_dataset  # pyright: ignore[reportMissingImports]
-    from peft import LoraConfig  # pyright: ignore[reportMissingImports]
+def _load_sft_model_and_tokenizer(
+    *,
+    model_id: str,
+    revision: str | None,
+    use_4bit: bool,
+    attn_implementation: str | None,
+    torch_mod: Any,
+) -> tuple[Any, Any, Any]:
     from transformers import (  # pyright: ignore[reportMissingImports]
         AutoModelForCausalLM,
         AutoTokenizer,
         BitsAndBytesConfig,
     )
-    from trl import SFTConfig, SFTTrainer  # pyright: ignore[reportMissingImports]
 
-    preset = config["preset"]
-    model_id = config["model"]
-    revision = config.get("model_revision")
-    out_dir = Path(config["output_dir"])
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    config["versions"] = {
-        "torch": torch.__version__,
-        "transformers": transformers.__version__,
-        "peft": peft.__version__,
-        "trl": trl.__version__,
-        "bitsandbytes": bitsandbytes.__version__,
-    }
-
-    use_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8
-    compute_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    use_bf16 = torch_mod.cuda.is_available() and torch_mod.cuda.get_device_capability(0)[0] >= 8
+    compute_dtype = torch_mod.bfloat16 if use_bf16 else torch_mod.float16
     quant_config = (
         BitsAndBytesConfig(
             load_in_4bit=True,
@@ -258,10 +243,9 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=compute_dtype,
         )
-        if preset["use_4bit"]
+        if use_4bit
         else None
     )
-
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, use_fast=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -272,23 +256,32 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, compute_dtype),
         "device_map": "auto",
     }
-    if config.get("attn_implementation"):
-        model_kwargs["attn_implementation"] = config["attn_implementation"]
+    if attn_implementation:
+        model_kwargs["attn_implementation"] = attn_implementation
     model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
     model.config.use_cache = False
+    return model, tokenizer, compute_dtype
+
+
+def _prepare_sft_datasets(
+    tokenizer: Any,
+    train_file: str,
+    eval_file: str | None,
+    max_len: int,
+) -> tuple[Any, Any | None, int, int]:
+    from datasets import load_dataset  # pyright: ignore[reportMissingImports]
+
+    bos_extra = 1 if getattr(tokenizer, "bos_token_id", None) is not None else 0
 
     def _to_pc(row: dict[str, Any]) -> dict[str, str]:
         return messages_to_prompt_completion(tokenizer, row["messages"])
-
-    max_len = int(preset["max_seq_len"])
-    bos_extra = 1 if getattr(tokenizer, "bos_token_id", None) is not None else 0
 
     def _fits_eos_safe(row: dict[str, str]) -> bool:
         p_ids = tokenizer.encode(row["prompt"], add_special_tokens=False)
         c_ids = tokenizer.encode(row["completion"], add_special_tokens=False)
         return len(p_ids) + len(c_ids) + bos_extra <= max_len
 
-    raw_train = load_dataset("json", data_files=config["train_file"], split="train")
+    raw_train = load_dataset("json", data_files=train_file, split="train")
     mapped_train = raw_train.map(_to_pc, remove_columns=list(raw_train.column_names))
     train_dataset = mapped_train.filter(_fits_eos_safe)
     dropped_over_max = len(mapped_train) - len(train_dataset)
@@ -302,18 +295,91 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     )
 
     eval_dataset = None
-    if config.get("eval_file"):
-        raw_eval = load_dataset("json", data_files=config["eval_file"], split="train")
+    if eval_file:
+        raw_eval = load_dataset("json", data_files=eval_file, split="train")
         filtered_eval = raw_eval.map(_to_pc, remove_columns=list(raw_eval.column_names)).filter(
             _fits_eos_safe
         )
         if len(filtered_eval) > 0:
             eval_dataset = filtered_eval
+    return train_dataset, eval_dataset, dropped_over_max, epoch_tokens
+
+
+def _read_resume_checkpoint_progress(resume_ckpt: object) -> tuple[int, float]:
+    if not resume_ckpt:
+        return 0, 0.0
+    prev_state = read_json_dict(Path(str(resume_ckpt)) / "trainer_state.json")
+    if prev_state is None:
+        return 0, 0.0
+    prev_tok = prev_state.get("num_input_tokens_seen", 0)
+    start_tokens = int(prev_tok) if is_positive_finite(prev_tok) else 0
+    prev_ep = prev_state.get("epoch", 0.0)
+    start_epoch = float(prev_ep) if is_positive_finite(prev_ep) else 0.0
+    return start_tokens, start_epoch
+
+
+def _estimate_sft_trained_tokens(
+    *,
+    trainer_state: Any,
+    train_metrics: dict[str, Any],
+    epoch_tokens: int,
+    configured_epochs: float,
+    start_tokens: int,
+    start_epoch: float,
+) -> int:
+    raw_seen = getattr(trainer_state, "num_input_tokens_seen", 0)
+    if is_positive_finite(raw_seen) and int(raw_seen) > start_tokens:
+        return int(raw_seen) - start_tokens
+    raw_metric_tokens = train_metrics.get("num_tokens")
+    if is_positive_finite(raw_metric_tokens) and int(raw_metric_tokens) > start_tokens:
+        return int(raw_metric_tokens) - start_tokens
+    state_epoch = getattr(trainer_state, "epoch", None)
+    if is_positive_finite(state_epoch):
+        final_epoch = float(state_epoch)
+    else:
+        epochs_done = train_metrics.get("epoch", configured_epochs)
+        final_epoch = float(epochs_done) if is_positive_finite(epochs_done) else configured_epochs
+    return round(epoch_tokens * max(0.0, final_epoch - start_epoch))
+
+
+def run_training(config: dict[str, Any]) -> dict[str, Any]:
+    import bitsandbytes  # pyright: ignore[reportMissingImports]
+    import peft  # pyright: ignore[reportMissingImports]
+    import torch  # pyright: ignore[reportMissingImports]
+    import transformers  # pyright: ignore[reportMissingImports]
+    import trl  # pyright: ignore[reportMissingImports]
+    from peft import LoraConfig  # pyright: ignore[reportMissingImports]
+    from trl import SFTConfig, SFTTrainer  # pyright: ignore[reportMissingImports]
+
+    preset = config["preset"]
+    out_dir = Path(config["output_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    config["versions"] = {
+        "torch": torch.__version__,
+        "transformers": transformers.__version__,
+        "peft": peft.__version__,
+        "trl": trl.__version__,
+        "bitsandbytes": bitsandbytes.__version__,
+    }
+
+    model, tokenizer, compute_dtype = _load_sft_model_and_tokenizer(
+        model_id=config["model"],
+        revision=config.get("model_revision"),
+        use_4bit=bool(preset["use_4bit"]),
+        attn_implementation=config.get("attn_implementation"),
+        torch_mod=torch,
+    )
+    max_len = int(preset["max_seq_len"])
+    train_dataset, eval_dataset, dropped_over_max, epoch_tokens = _prepare_sft_datasets(
+        tokenizer, config["train_file"], config.get("eval_file"), max_len
+    )
 
     eff_batch = max(1, int(preset["batch_size"]) * int(preset["grad_accum"]))
     est_steps = max(1, math.ceil(len(train_dataset) / eff_batch) * int(preset["epochs"]))
     total_steps = int(preset["max_steps"]) if int(preset["max_steps"]) > 0 else est_steps
     warmup_steps = max(1, round(total_steps * 0.05))
+    save_steps_raw = config.get("save_steps")
+    save_steps = save_steps_raw if is_positive_int(save_steps_raw) else None
 
     peft_config = LoraConfig(
         r=preset["lora_r"],
@@ -322,14 +388,6 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         bias="none",
         task_type="CAUSAL_LM",
         target_modules=config["target_modules"],
-    )
-    save_steps_raw = config.get("save_steps")
-    save_steps = (
-        save_steps_raw
-        if isinstance(save_steps_raw, int)
-        and not isinstance(save_steps_raw, bool)
-        and save_steps_raw > 0
-        else None
     )
     sft_args = SFTConfig(
         output_dir=str(out_dir),
@@ -362,32 +420,8 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
-    import os
-
-    callbacks: list[Any] = []
-    if os.environ.get("MESH_DISTILL_PROGRESS") == "1":
-        from transformers import TrainerCallback  # pyright: ignore[reportMissingImports]
-
-        class _MeshProgressCallback(TrainerCallback):  # type: ignore[misc]
-            def on_log(
-                self, args: Any, state: Any, control: Any, logs: Any = None, **kwargs: Any
-            ) -> None:
-                step = int(getattr(state, "global_step", 0))
-                total = int(getattr(state, "max_steps", 0))
-                payload: dict[str, Any] = {"stage": "sft", "completed": step}
-                if total > 0:
-                    payload["total"] = total
-                    payload["message"] = f"step {step}/{total}"
-                if isinstance(logs, dict) and isinstance(logs.get("loss"), (int, float)):
-                    payload["loss"] = round(float(logs["loss"]), 4)
-                print(
-                    f"MESH_DISTILL_PROGRESS:{json.dumps(payload, separators=(',', ':'))}",
-                    flush=True,
-                )
-
-        callbacks.append(_MeshProgressCallback())
-
-    t0 = time.monotonic()
+    progress_cb = build_hf_progress_callback("sft")
+    callbacks: list[Any] = [progress_cb] if progress_cb is not None else []
     trainer = SFTTrainer(
         model=model,
         args=sft_args,
@@ -398,85 +432,26 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         callbacks=callbacks,
     )
     resume_ckpt = config.get("resume_from_checkpoint")
-    start_tokens = 0
-    start_epoch = 0.0
-    if resume_ckpt:
-        state_file = Path(str(resume_ckpt)) / "trainer_state.json"
-        if state_file.is_file():
-            try:
-                prev_state = json.loads(state_file.read_text(encoding="utf-8"))
-                if isinstance(prev_state, dict):
-                    prev_tok = prev_state.get("num_input_tokens_seen", 0)
-                    if (
-                        isinstance(prev_tok, (int, float))
-                        and not isinstance(prev_tok, bool)
-                        and prev_tok > 0
-                    ):
-                        start_tokens = int(prev_tok)
-                    prev_ep = prev_state.get("epoch", 0.0)
-                    if (
-                        isinstance(prev_ep, (int, float))
-                        and not isinstance(prev_ep, bool)
-                        and math.isfinite(prev_ep)
-                        and prev_ep > 0.0
-                    ):
-                        start_epoch = float(prev_ep)
-            except (OSError, json.JSONDecodeError):
-                pass
+    start_tokens, start_epoch = _read_resume_checkpoint_progress(resume_ckpt)
+    t0 = time.monotonic()
     train_output = trainer.train(resume_from_checkpoint=resume_ckpt)
     wall_secs = round(time.monotonic() - t0, 2)
-    raw_seen = getattr(trainer.state, "num_input_tokens_seen", 0)
-    if (
-        isinstance(raw_seen, (int, float))
-        and not isinstance(raw_seen, bool)
-        and int(raw_seen) > start_tokens
-    ):
-        trained_tokens = int(raw_seen) - start_tokens
-    else:
-        raw_metric_tokens = train_output.metrics.get("num_tokens")
-        if (
-            isinstance(raw_metric_tokens, (int, float))
-            and not isinstance(raw_metric_tokens, bool)
-            and int(raw_metric_tokens) > start_tokens
-        ):
-            trained_tokens = int(raw_metric_tokens) - start_tokens
-        else:
-            state_epoch = getattr(trainer.state, "epoch", None)
-            if (
-                isinstance(state_epoch, (int, float))
-                and not isinstance(state_epoch, bool)
-                and math.isfinite(state_epoch)
-                and state_epoch > 0.0
-            ):
-                final_epoch = float(state_epoch)
-            else:
-                epochs_done = train_output.metrics.get("epoch", preset["epochs"])
-                final_epoch = (
-                    float(epochs_done)
-                    if isinstance(epochs_done, (int, float))
-                    and not isinstance(epochs_done, bool)
-                    and math.isfinite(epochs_done)
-                    and epochs_done > 0
-                    else float(preset["epochs"])
-                )
-            delta_epochs = max(0.0, final_epoch - start_epoch)
-            trained_tokens = round(epoch_tokens * delta_epochs)
+
+    trained_tokens = _estimate_sft_trained_tokens(
+        trainer_state=trainer.state,
+        train_metrics=train_output.metrics,
+        epoch_tokens=epoch_tokens,
+        configured_epochs=float(preset["epochs"]),
+        start_tokens=start_tokens,
+        start_epoch=start_epoch,
+    )
     tokens_per_sec = compute_tokens_per_sec(trained_tokens, wall_secs)
 
-    import shutil
+    def _save_adapter(tmp_dir: Path) -> None:
+        trainer.save_model(str(tmp_dir))
+        tokenizer.save_pretrained(str(tmp_dir))
 
-    adapter_dir = out_dir / "adapter"
-    tmp_adapter = out_dir / f".adapter.{os.getpid()}.tmp"
-    if tmp_adapter.exists():
-        shutil.rmtree(tmp_adapter)
-    trainer.save_model(str(tmp_adapter))
-    tokenizer.save_pretrained(str(tmp_adapter))
-    (tmp_adapter / "adapter_complete.json").write_text(
-        json.dumps({"stage": "sft", "complete": True}) + "\n", encoding="utf-8"
-    )
-    if adapter_dir.exists():
-        shutil.rmtree(adapter_dir)
-    tmp_adapter.replace(adapter_dir)
+    atomic_replace_adapter_dir(out_dir, "sft", _save_adapter)
 
     telemetry: dict[str, Any] = {
         "wall_seconds": wall_secs,

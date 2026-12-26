@@ -9,7 +9,6 @@ skippy-quantize, quantized to Q4_K_M, hashed, and served through real `mesh-llm 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -18,14 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .train_lora import _pretrained_dtype_kwarg
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+from .worker_common import sha256_file
 
 
 def hash_directory(root: Path) -> dict[str, str]:
