@@ -17,7 +17,7 @@ use tokio::process::{Child, ChildStdout};
 use tokio::sync::Mutex;
 
 use crate::paths::resolve_mesh_llm_bin;
-use crate::worker_log::{parse_worker_progress_line, read_worker_error_tail};
+use crate::worker_log::parse_worker_progress_line;
 pub use crate::worker_proc::{
     TerminationOutcome, is_recorded_worker_live, probe_worker_start_marker,
     resolve_worker_script_path, resolve_worker_script_path_from, terminate_recorded_worker_group,
@@ -90,6 +90,18 @@ pub enum SupervisorError {
         current_mw: u64,
         /// Configured power ceiling in milliwatts.
         max_mw: u64,
+    },
+    /// Admission was refused because the job already exhausted its configured wall-time budget.
+    #[error(
+        "admission denied: job {id} already used {elapsed_secs:.1}s of its {limit_secs}s wall-time budget"
+    )]
+    WallTimeExhausted {
+        /// Target job ID.
+        id: JobId,
+        /// Cumulative elapsed training seconds recorded for the job.
+        elapsed_secs: f64,
+        /// Effective wall-time ceiling in seconds.
+        limit_secs: u64,
     },
     /// Spawning or feeding the isolated GPU worker subprocess failed.
     #[error("failed to launch isolated trainer worker `{command}`: {source}")]
@@ -192,7 +204,7 @@ enum ObservationFreshness {
     Live,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct PostTrainControl {
     cancel_flag: Arc<AtomicBool>,
     preempt_flag: Arc<AtomicBool>,
@@ -222,20 +234,43 @@ struct RunningWorker {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct UnreapedWorker {
-    pub(super) job_id: JobId,
-    pub(super) pid: Option<u32>,
-    pub(super) start_marker: Option<String>,
+struct DeferredSuccessFinalization {
+    claim_token: Option<String>,
+    spec: JobSpec,
+    cumulative: PersistedRunTelemetry,
+    post_train_ctrl: Option<PostTrainControl>,
+}
+
+#[derive(Debug, Clone)]
+enum DeferredPostExit {
+    Transition(PendingTransition),
+    ContinueSuccess(Box<DeferredSuccessFinalization>),
+}
+
+#[derive(Debug, Clone)]
+struct UnreapedWorker {
+    job_id: JobId,
+    pid: Option<u32>,
+    start_marker: Option<String>,
+    deferred: Option<DeferredPostExit>,
 }
 
 struct ExitedWorker {
     job_id: JobId,
     claim_token: Option<String>,
+    pid: Option<u32>,
+    start_marker: Option<String>,
     spec: JobSpec,
     exit_status: std::process::ExitStatus,
     worker_log: Option<(PathBuf, u64)>,
     telemetry: Arc<std::sync::Mutex<LiveRunTelemetry>>,
     post_train_ctrl: Option<PostTrainControl>,
+}
+
+#[derive(Debug, Default)]
+struct RecoveryLoops {
+    unreaped_reaper: bool,
+    pending_retry: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +289,7 @@ struct SupervisorInner {
     saw_started_during_admit: bool,
     running: Option<RunningWorker>,
     unreaped_worker: Option<UnreapedWorker>,
+    recovery_loops: RecoveryLoops,
     admitting: Option<JobId>,
     cancelling: BTreeMap<JobId, usize>,
     finalizing: BTreeSet<JobId>,
@@ -362,6 +398,7 @@ impl TrainerSupervisor {
                 saw_started_during_admit: false,
                 running: None,
                 unreaped_worker: None,
+                recovery_loops: RecoveryLoops::default(),
                 admitting: None,
                 cancelling: BTreeMap::new(),
                 finalizing: BTreeSet::new(),
@@ -565,6 +602,8 @@ impl TrainerSupervisor {
         if let Some(secs) = parsed.auto_resume_idle_secs {
             self.set_auto_resume_cooldown((secs > 0).then(|| Duration::from_secs(secs)))
                 .await;
+        } else {
+            self.schedule_auto_resume_if_idle().await;
         }
         self.status_notify.notify_waiters();
         Ok(())
@@ -590,8 +629,11 @@ impl TrainerSupervisor {
 
     /// Configure default per-job wall-time ceiling (in seconds) before clean checkpoint preemption.
     pub async fn set_max_wall_secs(&self, max_secs: Option<u64>) {
-        let mut guard = self.inner.lock().await;
-        guard.max_wall_secs = max_secs;
+        {
+            let mut guard = self.inner.lock().await;
+            guard.max_wall_secs = max_secs;
+        }
+        self.schedule_auto_resume_if_idle().await;
     }
 
     /// Configure automatic idle-GPU resumption of `Preempted` jobs (`None` or zero disables).
@@ -702,22 +744,25 @@ impl TrainerSupervisor {
                 let Some(progress) = parse_worker_progress_line(&line) else {
                     continue;
                 };
-                let was_dpo = sup.active_progress.read().ok().and_then(|slot| {
-                    slot.as_ref()
-                        .filter(|s| s.job_id == job_id)
-                        .map(|s| s.phase)
-                }) == Some(JobPhase::RunningDpo);
-                let phase = if was_dpo || progress.stage.eq_ignore_ascii_case("dpo") {
-                    JobPhase::RunningDpo
-                } else {
-                    JobPhase::RunningSft
-                };
-                let still_running = {
+                {
                     let guard = sup.inner.lock().await;
-                    guard.running.as_ref().is_some_and(|w| w.job_id == job_id)
-                };
-                if still_running {
-                    sup.set_active_progress(&job_id, phase, Some(progress.clone()));
+                    let still_same_claim = guard
+                        .running
+                        .as_ref()
+                        .is_some_and(|w| w.job_id == job_id && w.claim_token == claim_token);
+                    if still_same_claim {
+                        let was_dpo = sup.active_progress.read().ok().and_then(|slot| {
+                            slot.as_ref()
+                                .filter(|s| s.job_id == job_id)
+                                .map(|s| s.phase)
+                        }) == Some(JobPhase::RunningDpo);
+                        let phase = if was_dpo || progress.stage.eq_ignore_ascii_case("dpo") {
+                            JobPhase::RunningDpo
+                        } else {
+                            JobPhase::RunningSft
+                        };
+                        sup.set_active_progress(&job_id, phase, Some(progress.clone()));
+                    }
                 }
                 let stage_changed = progress.stage != last_stage;
                 if stage_changed || last_persisted.elapsed() >= Duration::from_secs(1) {
@@ -758,35 +803,24 @@ impl TrainerSupervisor {
         });
     }
 
-    async fn try_auto_resume_generation(&self, expected_gen: u64) {
-        let deferred_snapshot = {
-            let guard = self.inner.lock().await;
-            let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
-                || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
-            let eligible = !guard.shutting_down
-                && guard.auto_resume_generation == expected_gen
-                && guard.auto_resume_cooldown.is_some()
-                && observation_ready
-                && guard.active_inferences.is_empty()
-                && guard.running.is_none()
-                && guard.admitting.is_none()
-                && guard.finalizing.is_empty();
-            if !eligible {
-                return;
-            }
-            guard.auto_resume_deferred.clone()
-        };
-        let Ok(store) = self.open_store() else {
-            return;
-        };
+    async fn load_auto_resume_candidates(
+        store: &JobStore,
+        deferred_snapshot: &BTreeMap<JobId, u64>,
+        supervisor_max_wall: Option<u64>,
+    ) -> Option<Vec<JobRecord>> {
         let store_for_list = store.clone();
-        let Ok(Ok(mut records)) = tokio::task::spawn_blocking(move || store_for_list.list()).await
-        else {
-            return;
-        };
-        Self::reconcile_abandoned_cancels(&store, &records).await;
+        let mut records = tokio::task::spawn_blocking(move || store_for_list.list())
+            .await
+            .ok()?
+            .ok()?;
+        Self::reconcile_abandoned_cancels(store, &records).await;
         records.retain(|r| {
             if deferred_snapshot.get(&r.id) == Some(&r.updated_at_unix_secs) {
+                return false;
+            }
+            if r.phase == JobPhase::Preempted
+                && Self::wall_budget_exhausted_elapsed(r, supervisor_max_wall).is_some()
+            {
                 return false;
             }
             r.phase == JobPhase::Preempted
@@ -800,6 +834,38 @@ impl TrainerSupervisor {
                 .cmp(&b.created_at_unix_secs)
                 .then_with(|| a.id.cmp(&b.id))
         });
+        Some(records)
+    }
+
+    async fn try_auto_resume_generation(&self, expected_gen: u64) {
+        self.reconcile_unreaped_if_exited().await;
+        let (deferred_snapshot, supervisor_max_wall) = {
+            let guard = self.inner.lock().await;
+            let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
+                || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
+            let eligible = !guard.shutting_down
+                && guard.auto_resume_generation == expected_gen
+                && guard.auto_resume_cooldown.is_some()
+                && observation_ready
+                && guard.active_inferences.is_empty()
+                && guard.running.is_none()
+                && guard.unreaped_worker.is_none()
+                && guard.admitting.is_none()
+                && guard.finalizing.is_empty();
+            if !eligible {
+                return;
+            }
+            (guard.auto_resume_deferred.clone(), guard.max_wall_secs)
+        };
+        let Ok(store) = self.open_store() else {
+            return;
+        };
+        let Some(records) =
+            Self::load_auto_resume_candidates(&store, &deferred_snapshot, supervisor_max_wall)
+                .await
+        else {
+            return;
+        };
         let mut active_gen = expected_gen;
         for rec in records {
             match self.start_job_internal(&rec.id, Some(active_gen)).await {
@@ -815,9 +881,12 @@ impl TrainerSupervisor {
                     // `enforce_resource_guardrails` already released admission and rescheduled auto-resume.
                     return;
                 }
-                Err(SupervisorError::InsufficientDisk { .. }) => {
+                Err(
+                    SupervisorError::InsufficientDisk { .. }
+                    | SupervisorError::WallTimeExhausted { .. },
+                ) => {
                     tracing::info!(
-                        "skipping auto-resume of {} due to insufficient free disk; trying remaining candidates",
+                        "skipping auto-resume of {} due to per-job resource/budget guardrail; trying remaining candidates",
                         rec.id
                     );
                     let Some(next_gen) = self.current_auto_resume_gen().await else {
@@ -922,78 +991,6 @@ impl TrainerSupervisor {
         }
     }
 
-    async fn try_persist_pending(
-        &self,
-        id: JobId,
-        pending: PendingTransition,
-    ) -> Result<JobRecord, JobError> {
-        let store = self.open_store()?;
-        let id_for_err = id.to_string();
-        let PendingTransition {
-            claim_token,
-            phase,
-            detail,
-            promoted_gguf,
-            is_rollback,
-        } = pending;
-        tokio::task::spawn_blocking(move || {
-            if is_rollback {
-                store.rollback_claim_for_token(&id, claim_token.as_deref(), phase, Some(detail))
-            } else if let Some(gguf_path) = promoted_gguf {
-                store.complete_with_promoted_gguf(&id, claim_token.as_deref(), gguf_path, detail)
-            } else {
-                store.transition_for_claim(&id, claim_token.as_deref(), phase, Some(detail))
-            }
-        })
-        .await
-        .map_err(|err| JobError::Io {
-            path: id_for_err,
-            source: std::io::Error::other(err.to_string()),
-        })?
-    }
-
-    async fn persist_pending(&self, id: JobId, pending: PendingTransition) {
-        match self.try_persist_pending(id.clone(), pending.clone()).await {
-            Ok(_) | Err(JobError::InvalidTransition { .. } | JobError::NotFound(_)) => {
-                let mut guard = self.inner.lock().await;
-                guard.pending_completions.remove(&id);
-            }
-            Err(err) => {
-                tracing::error!(
-                    "failed persisting job transition to {}: {err}",
-                    pending.phase
-                );
-                let mut guard = self.inner.lock().await;
-                guard.pending_completions.insert(id, pending);
-            }
-        }
-    }
-
-    async fn run_detached_finalization(
-        &self,
-        job_id: JobId,
-        claim_token: Option<String>,
-        phase: JobPhase,
-        detail: String,
-    ) {
-        let sup = self.clone();
-        let handle = tokio::spawn(async move {
-            sup.persist_pending(
-                job_id.clone(),
-                PendingTransition {
-                    claim_token,
-                    phase,
-                    detail,
-                    promoted_gguf: None,
-                    is_rollback: false,
-                },
-            )
-            .await;
-            sup.clear_finalizing(&job_id).await;
-        });
-        let _ = handle.await;
-    }
-
     fn take_finished_locked(guard: &mut SupervisorInner) -> Option<ExitedWorker> {
         let finished_status = guard
             .running
@@ -1024,153 +1021,14 @@ impl TrainerSupervisor {
         Some(ExitedWorker {
             job_id: done.job_id,
             claim_token: done.claim_token,
+            pid: done.pid,
+            start_marker: done.start_marker,
             spec: done.spec,
             exit_status: finished_status,
             worker_log: done.worker_log,
             telemetry: done.telemetry,
             post_train_ctrl,
         })
-    }
-
-    async fn write_post_worker_bundle_manifest(
-        job_id: JobId,
-        spec: distill_core::JobSpec,
-        elapsed_secs: f64,
-        peak_temp_celsius: Option<u32>,
-        peak_power_mw: Option<u64>,
-    ) {
-        let _ = tokio::task::spawn_blocking(move || {
-            let adapter_dir = crate::post_train::resolve_trained_adapter_dir_pub(&job_id, &spec);
-            if let Err(err) = distill_export::assemble_and_write_bundle_manifest(
-                &distill_export::BundleAssemblyInput {
-                    job_id: &job_id,
-                    spec: &spec,
-                    adapter_dir: &adapter_dir,
-                    quant_gguf_path: None,
-                    quant_gguf_sha256: None,
-                    gate_decision: None,
-                    promoted_slot_active: None,
-                    supervisor_elapsed_secs: Some(elapsed_secs),
-                    peak_temp_celsius,
-                    peak_power_mw,
-                },
-            ) {
-                tracing::warn!("failed writing bundle-manifest.json for {job_id}: {err}");
-            }
-        })
-        .await;
-    }
-
-    async fn persist_claim_telemetry(
-        output_dir: PathBuf,
-        job_id: JobId,
-        telemetry: &std::sync::Mutex<LiveRunTelemetry>,
-    ) -> PersistedRunTelemetry {
-        let (claim_elapsed, claim_peak_temp, claim_peak_power) =
-            telemetry.lock().map_or((0.0, None, None), |t| t.snapshot());
-        let jid_fallback = job_id.to_string();
-        tokio::task::spawn_blocking(move || {
-            merge_and_save_cumulative_telemetry(
-                &output_dir,
-                &job_id,
-                claim_elapsed,
-                claim_peak_temp,
-                claim_peak_power,
-            )
-        })
-        .await
-        .unwrap_or(PersistedRunTelemetry {
-            job_id: jid_fallback,
-            elapsed_secs: claim_elapsed,
-            peak_temp_celsius: claim_peak_temp,
-            peak_power_mw: claim_peak_power,
-        })
-    }
-
-    async fn finalize_exited_worker(&self, exited: ExitedWorker) {
-        let ExitedWorker {
-            job_id,
-            claim_token,
-            spec,
-            exit_status,
-            worker_log,
-            telemetry,
-            post_train_ctrl,
-        } = exited;
-        let cumulative =
-            Self::persist_claim_telemetry(spec.output_dir.clone(), job_id.clone(), &telemetry)
-                .await;
-        if exit_status.success() {
-            Self::write_post_worker_bundle_manifest(
-                job_id.clone(),
-                spec.clone(),
-                cumulative.elapsed_secs,
-                cumulative.peak_temp_celsius,
-                cumulative.peak_power_mw,
-            )
-            .await;
-        }
-        if exit_status.success()
-            && let Some(pipeline) = spec.post_train.clone()
-        {
-            match self.open_store() {
-                Ok(store) => {
-                    let ctrl = post_train_ctrl.unwrap_or_else(|| PostTrainControl {
-                        cancel_flag: Arc::new(AtomicBool::new(false)),
-                        preempt_flag: Arc::new(AtomicBool::new(false)),
-                        auto_serve: pipeline.promote.as_ref().is_some_and(|p| p.auto_serve),
-                    });
-                    self.spawn_post_train_finalization(
-                        store,
-                        job_id,
-                        claim_token,
-                        spec,
-                        pipeline,
-                        ctrl,
-                    )
-                    .await;
-                    return;
-                }
-                Err(err) => {
-                    self.run_detached_finalization(
-                        job_id,
-                        claim_token,
-                        JobPhase::Failed,
-                        format!("failed opening job store for post-train pipeline: {err}"),
-                    )
-                    .await;
-                    return;
-                }
-            }
-        }
-        let (phase, detail) = if exit_status.success() {
-            (
-                JobPhase::Succeeded,
-                "isolated trainer worker completed".to_string(),
-            )
-        } else {
-            let tail = worker_log
-                .as_ref()
-                .and_then(|(path, offset)| read_worker_error_tail(path, *offset));
-            let detail = match (tail, worker_log.as_ref()) {
-                (Some(msg), Some((path, _))) => {
-                    format!(
-                        "trainer worker exited with {exit_status}: {msg} (log: {})",
-                        path.display()
-                    )
-                }
-                (None, Some((path, _))) => {
-                    format!(
-                        "trainer worker exited with {exit_status} (log: {})",
-                        path.display()
-                    )
-                }
-                _ => format!("trainer worker exited with {exit_status}"),
-            };
-            (JobPhase::Failed, detail)
-        };
-        self.run_detached_finalization(job_id, claim_token, phase, detail)
-            .await;
     }
 
     async fn spawn_post_train_finalization(
@@ -1457,6 +1315,7 @@ impl TrainerSupervisor {
     /// Inspect current idle-GPU and active-worker status, reaping exited workers cleanly.
     pub async fn status(&self) -> SupervisorStatus {
         self.reap_finished_if_any().await;
+        self.reconcile_unreaped_if_exited().await;
         let mut guard = self.inner.lock().await;
         Self::refresh_unreaped_slot_locked(&mut guard);
         let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
@@ -1518,18 +1377,30 @@ impl TrainerSupervisor {
     pub async fn wait_until_settled(&self, id: &JobId) -> Result<JobRecord, SupervisorError> {
         loop {
             self.reap_finished_if_any().await;
+            self.reconcile_unreaped_if_exited().await;
             self.wait_for_finalizing(id).await;
-            let pending = {
+            let (still_unreaped, pending) = {
                 let guard = self.inner.lock().await;
+                let unreaped_self = guard
+                    .unreaped_worker
+                    .as_ref()
+                    .is_some_and(|u| &u.job_id == id);
                 let still_active = guard.running.as_ref().is_some_and(|w| &w.job_id == id)
                     || guard.admitting.as_ref() == Some(id)
                     || guard.finalizing.contains(id);
-                if still_active {
-                    None
+                if unreaped_self {
+                    (true, None)
+                } else if still_active {
+                    (false, None)
                 } else {
-                    Some(guard.pending_completions.get(id).cloned())
+                    (false, Some(guard.pending_completions.get(id).cloned()))
                 }
             };
+            if still_unreaped {
+                return Err(SupervisorError::Busy {
+                    detail: format!("{id} (worker termination unconfirmed; GPU slot held)"),
+                });
+            }
             match pending {
                 None => tokio::time::sleep(Duration::from_millis(100)).await,
                 Some(Some(pending_tx)) => {
@@ -1666,16 +1537,6 @@ impl TrainerSupervisor {
         } else {
             reap_process_group(pid, child).await
         };
-        if !reaped {
-            tracing::error!(
-                "worker process group for {} (pid={pid:?}) did not confirm exit during preemption; holding GPU slot",
-                job_id
-            );
-            sup.record_unreaped_worker(job_id.clone(), pid, start_marker)
-                .await;
-            sup.clear_finalizing(&job_id).await;
-            return job_id;
-        }
         let jid_tel = job_id.clone();
         let (claim_elapsed, claim_peak_temp, claim_peak_power) = telemetry;
         let has_ckpt = tokio::task::spawn_blocking(move || {
@@ -1701,17 +1562,29 @@ impl TrainerSupervisor {
         } else {
             reason_owned
         };
-        sup.persist_pending(
-            job_id.clone(),
-            PendingTransition {
-                claim_token,
-                phase: JobPhase::Preempted,
-                detail: final_detail,
-                promoted_gguf: None,
-                is_rollback: false,
-            },
-        )
-        .await;
+        let preempt_tx = PendingTransition {
+            claim_token,
+            phase: JobPhase::Preempted,
+            detail: final_detail,
+            promoted_gguf: None,
+            is_rollback: false,
+        };
+        if !reaped {
+            tracing::error!(
+                "worker process group for {} (pid={pid:?}) did not confirm exit during preemption; holding GPU slot",
+                job_id
+            );
+            sup.record_unreaped_worker(
+                job_id.clone(),
+                pid,
+                start_marker,
+                Some(DeferredPostExit::Transition(preempt_tx)),
+            )
+            .await;
+            sup.clear_finalizing(&job_id).await;
+            return job_id;
+        }
+        sup.persist_pending(job_id.clone(), preempt_tx).await;
         sup.clear_finalizing(&job_id).await;
         job_id
     }
@@ -1725,7 +1598,7 @@ impl TrainerSupervisor {
         if reap_process_group(worker.pid, worker.child).await {
             return Ok(());
         }
-        self.record_unreaped_worker(worker.job_id, worker.pid, worker.start_marker)
+        self.record_unreaped_worker(worker.job_id, worker.pid, worker.start_marker, None)
             .await;
         Err(SupervisorError::Busy {
             detail: format!("{id} (worker termination unconfirmed; GPU slot held)"),
@@ -1821,6 +1694,8 @@ impl TrainerSupervisor {
             if let Some(worker) = active_match {
                 self.reap_worker_for_cancel(id, worker).await?;
             }
+            self.ensure_recorded_worker_terminated_for_cancel(id)
+                .await?;
             let store = self.open_store()?;
             let id_cloned = id.clone();
             let rec = tokio::task::spawn_blocking(move || {
@@ -1867,15 +1742,17 @@ impl TrainerSupervisor {
                     && guard.running.is_none()
                     && guard.admitting.is_none()
                 {
-                    return;
+                    break;
                 }
             }
             notified.await;
         }
+        self.drain_unreaped_for_shutdown().await;
     }
 }
 
 mod launch;
+mod recovery;
 mod telemetry;
 
 use telemetry::{

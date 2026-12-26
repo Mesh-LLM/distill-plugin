@@ -20,7 +20,7 @@ pub fn default_state_root() -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        if let Some(xdg) = non_empty_env_path("XDG_STATE_HOME") {
+        if let Some(xdg) = absolute_env_path("XDG_STATE_HOME") {
             return xdg.join("mesh-distill");
         }
         if let Some(home) = non_empty_env_path("HOME") {
@@ -44,7 +44,7 @@ pub fn default_data_root() -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        if let Some(xdg) = non_empty_env_path("XDG_DATA_HOME") {
+        if let Some(xdg) = absolute_env_path("XDG_DATA_HOME") {
             return xdg.join("mesh-distill");
         }
         if let Some(home) = non_empty_env_path("HOME") {
@@ -180,22 +180,26 @@ fn probe_parent_mesh_llm_exe() -> Option<PathBuf> {
 }
 
 /// Render a ready-to-paste `[[plugin]]` configuration stanza for `~/.mesh-llm/config.toml`.
-#[must_use]
+///
+/// # Errors
+///
+/// Returns an error string if any supplied path contains non-UTF-8 bytes that TOML strings cannot
+/// represent without lossy substitution.
 pub fn render_init_config_toml(
     jobs_dir: &Path,
     worker_python: &Path,
     worker_script: &Path,
     auto_resume_idle_secs: u64,
-) -> String {
-    let jobs_escaped = toml_escape_path(jobs_dir);
-    let py_escaped = toml_escape_path(worker_python);
-    let script_escaped = toml_escape_path(worker_script);
+) -> Result<String, String> {
+    let jobs_escaped = toml_escape_path(jobs_dir, "jobs_dir")?;
+    let py_escaped = toml_escape_path(worker_python, "worker_python")?;
+    let script_escaped = toml_escape_path(worker_script, "worker_script")?;
     let default_note = if worker_script == Path::new(DEFAULT_WORKER_SCRIPT) {
         " # packaged default"
     } else {
         ""
     };
-    format!(
+    Ok(format!(
         "[[plugin]]\n\
 name = \"mesh-distill\"\n\
 enabled = true\n\
@@ -207,11 +211,16 @@ worker_python = \"{py_escaped}\"\n\
 worker_script = \"{script_escaped}\"{default_note}\n\
 preempt_on_inference = true\n\
 auto_resume_idle_secs = {auto_resume_idle_secs}\n"
-    )
+    ))
 }
 
-fn toml_escape_path(path: &Path) -> String {
-    let raw = path.display().to_string();
+fn toml_escape_path(path: &Path, field: &str) -> Result<String, String> {
+    let raw = path.to_str().ok_or_else(|| {
+        format!(
+            "`{field}` path `{}` is not valid UTF-8 and cannot be rendered losslessly in TOML",
+            path.display()
+        )
+    })?;
     let mut escaped = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
@@ -229,7 +238,12 @@ fn toml_escape_path(path: &Path) -> String {
             c => escaped.push(c),
         }
     }
-    escaped
+    Ok(escaped)
+}
+
+#[cfg(not(windows))]
+fn absolute_env_path(key: &str) -> Option<PathBuf> {
+    non_empty_env_path(key).filter(|p| p.is_absolute())
 }
 
 fn non_empty_env_path(key: &str) -> Option<PathBuf> {
@@ -268,7 +282,8 @@ mod tests {
             Path::new("/opt/venv/bin/python"),
             Path::new(DEFAULT_WORKER_SCRIPT),
             90,
-        );
+        )
+        .expect("valid utf-8 paths");
         let parsed: toml::Value = toml::from_str(&rendered).expect("valid TOML");
         let plugin = &parsed["plugin"][0];
         assert_eq!(plugin["name"].as_str(), Some("mesh-distill"));
@@ -286,11 +301,36 @@ mod tests {
             Path::new("/opt/venv/bin/python"),
             Path::new(DEFAULT_WORKER_SCRIPT),
             30,
-        );
+        )
+        .expect("valid utf-8 paths");
         let parsed: toml::Value = toml::from_str(&rendered).expect("valid escaped TOML");
         assert_eq!(
             parsed["plugin"][0]["settings"]["jobs_dir"].as_str(),
             Some("/tmp/jobs\nline2\tdir")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_config_toml_rejects_non_utf8_paths() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let bad = Path::new(OsStr::from_bytes(b"/tmp/bad-\xff-jobs"));
+        let err = render_init_config_toml(
+            bad,
+            Path::new("/opt/venv/bin/python"),
+            Path::new(DEFAULT_WORKER_SCRIPT),
+            30,
+        )
+        .expect_err("non-UTF-8 path must be rejected");
+        assert!(err.contains("jobs_dir"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn xdg_path_filter_ignores_relative_paths() {
+        assert!(!Path::new("state").is_absolute());
+        assert!(Path::new("/var/state").is_absolute());
     }
 }

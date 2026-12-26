@@ -209,7 +209,13 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
 /// Returns an error if neither `uv` nor a usable base Python is available, or if venv creation /
 /// package installation exits non-zero.
 pub fn execute_setup_worker(opts: &SetupWorkerOptions) -> Result<SetupWorkerPlan> {
-    let uv_available = tool_on_path("uv");
+    execute_setup_worker_with_uv(opts, tool_on_path("uv"))
+}
+
+fn execute_setup_worker_with_uv(
+    opts: &SetupWorkerOptions,
+    uv_available: bool,
+) -> Result<SetupWorkerPlan> {
     let plan = build_setup_worker_plan(opts, uv_available);
     if opts.dry_run {
         return Ok(plan);
@@ -234,20 +240,40 @@ pub fn execute_setup_worker(opts: &SetupWorkerOptions) -> Result<SetupWorkerPlan
             .with_context(|| format!("create parent directory {}", parent.display()))?;
     }
 
+    let created_fresh = match std::fs::symlink_metadata(&plan.venv_dir) {
+        Ok(_) => false,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("inspect target venv path {}", plan.venv_dir.display()));
+        }
+    };
     for argv in &plan.commands {
         let Some((program, args)) = argv.split_first() else {
             continue;
         };
-        let status = Command::new(program)
+        let status_res = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .status()
-            .with_context(|| format!("failed spawning `{program}`"))?;
-        if !status.success() {
-            bail!(
-                "setup-worker command `{}` exited with {status}",
-                argv.join(" ")
-            );
+            .with_context(|| format!("failed spawning `{program}`"));
+        match status_res {
+            Ok(status) if status.success() => {}
+            Ok(status) => {
+                if created_fresh {
+                    let _ = std::fs::remove_dir_all(&plan.venv_dir);
+                }
+                bail!(
+                    "setup-worker command `{}` exited with {status}",
+                    argv.join(" ")
+                );
+            }
+            Err(err) => {
+                if created_fresh {
+                    let _ = std::fs::remove_dir_all(&plan.venv_dir);
+                }
+                return Err(err);
+            }
         }
     }
     Ok(plan)
@@ -317,5 +343,69 @@ mod tests {
         let pip_plan = build_setup_worker_plan(&opts, false);
         assert_eq!(pip_plan.commands.len(), 1);
         assert_eq!(pip_plan.commands[0][0], py.display().to_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn execute_setup_worker_cleans_up_failed_fresh_venv_and_preserves_existing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fake_py = dir.path().join("fake-python.sh");
+        // Succeeds on `--version` and `-m venv <dir>` (creating a stub interpreter),
+        // then fails on `-m pip install`.
+        std::fs::write(
+            &fake_py,
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"--version\" ]; then exit 0; fi\n\
+             if [ \"$1\" = \"-m\" ] && [ \"$2\" = \"venv\" ]; then\n\
+               mkdir -p \"$3/bin\"\n\
+               printf '#!/bin/sh\\nexit 1\\n' > \"$3/bin/python\"\n\
+               chmod +x \"$3/bin/python\"\n\
+               printf 'home = /usr/bin\\n' > \"$3/pyvenv.cfg\"\n\
+               exit 0\n\
+             fi\n\
+             exit 1\n",
+        )
+        .expect("write fake py");
+        std::fs::set_permissions(&fake_py, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod fake py");
+
+        let fresh_venv = dir.path().join("fresh-venv");
+        let err = execute_setup_worker_with_uv(
+            &SetupWorkerOptions {
+                backend: SetupBackend::Mlx,
+                venv_dir: Some(fresh_venv.clone()),
+                base_python: Some(fake_py.clone()),
+                torch_index_url: None,
+                dry_run: false,
+            },
+            false,
+        );
+        assert!(err.is_err());
+        assert!(
+            !fresh_venv.exists(),
+            "incomplete freshly created venv must be removed on failure"
+        );
+
+        // Pre-existing dangling symlink at venv_dir must be preserved on failure.
+        let dangling = dir.path().join("dangling-venv");
+        std::os::unix::fs::symlink(dir.path().join("missing-target"), &dangling)
+            .expect("create dangling symlink");
+        let err_sym = execute_setup_worker_with_uv(
+            &SetupWorkerOptions {
+                backend: SetupBackend::Mlx,
+                venv_dir: Some(dangling.clone()),
+                base_python: Some(fake_py),
+                torch_index_url: None,
+                dry_run: false,
+            },
+            false,
+        );
+        assert!(err_sym.is_err());
+        assert!(
+            std::fs::symlink_metadata(&dangling).is_ok(),
+            "pre-existing dangling symlink must not be removed on failure"
+        );
     }
 }

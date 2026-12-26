@@ -69,21 +69,23 @@ pub fn parse_worker_progress_line(line: &str) -> Option<JobProgress> {
     })
 }
 
-/// Open `<output_dir>/worker-<job_id>.log` for appending (refusing final-component symlinks),
-/// write a run banner, and return the file handle, path, and byte offset after the banner.
+/// Open `<output_dir>/worker-<job_id>.log` for appending (refusing symlinks and non-regular
+/// files such as FIFOs without blocking), write a run banner, and return the file handle, path,
+/// and byte offset after the banner.
 ///
 /// # Errors
 ///
-/// Returns an I/O error if `output_dir` cannot be created, the log file is a symlink, or writing fails.
+/// Returns an I/O error if `output_dir` cannot be created, the log file is a symlink or
+/// non-regular file, or writing fails.
 pub fn open_worker_log(output_dir: &Path, job_id: &JobId) -> std::io::Result<(File, PathBuf, u64)> {
     fs::create_dir_all(output_dir)?;
     let log_path = output_dir.join(format!("worker-{job_id}.log"));
     if let Ok(meta) = fs::symlink_metadata(&log_path)
-        && meta.file_type().is_symlink()
+        && !meta.file_type().is_file()
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "refusing symlinked worker log",
+            "refusing symlinked or non-regular worker log",
         ));
     }
     let mut opts = OpenOptions::new();
@@ -91,9 +93,17 @@ pub fn open_worker_log(output_dir: &Path, job_id: &JobId) -> std::io::Result<(Fi
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        opts.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let mut file = opts.open(&log_path)?;
+    let opened_meta = file.metadata()?;
+    if !opened_meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "refusing non-regular worker log",
+        ));
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -301,5 +311,23 @@ mod tests {
         let other_snap = read_job_logs(dir.path(), &other, 10);
         assert!(other_snap.worker_log_path.is_none());
         assert_eq!(other_snap.worker_log_tail, Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_worker_log_rejects_fifo_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let id = JobId::try_new("job-fifo-test").expect("job id");
+        let fifo_path = dir.path().join(format!("worker-{id}.log"));
+        let c_path = CString::new(fifo_path.as_os_str().as_bytes()).expect("cstr");
+        // SAFETY: `c_path` is a valid NUL-terminated path inside our temporary directory.
+        let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo failed");
+
+        let err = open_worker_log(dir.path(), &id).expect_err("FIFO worker log must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
