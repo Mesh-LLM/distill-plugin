@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 
@@ -323,8 +324,6 @@ class MlxLoraWorkerTests(unittest.TestCase):
         # Pre-tokenized TRL rows: chosen = min(6, 10)=6, rejected = min(7, 10)=7 => 13.
         self.assertEqual(count_dpo_epoch_tokens(_FakeTok(), trl_rows, max_seq_len=10), 13)
 
-
-from typing import Any  # noqa: E402
 
 if __name__ == "__main__":
     unittest.main()

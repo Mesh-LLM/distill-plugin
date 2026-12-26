@@ -13,6 +13,7 @@ Idle-GPU Mixture-of-Agents (MoA) distillation, deterministic execution verificat
 | `workers/` | Process-isolated Python GPU trainer workers (`cuda-qlora` for 4-bit NF4 QLoRA SFT, `#3298` DPO, and materialized `lm_head.weight` SafeTensors fusion; `mlx-lora` for Apple Silicon unified memory) invoked via JSON job spec. |
 | `benchmarks/gate0/` | Complete Gate 0 empirical suites (`v1`–`v4.1`), deterministic task generators, and active PyTorch/TRL/PEFT trainer modules (`train_lora.py`, `train_dpo.py`, `fuse_and_export.py`). |
 | `xtask/` | Zero-dependency Rust task runner (`cargo xtask preflight`, `fmt`, `bump`, `test-rust`, `check-versions`, `check-loc`). |
+| `docs/` | Architecture map, runtime boundaries, and navigation guide (`docs/architecture.md`). |
 
 ## Conventions
 
