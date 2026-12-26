@@ -9,6 +9,7 @@ reclaimed immediately (`0 MB` idle GPU footprint).
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import math
@@ -21,31 +22,12 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-try:
-    from mesh_moa_distill.worker_common import (
-        MlxProfile,
-        StageTelemetry,
-        WorkerJobEnvelope,
-        WorkerMetrics,
-        clear_in_progress_stage,
-        collect_trainer_versions,
-        emit_progress,
-        is_positive_int,
-        matches_in_progress_stage,
-        read_json_dict,
-        read_stage_stamp_telemetry,
-        run_worker_cli,
-        sha256_file,
-        spec_digest,
-        write_in_progress_stage,
-        write_selected_adapter,
-        write_stage_stamp,
-        write_worker_metrics,
-    )
-except ModuleNotFoundError:
+with contextlib.nullcontext():
     _gate0_src = Path(__file__).resolve().parents[2] / "benchmarks" / "gate0" / "src"
-    if _gate0_src.is_dir() and str(_gate0_src) not in sys.path:
-        sys.path.insert(0, str(_gate0_src))
+    if _gate0_src.is_dir():
+        _gate0_src_str = str(_gate0_src)
+        if not sys.path or sys.path[0] != _gate0_src_str:
+            sys.path.insert(0, _gate0_src_str)
     from mesh_moa_distill.worker_common import (
         MlxProfile,
         StageTelemetry,

@@ -75,6 +75,28 @@ class WorkerCommonTests(unittest.TestCase):
             with self.assertRaises(EnvelopeError):
                 WorkerJobEnvelope.from_dict(bad_empty_model)
 
+            # SFT-only jobs (train_dpo_path absent) allow dpo_epochs=0; DPO jobs require dpo_epochs > 0.
+            sft_zero_dpo = json.loads(json.dumps(valid))
+            sft_zero_dpo["spec"]["dpo_epochs"] = 0
+            parsed_zero = WorkerJobEnvelope.from_dict(sft_zero_dpo)
+            self.assertEqual(parsed_zero.spec.dpo_epochs, 0)
+
+            dpo_zero = json.loads(json.dumps(valid))
+            dpo_zero["spec"]["train_dpo_path"] = str(Path(tmp) / "train_dpo.jsonl")
+            dpo_zero["spec"]["dpo_epochs"] = 0
+            with self.assertRaises(EnvelopeError):
+                WorkerJobEnvelope.from_dict(dpo_zero)
+
+            # Whitespace-only paths must be preserved (never silently dropped to None).
+            ws_paths = json.loads(json.dumps(valid))
+            ws_paths["spec"]["val_sft_path"] = " "
+            ws_paths["spec"]["train_dpo_path"] = " "
+            parsed_ws = WorkerJobEnvelope.from_dict(ws_paths)
+            self.assertEqual(parsed_ws.spec.val_sft_path, Path(" "))
+            self.assertEqual(parsed_ws.spec.train_dpo_path, Path(" "))
+            with self.assertRaises(FileNotFoundError):
+                parsed_ws.spec.require_valid_val_sft_path()
+
         with self.assertRaises(EnvelopeError):
             WorkerJobEnvelope.read_from_stdin(io.StringIO("{not json"))
         with self.assertRaises(EnvelopeError):

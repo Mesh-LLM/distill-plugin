@@ -41,6 +41,22 @@ def _require_non_empty_str(raw: Mapping[str, object], key: str) -> str:
     return value
 
 
+def _require_non_empty_path_str(raw: Mapping[str, object], key: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str) or not value:
+        raise EnvelopeError(f"spec.{key} must be a non-empty path string")
+    return value
+
+
+def _optional_path_str(raw: Mapping[str, object], key: str) -> str | None:
+    value = raw.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise EnvelopeError(f"spec.{key} must be a string or null")
+    return value or None
+
+
 def _optional_str(raw: Mapping[str, object], key: str) -> str | None:
     value = raw.get(key)
     if value is None:
@@ -48,6 +64,17 @@ def _optional_str(raw: Mapping[str, object], key: str) -> str | None:
     if not isinstance(value, str):
         raise EnvelopeError(f"spec.{key} must be a string or null")
     return value if value.strip() else None
+
+
+def _require_non_negative_int(
+    raw: Mapping[str, object], key: str, *, default: int | None = None
+) -> int:
+    value = raw.get(key)
+    if value is None and default is not None:
+        return default
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise EnvelopeError(f"spec.{key} must be a non-negative integer")
+    return value
 
 
 def _require_positive_int(
@@ -103,15 +130,20 @@ class WorkerJobSpec:
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> WorkerJobSpec:
-        val_raw = _optional_str(raw, "val_sft_path")
-        dpo_raw = _optional_str(raw, "train_dpo_path")
+        val_raw = _optional_path_str(raw, "val_sft_path")
+        dpo_raw = _optional_path_str(raw, "train_dpo_path")
+        dpo_epochs = (
+            _require_positive_int(raw, "dpo_epochs", default=1)
+            if dpo_raw is not None
+            else _require_non_negative_int(raw, "dpo_epochs", default=1)
+        )
         return cls(
             base_model=_require_non_empty_str(raw, "base_model"),
             base_model_revision=_optional_str(raw, "base_model_revision"),
-            train_sft_path=Path(_require_non_empty_str(raw, "train_sft_path")),
+            train_sft_path=Path(_require_non_empty_path_str(raw, "train_sft_path")),
             val_sft_path=Path(val_raw) if val_raw is not None else None,
             train_dpo_path=Path(dpo_raw) if dpo_raw is not None else None,
-            output_dir=Path(_require_non_empty_str(raw, "output_dir")),
+            output_dir=Path(_require_non_empty_path_str(raw, "output_dir")),
             max_seq_len=_require_positive_int(raw, "max_seq_len"),
             lora_r=_require_positive_int(raw, "lora_r"),
             lora_alpha=_require_positive_int(raw, "lora_alpha"),
@@ -119,7 +151,7 @@ class WorkerJobSpec:
             sft_epochs=_require_positive_int(raw, "sft_epochs"),
             dpo_beta=_require_positive_float(raw, "dpo_beta", default=0.1),
             dpo_learning_rate=_require_positive_float(raw, "dpo_learning_rate", default=1.5e-5),
-            dpo_epochs=_require_positive_int(raw, "dpo_epochs", default=1),
+            dpo_epochs=dpo_epochs,
             checkpoint_interval_steps=_optional_positive_int(raw, "checkpoint_interval_steps"),
         )
 
