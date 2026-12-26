@@ -157,6 +157,7 @@ jobs:
           cp workers/mlx-lora/worker.py "$root/workers/mlx-lora/worker.py"
           cp -R benchmarks/gate0/src/mesh_moa_distill "$root/benchmarks/gate0/src/"
           find "$root/benchmarks/gate0/src" -name "__pycache__" -type d -exec rm -rf {} +
+          cp -R skills "$root/skills"
           cp README.md "$root/README.md"
           cp LICENSE "$root/LICENSE"
           tar czf "${stable}.tar.gz" -C "$stable" mesh-distill
@@ -164,6 +165,7 @@ jobs:
           mkdir -p smoke-extract
           tar xzf "${stable}.tar.gz" -C smoke-extract
           test -f smoke-extract/mesh-distill/plugin-manifest.json
+          test -f smoke-extract/mesh-distill/skills/mesh-distill/SKILL.md
           test -f smoke-extract/mesh-distill/workers/cuda-qlora/worker.py
           test -f smoke-extract/mesh-distill/workers/mlx-lora/worker.py
           test -f smoke-extract/mesh-distill/benchmarks/gate0/src/mesh_moa_distill/__init__.py
@@ -190,12 +192,14 @@ jobs:
           Copy-Item workers\mlx-lora\worker.py "$root\workers\mlx-lora\worker.py"
           Copy-Item -Recurse benchmarks\gate0\src\mesh_moa_distill "$root\benchmarks\gate0\src\mesh_moa_distill"
           Get-ChildItem -Path "$root\benchmarks\gate0\src" -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+          Copy-Item -Recurse skills "$root\skills"
           Copy-Item README.md "$root\README.md"
           Copy-Item LICENSE "$root\LICENSE"
           Compress-Archive -Path "$root" -DestinationPath "$stable.zip" -Force
           Copy-Item "$stable.zip" "$versioned.zip" -Force
           Expand-Archive -Path "$stable.zip" -DestinationPath "smoke-extract" -Force
           if (-not (Test-Path "smoke-extract\mesh-distill\plugin-manifest.json")) { throw "missing plugin-manifest.json" }
+          if (-not (Test-Path "smoke-extract\mesh-distill\skills\mesh-distill\SKILL.md")) { throw "missing skills/mesh-distill/SKILL.md" }
           if (-not (Test-Path "smoke-extract\mesh-distill\workers\cuda-qlora\worker.py")) { throw "missing worker.py" }
           if (-not (Test-Path "smoke-extract\mesh-distill\workers\mlx-lora\worker.py")) { throw "missing mlx worker.py" }
           if (-not (Test-Path "smoke-extract\mesh-distill\benchmarks\gate0\src\mesh_moa_distill\__init__.py")) { throw "missing mesh_moa_distill" }

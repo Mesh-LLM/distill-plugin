@@ -1,0 +1,44 @@
+---
+name: mesh-distill
+description: Run idle-GPU Mixture-of-Agents (MoA) distillation with the mesh-distill plugin or CLI: inspect/prune captures, prepare redacted SFT/DPO datasets, plan/run/monitor preemptible LoRA/DPO training jobs, grade models, evaluate Go/No-Go gates, promote/rollback GGUFs, and verify bundle manifests.
+---
+
+# mesh-distill
+
+Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`model-trainer.v1`). Every workflow step works either via `mesh-llm plugins call mesh-distill <op>` (or MCP tool `mesh-distill.<op>`) or directly via the `mesh-distill` CLI.
+
+## Core Invariants
+
+- **Yield to foreground inference:** Keep `allow_inference_observation = true` on `[[plugin]]` (with `preempt_on_inference = true` in `[plugin.settings]`) so active GPU workers terminate immediately when local inference starts and hold 0 MB idle VRAM.
+- **Gate every promotion:** Promote a candidate GGUF only through `promote` / `promote_job` after comparing unmodified baseline vs. candidate reports on the same held-out suite (`GO` verdict required). Keep `rollback` available via `slot_status`.
+- **Prevent eval leakage and secret spills:** Keep secret redaction active (`--secret-policy redact` or `drop`) on `prepare` / `ingest` / `capture prune`, and pass `--holdout-tasks` whenever preparing `--open-traffic` captures so held-out prompts are blocked from training data.
+- **Verify host readiness first:** Run `check` before scheduling GPU jobs so missing worker venv packages, thermal ceilings, or low free disk surface early.
+
+## Standard Distillation Loop
+
+1. **Preflight host & worker:** Run `mesh-distill check` (plugin op: `check`). If the Python worker venv is missing, bootstrap it with `mesh-distill setup-worker`. Done when GPU/RAM/disk/worker checks report ready.
+2. **Inspect and clean captures:** Run `mesh-distill capture inspect <captures.jsonl>` (op: `capture_inspect`). Preview cleanup with `capture prune ... --dry-run` before pruning stale or secret-bearing turns in place (op: `capture_prune`).
+3. **Prepare verified datasets:**
+   - Benchmark-driven: `mesh-distill prepare --capture <file> --tasks <suite.jsonl> --out-dir <dir> --recover-verified-drafts --secret-policy redact` (op: `prepare`).
+   - Open-traffic captures: add `--open-traffic --holdout-tasks <eval-suite.jsonl>`.
+   - Direct consented chat/tools/completions/text JSONL: `mesh-distill ingest` (op: `ingest_dataset`).
+   - Done when `train_sft.jsonl` (and optional `train_dpo.jsonl`) + `manifest.json` exist with zero leaked holdout prompts.
+4. **Plan, run, and monitor bounded training:**
+   - Plan with `mesh-distill job plan ...` (op: `plan_job`) or run end-to-end with `mesh-distill distill ... --dry-run` first (op: `distill`).
+   - Execute via `job run <job-id>` (op: `run_job`), check progress with `status` / `job_status` / `list_jobs` / `job_logs`, and stop cleanly with `cancel_job`.
+   - Done when the job reaches a terminal completed state and `bundle verify <output-dir>` (op: `verify_bundle`) reports `Verified`.
+5. **Grade, compare, and promote:**
+   - Grade baseline and tuned endpoints on the identical task suite (`mesh-distill grade` / op `grade`, passing `--model-gguf` for the tuned candidate so `model_sha256` is recorded).
+   - Evaluate with `mesh-distill compare <base.json> <tuned.json>` (op: `compare`; optional `--teacher` and `--min-slice-count`).
+   - Promote on `GO` with `mesh-distill job promote <job-id> --base-report <base.json> --tuned-report <tuned.json>` (op: `promote_job`, or standalone `promote`), then confirm with `slot status` (op: `slot_status`). Revert anytime with `rollback`.
+
+## Plugin Operation Map
+
+| Stage | Plugin op (`mesh-llm plugins call mesh-distill <op>`) | CLI subcommand |
+| --- | --- | --- |
+| Health & preflight | `status`, `check` | `check` |
+| Captures & data | `capture_inspect`, `capture_prune`, `prepare`, `ingest_dataset` | `capture inspect/prune`, `prepare`, `ingest` |
+| Training jobs | `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `distill` | `job plan/run/status/list/logs/cancel`, `distill` |
+| Eval & promotion | `grade`, `compare`, `export_plan`, `promote_job`, `promote`, `rollback`, `slot_status`, `verify_bundle` | `grade`, `compare`, `export-plan`, `job promote`, `promote`, `rollback`, `slot status`, `bundle verify` |
+
+Use `mesh-distill <subcommand> --help` for full flags and defaults rather than guessing flag names.
