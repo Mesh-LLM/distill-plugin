@@ -1153,8 +1153,12 @@ fn render_model_card(
     let quantized_by_line = spec
         .quantized_by
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map_or_else(String::new, |by| format!("quantized_by: {by}\n"));
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(String::new, |by| {
+            let quoted = serde_json::Value::String(by.to_string());
+            format!("quantized_by: {quoted}\n")
+        });
     let base_edge_line = spec
         .base_edge_repo_id
         .as_deref()

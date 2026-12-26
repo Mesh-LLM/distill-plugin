@@ -42,7 +42,7 @@ Install from the Mesh-LLM plugin catalog (`mesh-llm v0.81.0+`):
 mesh-llm plugins install mesh-distill
 ```
 
-Or download a prebuilt archive from GitHub Releases and point `[[plugin]].command` in `~/.mesh-llm/config.toml` at the extracted `mesh-distill` binary.
+Or download a prebuilt archive from GitHub Releases, add the extracted directory to `PATH` (or invoke the extracted binary by path for the setup commands below), and point `[[plugin]].command` in `~/.mesh-llm/config.toml` at the extracted `mesh-distill` binary.
 
 Bootstrap the isolated Python training venv (auto-detected by `mesh-distill`) and generate the `~/.mesh-llm/config.toml` stanza:
 
@@ -145,14 +145,14 @@ mesh-distill distill \
 
 ## Release & Verify
 
-Push a `v*` tag (or dispatch the Release workflow from the tagged commit) to build, test, and publish archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64`), and Windows (`x86_64`, `aarch64`). Each release carries a consolidated `SHA256SUMS` file covering all archives and GitHub build-provenance attestations:
+Update and commit matching versions in both `Cargo.toml` and `plugin.toml` before creating a `v*` tag (the release workflow rejects tags whose version does not match both manifests), then push the tag (or dispatch the Release workflow from the tagged commit) to build, test, and publish archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64`), and Windows (`x86_64`, `aarch64`). Each release carries a consolidated `SHA256SUMS` file covering all archives and GitHub build-provenance attestations:
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify mesh-distill-<target>.tar.gz --repo Mesh-LLM/distill-plugin
 ```
 
-Use `.zip` on Windows targets. On macOS, verify with `shasum -a 256 -c SHA256SUMS` when all archives are present; on Windows without GNU `sha256sum`, compare `Get-FileHash <archive> -Algorithm SHA256` against the matching `SHA256SUMS` line.
+Pass `--repo <owner>/<repo>` matching the repository that published the release (e.g., `Mesh-LLM/distill-plugin` for releases published after transfer, or `kleinbem/mesh-distill-plugin` for pre-transfer releases that carry attestations). Use `.zip` on Windows targets. On macOS, verify with `shasum -a 256 -c SHA256SUMS` when all archives are present; on Windows without GNU `sha256sum`, compare `Get-FileHash <archive> -Algorithm SHA256` against the matching `SHA256SUMS` line.
 
 ## Build & Verify
 

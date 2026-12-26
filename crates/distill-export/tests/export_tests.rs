@@ -352,7 +352,41 @@ fn stage_model_repo_scrubs_urls_and_excludes_pickle_files() {
         !clean_tuned.contains("secret-query") && !clean_tuned.contains("9338"),
         "loopback port/query/fragment must be scrubbed: {clean_tuned}"
     );
+    assert_model_card_quantized_by_quoting(dir.path(), &model_out);
     assert_overlapping_adapter_and_cohort_guards(dir.path(), &model_out);
+}
+
+fn assert_model_card_quantized_by_quoting(root: &Path, model_out: &Path) {
+    let model_readme =
+        fs::read_to_string(model_out.join("README.md")).expect("read staged model README");
+    assert!(!model_readme.contains("quantized_by:"));
+
+    let quoted_out = stage_model_repo(&ModelStageSpec {
+        base_report: root.join("base.json"),
+        tuned_report: root.join("tuned.json"),
+        teacher_report: None,
+        run_config_path: None,
+        dpo_config_path: None,
+        adapter_dir: None,
+        quant_gguf_name: "model-Q4_K_M.gguf".to_string(),
+        quant_gguf_sha256: None,
+        quant_gguf_bytes: None,
+        export_method: None,
+        out_dir: root.join("hf-model-quoted"),
+        repo_id: "example/test-model".to_string(),
+        base_model: "Qwen/Qwen3-4B".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: Some(" null ".to_string()),
+        source_repo_url: "https://example.invalid/repo".to_string(),
+    })
+    .expect("stage model repo with quantized_by");
+    let quoted_readme =
+        fs::read_to_string(quoted_out.join("README.md")).expect("read quoted model README");
+    assert!(
+        quoted_readme.contains("quantized_by: \"null\"\n"),
+        "quantized_by must be YAML-quoted as a string: {quoted_readme}"
+    );
 }
 
 fn assert_overlapping_adapter_and_cohort_guards(root: &Path, model_out: &Path) {
