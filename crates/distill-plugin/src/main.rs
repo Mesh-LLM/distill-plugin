@@ -479,18 +479,21 @@ fn main() -> Result<()> {
     dispatch_command(cli)
 }
 
-fn cmd_init_config(plugin_args: &mesh_distill::cli::PluginArgs, auto_resume_idle_secs: u64) {
+fn cmd_init_config(
+    plugin_args: &mesh_distill::cli::PluginArgs,
+    auto_resume_idle_secs: u64,
+) -> Result<()> {
     let jobs_dir = plugin_args.resolved_jobs_dir();
     let worker_python = resolve_effective_worker_python(&plugin_args.worker_python);
-    print!(
-        "{}",
-        render_init_config_toml(
-            &jobs_dir,
-            &worker_python,
-            &plugin_args.worker_script,
-            auto_resume_idle_secs,
-        )
-    );
+    let rendered = render_init_config_toml(
+        &jobs_dir,
+        &worker_python,
+        &plugin_args.worker_script,
+        auto_resume_idle_secs,
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    print!("{rendered}");
+    Ok(())
 }
 
 fn cmd_setup_worker(opts: &SetupWorkerOptions) -> Result<()> {
@@ -549,10 +552,7 @@ fn dispatch_command(cli: Cli) -> Result<()> {
         Some(Command::Check { json }) => cmd_check(&plugin_args, json),
         Some(Command::InitConfig {
             auto_resume_idle_secs,
-        }) => {
-            cmd_init_config(&plugin_args, auto_resume_idle_secs);
-            Ok(())
-        }
+        }) => cmd_init_config(&plugin_args, auto_resume_idle_secs),
         Some(Command::SetupWorker {
             backend,
             venv_dir,

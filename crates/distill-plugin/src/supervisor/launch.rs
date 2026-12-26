@@ -20,7 +20,7 @@ use crate::worker_proc::{
 use super::{
     INITIAL_SNAPSHOT_WAIT, LiveRunTelemetry, ObservationFreshness, PendingTransition,
     PreemptPolicy, RunningWorker, SupervisorError, SupervisorInner, TrainerSupervisor,
-    UnreapedWorker, WatchdogGuard, WorkerJobEnvelope,
+    WatchdogGuard, WorkerJobEnvelope,
 };
 
 /// Upper bound for writing the JSON job envelope to a newly spawned worker's stdin pipe.
@@ -36,35 +36,6 @@ struct SpawnedWorker {
 }
 
 impl TrainerSupervisor {
-    pub(super) fn refresh_unreaped_slot_locked(guard: &mut SupervisorInner) -> bool {
-        let Some(ref unreaped) = guard.unreaped_worker else {
-            return false;
-        };
-        if unreaped.pid.is_some()
-            && !is_recorded_worker_live(unreaped.pid, unreaped.start_marker.as_deref())
-        {
-            guard.unreaped_worker = None;
-            return false;
-        }
-        true
-    }
-
-    pub(super) async fn record_unreaped_worker(
-        &self,
-        job_id: JobId,
-        pid: Option<u32>,
-        start_marker: Option<String>,
-    ) {
-        {
-            let mut guard = self.inner.lock().await;
-            guard.unreaped_worker = Some(UnreapedWorker {
-                job_id,
-                pid,
-                start_marker,
-            });
-        }
-        self.status_notify.notify_waiters();
-    }
     /// Evaluate disk headroom against an explicit available-MiB reading.
     ///
     /// # Errors
@@ -215,26 +186,28 @@ impl TrainerSupervisor {
     ) {
         let sup = self.clone();
         let handle = tokio::spawn(async move {
+            let rollback = PendingTransition {
+                claim_token,
+                phase: prev_phase,
+                detail,
+                promoted_gguf: None,
+                is_rollback: true,
+            };
             let mut confirmed_exit = true;
             if let Some((pid, start_marker, child)) = child_opt {
                 confirmed_exit = reap_process_group(pid, child).await;
                 if !confirmed_exit {
-                    sup.record_unreaped_worker(job_id.clone(), pid, start_marker)
-                        .await;
+                    sup.record_unreaped_worker(
+                        job_id.clone(),
+                        pid,
+                        start_marker,
+                        Some(rollback.clone()),
+                    )
+                    .await;
                 }
             }
             if confirmed_exit {
-                sup.persist_pending(
-                    job_id,
-                    PendingTransition {
-                        claim_token,
-                        phase: prev_phase,
-                        detail,
-                        promoted_gguf: None,
-                        is_rollback: true,
-                    },
-                )
-                .await;
+                sup.persist_pending(job_id, rollback).await;
             }
             sup.clear_admitting().await;
         });
@@ -255,9 +228,14 @@ impl TrainerSupervisor {
         store: &JobStore,
         id: &JobId,
     ) -> Result<(), SupervisorError> {
-        let (max_temp_c, min_disk_gib, max_power_mw) = {
+        let (max_temp_c, min_disk_gib, max_power_mw, max_wall_secs) = {
             let g = self.inner.lock().await;
-            (g.max_temp_celsius, g.min_free_disk_gib, g.max_power_mw)
+            (
+                g.max_temp_celsius,
+                g.min_free_disk_gib,
+                g.max_power_mw,
+                g.max_wall_secs,
+            )
         };
         if let Some(max_c) = max_temp_c
             && let Some(cur_c) = tokio::task::spawn_blocking(probe_max_temp_celsius)
@@ -285,12 +263,21 @@ impl TrainerSupervisor {
                 max_mw,
             });
         }
-        if let Some(min_gib) = min_disk_gib {
-            let store_clone = store.clone();
-            let id_clone = id.clone();
-            if let Ok(Ok(rec)) =
-                tokio::task::spawn_blocking(move || store_clone.load(&id_clone)).await
+        let store_clone = store.clone();
+        let id_clone = id.clone();
+        if let Ok(Ok(rec)) = tokio::task::spawn_blocking(move || store_clone.load(&id_clone)).await
+        {
+            if let Some((elapsed_secs, limit_secs)) =
+                Self::wall_budget_exhausted_elapsed(&rec, max_wall_secs)
             {
+                self.clear_admitting().await;
+                return Err(SupervisorError::WallTimeExhausted {
+                    id: id.clone(),
+                    elapsed_secs,
+                    limit_secs,
+                });
+            }
+            if let Some(min_gib) = min_disk_gib {
                 let out_dir = rec.spec.output_dir.clone();
                 let out_for_probe = out_dir.clone();
                 if let Some(avail_mib) =
@@ -314,6 +301,7 @@ impl TrainerSupervisor {
         expected_auto_gen: Option<u64>,
     ) -> Result<JobRecord, SupervisorError> {
         self.reap_finished_if_any().await;
+        self.reconcile_unreaped_if_exited().await;
         self.wait_for_finalizing(id).await;
         self.wait_for_initial_snapshot_if_needed().await?;
         self.reserve_admission_slot(id, expected_auto_gen).await?;
@@ -726,25 +714,27 @@ impl TrainerSupervisor {
         };
         if let Some(worker) = taken_worker {
             drop(worker.watchdog);
+            let detail = match &err_kind {
+                Ok(source) => format!("worker stdin delivery failed: {source}"),
+                Err(()) => "worker launch interrupted during envelope delivery".to_string(),
+            };
+            let rollback = PendingTransition {
+                claim_token,
+                phase: prev_phase,
+                detail,
+                promoted_gguf: None,
+                is_rollback: true,
+            };
             if reap_process_group(worker.pid, worker.child).await {
-                let detail = match &err_kind {
-                    Ok(source) => format!("worker stdin delivery failed: {source}"),
-                    Err(()) => "worker launch interrupted during envelope delivery".to_string(),
-                };
-                self.persist_pending(
-                    job_id.clone(),
-                    PendingTransition {
-                        claim_token,
-                        phase: prev_phase,
-                        detail,
-                        promoted_gguf: None,
-                        is_rollback: true,
-                    },
+                self.persist_pending(job_id.clone(), rollback).await;
+            } else {
+                self.record_unreaped_worker(
+                    worker.job_id,
+                    worker.pid,
+                    worker.start_marker,
+                    Some(rollback),
                 )
                 .await;
-            } else {
-                self.record_unreaped_worker(worker.job_id, worker.pid, worker.start_marker)
-                    .await;
             }
             self.clear_finalizing(&job_id).await;
             return match err_kind {
@@ -951,7 +941,7 @@ impl TrainerSupervisor {
             AdmitOutcome::Cancelled(raced_child) => {
                 drop(stdin);
                 if !reap_process_group(pid, raced_child).await {
-                    self.record_unreaped_worker(job_id.clone(), pid, start_marker)
+                    self.record_unreaped_worker(job_id.clone(), pid, start_marker, None)
                         .await;
                 }
                 self.clear_admitting().await;
@@ -1000,21 +990,18 @@ impl TrainerSupervisor {
     ) {
         let sup = self.clone();
         let handle = tokio::spawn(async move {
+            let preempt_tx = PendingTransition {
+                claim_token,
+                phase: JobPhase::Preempted,
+                detail: "preempted immediately for concurrent local inference".to_string(),
+                promoted_gguf: None,
+                is_rollback: false,
+            };
             let reaped = reap_process_group(pid, raced_child).await;
             if reaped {
-                sup.persist_pending(
-                    job_id.clone(),
-                    PendingTransition {
-                        claim_token,
-                        phase: JobPhase::Preempted,
-                        detail: "preempted immediately for concurrent local inference".to_string(),
-                        promoted_gguf: None,
-                        is_rollback: false,
-                    },
-                )
-                .await;
+                sup.persist_pending(job_id.clone(), preempt_tx).await;
             } else {
-                sup.record_unreaped_worker(job_id.clone(), pid, start_marker)
+                sup.record_unreaped_worker(job_id.clone(), pid, start_marker, Some(preempt_tx))
                     .await;
             }
             sup.clear_finalizing(&job_id).await;
