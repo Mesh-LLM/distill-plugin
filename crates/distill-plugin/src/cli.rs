@@ -381,93 +381,101 @@ pub enum Command {
     Distill(Box<DistillArgs>),
 }
 
+/// Arguments for `mesh-distill stage-hf model`.
+#[derive(Debug, Clone, Args)]
+pub struct StageHfModelArgs {
+    /// Baseline evaluation report JSON.
+    #[arg(long)]
+    pub base_report: PathBuf,
+    /// Tuned evaluation report JSON.
+    #[arg(long)]
+    pub tuned_report: PathBuf,
+    /// Optional `MoA` teacher evaluation report JSON.
+    #[arg(long)]
+    pub teacher_report: Option<PathBuf>,
+    /// Optional Stage 1 SFT `run_config.json`.
+    #[arg(long)]
+    pub run_config: Option<PathBuf>,
+    /// Optional Stage 2 DPO `dpo_config.json`.
+    #[arg(long)]
+    pub dpo_config: Option<PathBuf>,
+    /// Optional PEFT `LoRA` adapter directory.
+    #[arg(long)]
+    pub adapter_dir: Option<PathBuf>,
+    /// Quantized GGUF filename documented in the Model Card.
+    #[arg(long, default_value = "Qwen3-4B-v41-dpo-Q4_K_M.gguf")]
+    pub quant_gguf_name: String,
+    /// Optional whole-file SHA-256 of the quantized GGUF.
+    #[arg(long)]
+    pub quant_gguf_sha256: Option<String>,
+    /// Optional byte size of the quantized GGUF.
+    #[arg(long)]
+    pub quant_gguf_bytes: Option<u64>,
+    /// Optional custom export method paragraph.
+    #[arg(long)]
+    pub export_method: Option<String>,
+    /// Destination staging directory.
+    #[arg(long, default_value = "staging/hf-model")]
+    pub out_dir: PathBuf,
+    /// Target Hugging Face model repo ID (e.g., `org/Qwen3-4B-MoA-Distill-GGUF`).
+    #[arg(long)]
+    pub repo_id: String,
+    /// Base Hugging Face model ID.
+    #[arg(long, default_value = "Qwen/Qwen3-4B")]
+    pub base_model: String,
+    /// Linked Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
+    #[arg(long)]
+    pub dataset_repo_id: String,
+    /// Optional linked Hugging Face base edge-quantization suite repo ID.
+    #[arg(long)]
+    pub base_edge_repo_id: Option<String>,
+    /// Optional Hugging Face user or organization recorded in `quantized_by`.
+    #[arg(long)]
+    pub quantized_by: Option<String>,
+    /// Source GitHub repository URL.
+    #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
+    pub source_repo_url: String,
+}
+
+/// Arguments for `mesh-distill stage-hf dataset`.
+#[derive(Debug, Clone, Args)]
+pub struct StageHfDatasetArgs {
+    /// Prepared dataset directory from `mesh-distill prepare`.
+    #[arg(long)]
+    pub prepared_dir: PathBuf,
+    /// Benchmark task JSONL path.
+    #[arg(long, default_value = "benchmarks/gate0/prompts/fleet_sql_tasks.jsonl")]
+    pub tasks: PathBuf,
+    /// Optional `label=report.json` pairs flattened into the `eval_runs` config.
+    #[arg(long = "eval-report")]
+    pub eval_reports: Vec<String>,
+    /// Destination staging directory.
+    #[arg(long, default_value = "staging/hf-dataset")]
+    pub out_dir: PathBuf,
+    /// Target Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
+    #[arg(long)]
+    pub repo_id: String,
+    /// Optional linked Hugging Face model repo ID shown in the Dataset Card.
+    #[arg(long)]
+    pub model_repo_id: Option<String>,
+    /// Source GitHub repository URL.
+    #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
+    pub source_repo_url: String,
+    /// Optional evaluation split summary blurb.
+    #[arg(long)]
+    pub domain_summary: Option<String>,
+    /// Optional capture provenance note.
+    #[arg(long)]
+    pub capture_note: Option<String>,
+}
+
 /// Subcommands under `mesh-distill stage-hf`.
 #[derive(Debug, Subcommand)]
 pub enum StageHfCmd {
     /// Stage a sanitized Hugging Face Dataset bundle.
-    Dataset {
-        /// Prepared dataset directory from `mesh-distill prepare`.
-        #[arg(long)]
-        prepared_dir: PathBuf,
-        /// Benchmark task JSONL path.
-        #[arg(long, default_value = "benchmarks/gate0/prompts/fleet_sql_tasks.jsonl")]
-        tasks: PathBuf,
-        /// Optional `label=report.json` pairs flattened into the `eval_runs` config.
-        #[arg(long = "eval-report")]
-        eval_reports: Vec<String>,
-        /// Destination staging directory.
-        #[arg(long, default_value = "staging/hf-dataset")]
-        out_dir: PathBuf,
-        /// Target Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
-        #[arg(long)]
-        repo_id: String,
-        /// Optional linked Hugging Face model repo ID shown in the Dataset Card.
-        #[arg(long)]
-        model_repo_id: Option<String>,
-        /// Source GitHub repository URL.
-        #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
-        source_repo_url: String,
-        /// Optional evaluation split summary blurb.
-        #[arg(long)]
-        domain_summary: Option<String>,
-        /// Optional capture provenance note.
-        #[arg(long)]
-        capture_note: Option<String>,
-    },
+    Dataset(Box<StageHfDatasetArgs>),
     /// Stage a sanitized Hugging Face Model bundle.
-    Model {
-        /// Baseline evaluation report JSON.
-        #[arg(long)]
-        base_report: PathBuf,
-        /// Tuned evaluation report JSON.
-        #[arg(long)]
-        tuned_report: PathBuf,
-        /// Optional `MoA` teacher evaluation report JSON.
-        #[arg(long)]
-        teacher_report: Option<PathBuf>,
-        /// Optional Stage 1 SFT `run_config.json`.
-        #[arg(long)]
-        run_config: Option<PathBuf>,
-        /// Optional Stage 2 DPO `dpo_config.json`.
-        #[arg(long)]
-        dpo_config: Option<PathBuf>,
-        /// Optional PEFT `LoRA` adapter directory.
-        #[arg(long)]
-        adapter_dir: Option<PathBuf>,
-        /// Quantized GGUF filename documented in the Model Card.
-        #[arg(long, default_value = "Qwen3-4B-v41-dpo-Q4_K_M.gguf")]
-        quant_gguf_name: String,
-        /// Optional whole-file SHA-256 of the quantized GGUF.
-        #[arg(long)]
-        quant_gguf_sha256: Option<String>,
-        /// Optional byte size of the quantized GGUF.
-        #[arg(long)]
-        quant_gguf_bytes: Option<u64>,
-        /// Optional custom export method paragraph.
-        #[arg(long)]
-        export_method: Option<String>,
-        /// Destination staging directory.
-        #[arg(long, default_value = "staging/hf-model")]
-        out_dir: PathBuf,
-        /// Target Hugging Face model repo ID (e.g., `org/Qwen3-4B-MoA-Distill-GGUF`).
-        #[arg(long)]
-        repo_id: String,
-        /// Base Hugging Face model ID.
-        #[arg(long, default_value = "Qwen/Qwen3-4B")]
-        base_model: String,
-        /// Linked Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
-        #[arg(long)]
-        dataset_repo_id: String,
-        /// Optional linked Hugging Face base edge-quantization suite repo ID.
-        #[arg(long)]
-        base_edge_repo_id: Option<String>,
-        /// Optional Hugging Face user or organization recorded in `quantized_by`.
-        #[arg(long)]
-        quantized_by: Option<String>,
-        /// Source GitHub repository URL.
-        #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
-        source_repo_url: String,
-    },
+    Model(Box<StageHfModelArgs>),
 }
 
 /// Arguments for `mesh-distill distill`.
