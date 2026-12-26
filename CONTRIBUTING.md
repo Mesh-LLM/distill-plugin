@@ -4,7 +4,7 @@ This project is active `v0.x` work in progress (see [Mesh-LLM/mesh-llm#2575](htt
 
 ## Prerequisites
 
-- Rust stable (`edition = "2024"`, MSRV `1.99`) with `rustfmt` and `clippy`.
+- Rust stable (`edition = "2024"`) with `rustfmt` and `clippy`.
 - Python 3.11+ (CI tests on 3.12) and `jq` on `PATH` for the execution-verified Python and `jq` grader tests (SQLite is compiled in via bundled `rusqlite`).
 - Optional: `nix develop` provides the pinned Rust, `cargo-deny`, Python, and `jq` toolchain.
 

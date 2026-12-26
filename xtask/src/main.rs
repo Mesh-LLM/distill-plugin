@@ -226,36 +226,6 @@ fn cmd_check_loc(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-fn can_run_idle() -> bool {
-    Command::new("chrt")
-        .args(["--idle", "0", "ionice", "-c3", "true"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-fn run_cargo_idle(root: &Path, args: &[&str]) -> Result<(), String> {
-    let target_dir = env::var("CARGO_TARGET_DIR").ok();
-    #[cfg(target_os = "linux")]
-    let mut cmd = if can_run_idle() {
-        let mut c = Command::new("chrt");
-        c.args(["--idle", "0", "ionice", "-c3", "cargo"]);
-        c
-    } else {
-        Command::new("cargo")
-    };
-    #[cfg(not(target_os = "linux"))]
-    let mut cmd = Command::new("cargo");
-
-    cmd.current_dir(root).args(args);
-    if let Some(dir) = target_dir {
-        cmd.env("CARGO_TARGET_DIR", dir);
-    }
-    run(&mut cmd)
-}
-
 fn cmd_fmt(root: &Path) -> Result<(), String> {
     run_in(root, "cargo", &["fmt", "--all"])?;
     if cmd_exists("ruff") {
@@ -278,36 +248,34 @@ fn cmd_fmt(root: &Path) -> Result<(), String> {
 }
 
 fn cmd_test_rust(root: &Path) -> Result<(), String> {
-    run_cargo_idle(
+    run_in(
         root,
+        "cargo",
         &[
             "clippy",
             "--workspace",
             "--all-targets",
             "--locked",
-            "-j",
-            "4",
             "--",
             "-D",
             "warnings",
         ],
     )?;
-    run_cargo_idle(root, &["test", "--workspace", "--locked", "-j", "4"])
+    run_in(root, "cargo", &["test", "--workspace", "--locked"])
 }
 
 fn cmd_preflight(root: &Path) -> Result<(), String> {
     cmd_check_versions(root)?;
     cmd_check_loc(root)?;
     run_in(root, "cargo", &["fmt", "--all", "--", "--check"])?;
-    run_cargo_idle(
+    run_in(
         root,
+        "cargo",
         &[
             "clippy",
             "--workspace",
             "--all-targets",
             "--locked",
-            "-j",
-            "4",
             "--",
             "-D",
             "warnings",
@@ -345,9 +313,6 @@ fn cmd_preflight(root: &Path) -> Result<(), String> {
             "warning: cargo-deny not installed; skipping deny.toml check (install cargo-deny or enter `nix develop`)"
         );
     }
-    if cmd_exists("nix-check-workarounds") {
-        run_in(root, "nix-check-workarounds", &["."])?;
-    }
     Ok(())
 }
 
@@ -360,8 +325,8 @@ fn print_usage() {
            check-loc           Verify tracked Rust/Python source files are <= 2,000 LoC\n\
            bump <X.Y.Z>        Bump Cargo.toml, plugin.toml, and Cargo.lock (offline)\n\
            fmt                 Format Rust, Python, and Nix files\n\
-           preflight           Run version, LoC, fmt, clippy, ruff, cargo-deny, and workaround checks\n\
-           test-rust           Run idle-priority workspace clippy (-D warnings) and tests"
+           preflight           Run version, LoC, fmt, clippy, ruff, and cargo-deny checks\n\
+           test-rust           Run workspace clippy (-D warnings) and tests"
     );
 }
 

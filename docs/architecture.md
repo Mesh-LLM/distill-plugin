@@ -26,7 +26,7 @@ flowchart LR
 | `workers/cuda-qlora/` | Process-isolated CUDA NF4 QLoRA SFT, DPO, and SafeTensors fusion worker invoked by `TrainerSupervisor` over JSON job envelopes. | `workers/cuda-qlora/worker.py` |
 | `workers/mlx-lora/` | Process-isolated Apple Silicon unified-memory MLX LoRA worker with memory-tier profiles and stage-stamp resume. | `workers/mlx-lora/worker.py` |
 | `benchmarks/gate0/` | Gate 0 empirical task suites (`v1`–`v4.1`), deterministic suite builders, active PyTorch/TRL/PEFT trainer modules, and Python unit tests. | `benchmarks/gate0/src/mesh_moa_distill/train_lora.py`, `benchmarks/gate0/src/mesh_moa_distill/train_dpo.py`, `benchmarks/gate0/src/mesh_moa_distill/fuse_and_export.py` |
-| `xtask/` | Zero-dependency Rust task runner for version sync, LoC bounds, formatting, `preflight`, and idle-priority test execution. | `xtask/src/main.rs` |
+| `xtask/` | Zero-dependency Rust task runner for version sync, LoC bounds, formatting, `preflight`, and workspace test execution. | `xtask/src/main.rs` |
 
 ## Runtime Boundaries & Invariants
 
