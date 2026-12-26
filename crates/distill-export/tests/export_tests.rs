@@ -242,7 +242,8 @@ fn stage_dataset_repo_sanitizes_host_paths_and_blocks_prompt_leaks() {
         tasks_path: tasks_path.clone(),
         eval_reports: vec![("base".to_string(), base_rep)],
         out_dir: dir.path().join("hf-ds"),
-        repo_id: "kleinbem/test-ds".to_string(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
         domain_summary: None,
         capture_note: Some("Synthetic test note.".to_string()),
@@ -262,7 +263,8 @@ fn stage_dataset_repo_sanitizes_host_paths_and_blocks_prompt_leaks() {
         tasks_path,
         eval_reports: Vec::new(),
         out_dir: dir.path().join("hf-ds-leak"),
-        repo_id: "kleinbem/test-ds".to_string(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
         domain_summary: None,
         capture_note: None,
@@ -329,9 +331,11 @@ fn stage_model_repo_scrubs_urls_and_excludes_pickle_files() {
         quant_gguf_bytes: Some(1024),
         export_method: None,
         out_dir: dir.path().join("hf-model"),
-        repo_id: "kleinbem/test-model".to_string(),
+        repo_id: "example/test-model".to_string(),
         base_model: "Qwen/Qwen3-4B".to_string(),
-        dataset_repo_id: "kleinbem/test-ds".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
     })
     .unwrap();
@@ -365,9 +369,11 @@ fn assert_overlapping_adapter_and_cohort_guards(root: &Path, model_out: &Path) {
         quant_gguf_bytes: None,
         export_method: None,
         out_dir: model_out.to_path_buf(),
-        repo_id: "kleinbem/test-model".to_string(),
+        repo_id: "example/test-model".to_string(),
         base_model: "Qwen/Qwen3-4B".to_string(),
-        dataset_repo_id: "kleinbem/test-ds".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
     });
     assert!(overlap_res.is_err());
@@ -403,9 +409,11 @@ fn assert_overlapping_adapter_and_cohort_guards(root: &Path, model_out: &Path) {
         quant_gguf_bytes: None,
         export_method: None,
         out_dir: root.join("hf-model-mismatch"),
-        repo_id: "kleinbem/test-model".to_string(),
+        repo_id: "example/test-model".to_string(),
         base_model: "Qwen/Qwen3-4B".to_string(),
-        dataset_repo_id: "kleinbem/test-ds".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
     });
     assert!(matches!(cohort_err, Err(ExportError::CohortMismatch(_))));
@@ -873,7 +881,8 @@ fn hf_staging_hardening_covers_sanitization_leaks_restage_and_adapter_card() {
         tasks_path,
         eval_reports: vec![],
         out_dir: ds_out.clone(),
-        repo_id: "kleinbem/test-ds".to_string(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
         domain_summary: None,
         capture_note: None,
@@ -936,7 +945,8 @@ fn hf_dataset_staging_blocks_embedded_and_dpo_answer_leaks() {
         tasks_path: tasks_path.clone(),
         eval_reports: vec![],
         out_dir: dir.path().join("ds-emb-leak"),
-        repo_id: "kleinbem/test-ds".to_string(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
         domain_summary: None,
         capture_note: None,
@@ -958,7 +968,8 @@ fn hf_dataset_staging_blocks_embedded_and_dpo_answer_leaks() {
         tasks_path,
         eval_reports: vec![],
         out_dir: dir.path().join("ds-dpo-leak"),
-        repo_id: "kleinbem/test-ds".to_string(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
         domain_summary: None,
         capture_note: None,
@@ -1018,9 +1029,11 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
         quant_gguf_bytes: None,
         export_method: None,
         out_dir: missing_out.clone(),
-        repo_id: "kleinbem/test-model".to_string(),
+        repo_id: "example/test-model".to_string(),
         base_model: "Qwen/Qwen3-4B".to_string(),
-        dataset_repo_id: "kleinbem/test-ds".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
     });
     assert!(matches!(miss_res, Err(ExportError::Io { .. })));
@@ -1049,9 +1062,11 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
         quant_gguf_bytes: None,
         export_method: None,
         out_dir: model_out.clone(),
-        repo_id: "kleinbem/test-model".to_string(),
+        repo_id: "example/test-model".to_string(),
         base_model: "Qwen/Qwen3-4B".to_string(),
-        dataset_repo_id: "kleinbem/test-ds".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
         source_repo_url: "https://example.invalid/repo".to_string(),
     })
     .unwrap();
@@ -1059,6 +1074,8 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
     let model_readme = fs::read_to_string(model_out.join("README.md")).unwrap();
     assert!(!model_readme.contains("/home/secret"));
     assert!(!model_readme.contains("PeftModel.from_pretrained"));
+    assert!(!model_readme.contains("kleinbem"));
+    assert!(!model_readme.contains("quantized_by:"));
     let clean_base = fs::read_to_string(model_out.join("eval-base.json")).unwrap();
     assert!(!clean_base.contains("rm -rf /home/secret/db"));
     let clean_cfg = fs::read_to_string(model_out.join("run_config.json")).unwrap();

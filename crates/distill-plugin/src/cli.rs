@@ -398,14 +398,14 @@ pub enum StageHfCmd {
         /// Destination staging directory.
         #[arg(long, default_value = "staging/hf-dataset")]
         out_dir: PathBuf,
-        /// Target Hugging Face dataset repo ID.
-        #[arg(long, default_value = "kleinbem/mesh-moa-distill-v0")]
+        /// Target Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
+        #[arg(long)]
         repo_id: String,
+        /// Optional linked Hugging Face model repo ID shown in the Dataset Card.
+        #[arg(long)]
+        model_repo_id: Option<String>,
         /// Source GitHub repository URL.
-        #[arg(
-            long,
-            default_value = "https://github.com/kleinbem/mesh-distill-plugin"
-        )]
+        #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
         source_repo_url: String,
         /// Optional evaluation split summary blurb.
         #[arg(long)]
@@ -449,20 +449,23 @@ pub enum StageHfCmd {
         /// Destination staging directory.
         #[arg(long, default_value = "staging/hf-model")]
         out_dir: PathBuf,
-        /// Target Hugging Face model repo ID.
-        #[arg(long, default_value = "kleinbem/Qwen3-4B-MoA-Distill-GGUF")]
+        /// Target Hugging Face model repo ID (e.g., `org/Qwen3-4B-MoA-Distill-GGUF`).
+        #[arg(long)]
         repo_id: String,
         /// Base Hugging Face model ID.
         #[arg(long, default_value = "Qwen/Qwen3-4B")]
         base_model: String,
-        /// Linked Hugging Face dataset repo ID.
-        #[arg(long, default_value = "kleinbem/mesh-moa-distill-v0")]
+        /// Linked Hugging Face dataset repo ID (e.g., `org/mesh-moa-distill-v0`).
+        #[arg(long)]
         dataset_repo_id: String,
+        /// Optional linked Hugging Face base edge-quantization suite repo ID.
+        #[arg(long)]
+        base_edge_repo_id: Option<String>,
+        /// Optional Hugging Face user or organization recorded in `quantized_by`.
+        #[arg(long)]
+        quantized_by: Option<String>,
         /// Source GitHub repository URL.
-        #[arg(
-            long,
-            default_value = "https://github.com/kleinbem/mesh-distill-plugin"
-        )]
+        #[arg(long, default_value = "https://github.com/Mesh-LLM/distill-plugin")]
         source_repo_url: String,
     },
 }

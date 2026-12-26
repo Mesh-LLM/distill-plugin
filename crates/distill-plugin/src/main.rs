@@ -255,6 +255,7 @@ fn cmd_stage_hf(target: StageHfCmd) -> Result<()> {
             eval_reports,
             out_dir,
             repo_id,
+            model_repo_id,
             source_repo_url,
             domain_summary,
             capture_note,
@@ -272,6 +273,7 @@ fn cmd_stage_hf(target: StageHfCmd) -> Result<()> {
                 eval_reports: parsed_reports,
                 out_dir,
                 repo_id,
+                model_repo_id,
                 source_repo_url,
                 domain_summary,
                 capture_note,
@@ -294,6 +296,8 @@ fn cmd_stage_hf(target: StageHfCmd) -> Result<()> {
             repo_id,
             base_model,
             dataset_repo_id,
+            base_edge_repo_id,
+            quantized_by,
             source_repo_url,
         } => {
             let staged = stage_model_repo(&ModelStageSpec {
@@ -311,6 +315,8 @@ fn cmd_stage_hf(target: StageHfCmd) -> Result<()> {
                 repo_id,
                 base_model,
                 dataset_repo_id,
+                base_edge_repo_id,
+                quantized_by,
                 source_repo_url,
             })?;
             println!("Staged model repo locally at {}", staged.display());
