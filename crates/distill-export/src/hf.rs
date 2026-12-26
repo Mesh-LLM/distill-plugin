@@ -10,7 +10,7 @@ use distill_core::{
     Split, Task, TaskSpec, contains_blocked_prompt, load_tasks, normalize_prompt, redact_text,
 };
 use distill_verify::{
-    Decision, EvalReport, GateThresholds, evaluate_go_no_go, format_comparison_markdown,
+    Decision, EvalReport, GateThresholds, evaluate_reports_go_no_go, format_comparison_markdown,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -1213,6 +1213,11 @@ pub fn stage_model_repo(spec: &ModelStageSpec) -> Result<PathBuf, ExportError> {
         .as_deref()
         .map(load_eval_report)
         .transpose()?;
+    distill_verify::validate_report_summary(&base).map_err(ExportError::CohortMismatch)?;
+    distill_verify::validate_report_summary(&tuned).map_err(ExportError::CohortMismatch)?;
+    if let Some(tr) = &teacher_loaded {
+        distill_verify::validate_report_summary(tr).map_err(ExportError::CohortMismatch)?;
+    }
     distill_verify::validate_matched_cohort(&base, &tuned).map_err(ExportError::CohortMismatch)?;
 
     // Validate all explicitly supplied optional artefacts upfront before writing to `out_dir`.
@@ -1236,11 +1241,7 @@ pub fn stage_model_repo(spec: &ModelStageSpec) -> Result<PathBuf, ExportError> {
     let clean_tuned = sanitize_eval_report(&tuned);
     let clean_teacher = teacher_loaded.as_ref().map(sanitize_eval_report);
 
-    let verdict = evaluate_go_no_go(
-        &clean_base.summary,
-        &clean_tuned.summary,
-        GateThresholds::default(),
-    );
+    let verdict = evaluate_reports_go_no_go(&clean_base, &clean_tuned, GateThresholds::default());
     let base_name = spec
         .base_report
         .file_name()

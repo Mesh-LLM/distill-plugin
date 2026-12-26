@@ -1,5 +1,6 @@
 //! Integration tests for `distill-export`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -58,7 +59,10 @@ fn dummy_verdict(decision: Decision) -> GoNoGoVerdict {
             strict_pass_gain: st,
             no_control_regression: GateStatus::Pass,
             no_grounding_regression: GateStatus::Pass,
+            no_slice_regression: GateStatus::Pass,
         },
+        slices: BTreeMap::new(),
+        slice_gate: None,
     }
 }
 
@@ -974,8 +978,8 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
             "base_url": "http://192.168.1.50:9338/v1",
             "tasks_file": "/home/secret/prompts/fleet_sql_tasks.jsonl",
             "summary": {
-                "eval": {"count": 1, "strict_pass_pct": pct, "mean_score": f64::from(score), "mean_style_score": 40.0, "mean_reasoning_score": f64::from(score.saturating_sub(40)), "grounding_violation_pct": 0.0, "escalation_rate_pct": 0.0, "p50_elapsed_ms": 10.0, "p95_elapsed_ms": 10.0},
-                "control": {"count": 1, "strict_pass_pct": 100.0, "mean_score": 100.0, "mean_style_score": 40.0, "mean_reasoning_score": 60.0, "grounding_violation_pct": 0.0, "escalation_rate_pct": 0.0, "p50_elapsed_ms": 5.0, "p95_elapsed_ms": 5.0}
+                "eval": {"count": 1, "strict_pass": usize::from(score == 100), "strict_pass_pct": pct, "mean_score": f64::from(score), "mean_style_score": 40.0, "mean_reasoning_score": f64::from(score.saturating_sub(40)), "grounding_violation_pct": 0.0, "escalation_rate_pct": 0.0, "p50_elapsed_ms": 10.0, "p95_elapsed_ms": 10.0},
+                "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0, "mean_score": 100.0, "mean_style_score": 40.0, "mean_reasoning_score": 60.0, "grounding_violation_pct": 0.0, "escalation_rate_pct": 0.0, "p50_elapsed_ms": 5.0, "p95_elapsed_ms": 5.0}
             },
             "results": [
                 {"task_id": "e-1", "split": "eval", "score": score, "style_score": 40, "reasoning_score": score.saturating_sub(40), "strict_pass": score == 100, "grounding_violation": false, "should_escalate": false, "elapsed_ms": 10.0, "checks": {}, "reasons": [reason]},
