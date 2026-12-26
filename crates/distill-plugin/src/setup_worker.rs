@@ -209,7 +209,13 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
 /// Returns an error if neither `uv` nor a usable base Python is available, or if venv creation /
 /// package installation exits non-zero.
 pub fn execute_setup_worker(opts: &SetupWorkerOptions) -> Result<SetupWorkerPlan> {
-    let uv_available = tool_on_path("uv");
+    execute_setup_worker_with_uv(opts, tool_on_path("uv"))
+}
+
+fn execute_setup_worker_with_uv(
+    opts: &SetupWorkerOptions,
+    uv_available: bool,
+) -> Result<SetupWorkerPlan> {
     let plan = build_setup_worker_plan(opts, uv_available);
     if opts.dry_run {
         return Ok(plan);
@@ -234,7 +240,14 @@ pub fn execute_setup_worker(opts: &SetupWorkerOptions) -> Result<SetupWorkerPlan
             .with_context(|| format!("create parent directory {}", parent.display()))?;
     }
 
-    let created_fresh = !plan.venv_dir.exists();
+    let created_fresh = match std::fs::symlink_metadata(&plan.venv_dir) {
+        Ok(_) => false,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("inspect target venv path {}", plan.venv_dir.display()));
+        }
+    };
     for argv in &plan.commands {
         let Some((program, args)) = argv.split_first() else {
             continue;
@@ -358,11 +371,8 @@ mod tests {
         std::fs::set_permissions(&fake_py, std::fs::Permissions::from_mode(0o755))
             .expect("chmod fake py");
 
-        // Run with PATH excluding `uv` so the venv+pip branch runs our fake script.
         let fresh_venv = dir.path().join("fresh-venv");
-        let created_fresh = !fresh_venv.exists();
-        assert!(created_fresh);
-        let plan = build_setup_worker_plan(
+        let err = execute_setup_worker_with_uv(
             &SetupWorkerOptions {
                 backend: SetupBackend::Mlx,
                 venv_dir: Some(fresh_venv.clone()),
@@ -372,23 +382,30 @@ mod tests {
             },
             false,
         );
-        // Simulate step 1 succeeding and step 2 failing via execute_setup_worker when uv is absent;
-        // verify the fresh venv does not remain published if execution fails.
-        if tool_on_path("uv") {
-            assert_eq!(plan.commands.len(), 2);
-        } else {
-            let err = execute_setup_worker(&SetupWorkerOptions {
+        assert!(err.is_err());
+        assert!(
+            !fresh_venv.exists(),
+            "incomplete freshly created venv must be removed on failure"
+        );
+
+        // Pre-existing dangling symlink at venv_dir must be preserved on failure.
+        let dangling = dir.path().join("dangling-venv");
+        std::os::unix::fs::symlink(dir.path().join("missing-target"), &dangling)
+            .expect("create dangling symlink");
+        let err_sym = execute_setup_worker_with_uv(
+            &SetupWorkerOptions {
                 backend: SetupBackend::Mlx,
-                venv_dir: Some(fresh_venv.clone()),
+                venv_dir: Some(dangling.clone()),
                 base_python: Some(fake_py),
                 torch_index_url: None,
                 dry_run: false,
-            });
-            assert!(err.is_err());
-            assert!(
-                !fresh_venv.exists(),
-                "incomplete freshly created venv must be removed on failure"
-            );
-        }
+            },
+            false,
+        );
+        assert!(err_sym.is_err());
+        assert!(
+            std::fs::symlink_metadata(&dangling).is_ok(),
+            "pre-existing dangling symlink must not be removed on failure"
+        );
     }
 }

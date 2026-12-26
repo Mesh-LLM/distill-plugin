@@ -204,7 +204,7 @@ enum ObservationFreshness {
     Live,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct PostTrainControl {
     cancel_flag: Arc<AtomicBool>,
     preempt_flag: Arc<AtomicBool>,
@@ -234,11 +234,25 @@ struct RunningWorker {
 }
 
 #[derive(Debug, Clone)]
+struct DeferredSuccessFinalization {
+    claim_token: Option<String>,
+    spec: JobSpec,
+    cumulative: PersistedRunTelemetry,
+    post_train_ctrl: Option<PostTrainControl>,
+}
+
+#[derive(Debug, Clone)]
+enum DeferredPostExit {
+    Transition(PendingTransition),
+    ContinueSuccess(Box<DeferredSuccessFinalization>),
+}
+
+#[derive(Debug, Clone)]
 struct UnreapedWorker {
     job_id: JobId,
     pid: Option<u32>,
     start_marker: Option<String>,
-    pending_transition: Option<PendingTransition>,
+    deferred: Option<DeferredPostExit>,
 }
 
 struct ExitedWorker {
@@ -1523,30 +1537,6 @@ impl TrainerSupervisor {
         } else {
             reap_process_group(pid, child).await
         };
-        if !reaped {
-            tracing::error!(
-                "worker process group for {} (pid={pid:?}) did not confirm exit during preemption; holding GPU slot",
-                job_id
-            );
-            let deferred_detail = wall_limit_secs.map_or(reason_owned, |limit| {
-                format!("wall-time budget ({limit}s) reached")
-            });
-            sup.record_unreaped_worker(
-                job_id.clone(),
-                pid,
-                start_marker,
-                Some(PendingTransition {
-                    claim_token,
-                    phase: JobPhase::Preempted,
-                    detail: deferred_detail,
-                    promoted_gguf: None,
-                    is_rollback: false,
-                }),
-            )
-            .await;
-            sup.clear_finalizing(&job_id).await;
-            return job_id;
-        }
         let jid_tel = job_id.clone();
         let (claim_elapsed, claim_peak_temp, claim_peak_power) = telemetry;
         let has_ckpt = tokio::task::spawn_blocking(move || {
@@ -1572,17 +1562,29 @@ impl TrainerSupervisor {
         } else {
             reason_owned
         };
-        sup.persist_pending(
-            job_id.clone(),
-            PendingTransition {
-                claim_token,
-                phase: JobPhase::Preempted,
-                detail: final_detail,
-                promoted_gguf: None,
-                is_rollback: false,
-            },
-        )
-        .await;
+        let preempt_tx = PendingTransition {
+            claim_token,
+            phase: JobPhase::Preempted,
+            detail: final_detail,
+            promoted_gguf: None,
+            is_rollback: false,
+        };
+        if !reaped {
+            tracing::error!(
+                "worker process group for {} (pid={pid:?}) did not confirm exit during preemption; holding GPU slot",
+                job_id
+            );
+            sup.record_unreaped_worker(
+                job_id.clone(),
+                pid,
+                start_marker,
+                Some(DeferredPostExit::Transition(preempt_tx)),
+            )
+            .await;
+            sup.clear_finalizing(&job_id).await;
+            return job_id;
+        }
+        sup.persist_pending(job_id.clone(), preempt_tx).await;
         sup.clear_finalizing(&job_id).await;
         job_id
     }

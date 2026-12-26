@@ -69,7 +69,12 @@ fn parse_linux_proc_stat_bytes(raw: &[u8]) -> Option<(u8, i32, String)> {
 #[cfg(target_os = "linux")]
 fn linux_pgid_has_non_zombie(pgid: i32) -> Option<bool> {
     let entries = std::fs::read_dir("/proc").ok()?;
-    for entry in entries.flatten() {
+    let mut inconclusive = false;
+    for entry_res in entries {
+        let Ok(entry) = entry_res else {
+            inconclusive = true;
+            continue;
+        };
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else {
             continue;
@@ -77,18 +82,23 @@ fn linux_pgid_has_non_zombie(pgid: i32) -> Option<bool> {
         if !name_str.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
-        let Ok(raw) = std::fs::read(entry.path().join("stat")) else {
+        let raw = match std::fs::read(entry.path().join("stat")) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                inconclusive = true;
+                continue;
+            }
+        };
+        let Some((state, proc_pgrp, _)) = parse_linux_proc_stat_bytes(&raw) else {
+            inconclusive = true;
             continue;
         };
-        if let Some((state, proc_pgrp, _)) = parse_linux_proc_stat_bytes(&raw)
-            && proc_pgrp == pgid
-            && state != b'Z'
-            && state != b'X'
-        {
+        if proc_pgrp == pgid && state != b'Z' && state != b'X' {
             return Some(true);
         }
     }
-    Some(false)
+    if inconclusive { None } else { Some(false) }
 }
 
 #[cfg(unix)]
@@ -378,13 +388,12 @@ async fn run_taskkill_bounded_async(pid: u32, deadline: Instant) -> TaskkillOutc
     else {
         return TaskkillOutcome::Failed;
     };
-    match tokio::time::timeout(remaining, child.wait()).await {
-        Ok(Ok(status)) => classify_taskkill_status(status),
-        _ => {
-            let _ = child.start_kill();
-            let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
-            TaskkillOutcome::Failed
-        }
+    if let Ok(Ok(status)) = tokio::time::timeout(remaining, child.wait()).await {
+        classify_taskkill_status(status)
+    } else {
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
+        TaskkillOutcome::Failed
     }
 }
 
@@ -407,7 +416,7 @@ pub fn is_recorded_worker_live(pgid_or_pid: Option<u32>, expected_marker: Option
             }
             #[cfg(windows)]
             {
-                return windows_process_status(pid) != WindowsPidStatus::Exited;
+                windows_process_status(pid) != WindowsPidStatus::Exited
             }
             #[cfg(not(windows))]
             false
@@ -734,7 +743,6 @@ mod tests {
         assert_eq!(start2, "987654");
     }
 
-    #[cfg(unix)]
     #[test]
     fn is_recorded_worker_live_recognizes_current_process_and_rejects_mismatched_marker() {
         let my_pid = std::process::id();

@@ -18,9 +18,9 @@ use crate::worker_proc::{
 };
 
 use super::{
-    INITIAL_SNAPSHOT_WAIT, LiveRunTelemetry, ObservationFreshness, PendingTransition,
-    PreemptPolicy, RunningWorker, SupervisorError, SupervisorInner, TrainerSupervisor,
-    WatchdogGuard, WorkerJobEnvelope,
+    DeferredPostExit, INITIAL_SNAPSHOT_WAIT, LiveRunTelemetry, ObservationFreshness,
+    PendingTransition, PreemptPolicy, RunningWorker, SupervisorError, SupervisorInner,
+    TrainerSupervisor, WatchdogGuard, WorkerJobEnvelope,
 };
 
 /// Upper bound for writing the JSON job envelope to a newly spawned worker's stdin pipe.
@@ -201,7 +201,7 @@ impl TrainerSupervisor {
                         job_id.clone(),
                         pid,
                         start_marker,
-                        Some(rollback.clone()),
+                        Some(DeferredPostExit::Transition(rollback.clone())),
                     )
                     .await;
                 }
@@ -313,7 +313,6 @@ impl TrainerSupervisor {
                 return Err(SupervisorError::Job(err));
             }
         };
-        self.enforce_resource_guardrails(&store, id).await?;
         if let Some(reconciled) = Self::reconcile_before_start(&store, id).await {
             self.clear_admitting().await;
             if reconciled.phase == JobPhase::Cancelled {
@@ -324,6 +323,7 @@ impl TrainerSupervisor {
             }
             return Ok(reconciled);
         }
+        self.enforce_resource_guardrails(&store, id).await?;
 
         let (claimed, prev_phase) = self.claim_startable_job(&store, id).await?;
         let claim_token = claimed.claim_token.clone();
@@ -732,7 +732,7 @@ impl TrainerSupervisor {
                     worker.job_id,
                     worker.pid,
                     worker.start_marker,
-                    Some(rollback),
+                    Some(DeferredPostExit::Transition(rollback)),
                 )
                 .await;
             }
@@ -1001,8 +1001,13 @@ impl TrainerSupervisor {
             if reaped {
                 sup.persist_pending(job_id.clone(), preempt_tx).await;
             } else {
-                sup.record_unreaped_worker(job_id.clone(), pid, start_marker, Some(preempt_tx))
-                    .await;
+                sup.record_unreaped_worker(
+                    job_id.clone(),
+                    pid,
+                    start_marker,
+                    Some(DeferredPostExit::Transition(preempt_tx)),
+                )
+                .await;
             }
             sup.clear_finalizing(&job_id).await;
         });

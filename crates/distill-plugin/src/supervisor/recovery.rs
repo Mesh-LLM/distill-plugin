@@ -10,13 +10,13 @@ use distill_core::{JobError, JobId, JobPhase, JobRecord};
 
 use crate::worker_log::read_worker_error_tail;
 use crate::worker_proc::{
-    TerminationOutcome, is_recorded_worker_live, reap_exited_process_group,
-    terminate_recorded_worker_group,
+    TerminationOutcome, reap_exited_process_group, terminate_recorded_worker_group,
 };
 
 use super::{
-    ExitedWorker, LiveRunTelemetry, PendingTransition, PersistedRunTelemetry, PostTrainControl,
-    SupervisorError, SupervisorInner, TrainerSupervisor, UnreapedWorker, load_cumulative_telemetry,
+    DeferredPostExit, DeferredSuccessFinalization, ExitedWorker, LiveRunTelemetry,
+    PendingTransition, PersistedRunTelemetry, PostTrainControl, SupervisorError, SupervisorInner,
+    TrainerSupervisor, UnreapedWorker, load_cumulative_telemetry,
     merge_and_save_cumulative_telemetry,
 };
 
@@ -29,10 +29,7 @@ impl TrainerSupervisor {
         let Some(ref unreaped) = guard.unreaped_worker else {
             return false;
         };
-        if unreaped.pending_transition.is_none()
-            && unreaped.pid.is_some()
-            && !is_recorded_worker_live(unreaped.pid, unreaped.start_marker.as_deref())
-        {
+        if unreaped.deferred.is_none() && unreaped.pid.is_none() {
             guard.unreaped_worker = None;
             return false;
         }
@@ -44,7 +41,7 @@ impl TrainerSupervisor {
         job_id: JobId,
         pid: Option<u32>,
         start_marker: Option<String>,
-        pending_transition: Option<PendingTransition>,
+        deferred: Option<DeferredPostExit>,
     ) {
         let spawn_reaper = {
             let mut guard = self.inner.lock().await;
@@ -52,7 +49,7 @@ impl TrainerSupervisor {
                 job_id,
                 pid,
                 start_marker,
-                pending_transition,
+                deferred,
             });
             if guard.recovery_loops.unreaped_reaper {
                 false
@@ -104,9 +101,6 @@ impl TrainerSupervisor {
             Some(pid) => {
                 let marker = unreaped.start_marker.clone();
                 tokio::task::spawn_blocking(move || {
-                    if !is_recorded_worker_live(Some(pid), marker.as_deref()) {
-                        return true;
-                    }
                     matches!(
                         terminate_recorded_worker_group(pid, marker.as_deref()),
                         Ok(TerminationOutcome::Terminated | TerminationOutcome::AlreadyExited)
@@ -119,30 +113,38 @@ impl TrainerSupervisor {
         if !exited {
             return;
         }
-        if let Some(pending) = unreaped.pending_transition.clone() {
-            match self
-                .try_persist_pending(unreaped.job_id.clone(), pending.clone())
-                .await
-            {
-                Ok(_) | Err(JobError::InvalidTransition { .. } | JobError::NotFound(_)) => {
-                    let mut guard = self.inner.lock().await;
-                    guard.pending_completions.remove(&unreaped.job_id);
-                }
-                Err(err) => {
-                    tracing::error!(
-                        "failed persisting deferred transition for exited unreaped worker {}: {err}",
-                        unreaped.job_id
-                    );
-                    // Keep the unreaped slot held until persistence succeeds or retry resolves it.
-                    let mut guard = self.inner.lock().await;
-                    guard
-                        .pending_completions
-                        .insert(unreaped.job_id.clone(), pending);
-                    drop(guard);
-                    self.ensure_pending_retry_loop().await;
-                    return;
+        match unreaped.deferred.clone() {
+            Some(DeferredPostExit::Transition(pending)) => {
+                match self
+                    .try_persist_pending(unreaped.job_id.clone(), pending.clone())
+                    .await
+                {
+                    Ok(_) | Err(JobError::InvalidTransition { .. } | JobError::NotFound(_)) => {
+                        let mut guard = self.inner.lock().await;
+                        guard.pending_completions.remove(&unreaped.job_id);
+                    }
+                    Err(err) => {
+                        tracing::error!(
+                            "failed persisting deferred transition for exited unreaped worker {}: {err}",
+                            unreaped.job_id
+                        );
+                        // Keep the unreaped slot held until persistence succeeds or retry resolves it.
+                        let mut guard = self.inner.lock().await;
+                        guard
+                            .pending_completions
+                            .insert(unreaped.job_id.clone(), pending);
+                        drop(guard);
+                        self.ensure_pending_retry_loop().await;
+                        return;
+                    }
                 }
             }
+            Some(DeferredPostExit::ContinueSuccess(cont)) => {
+                self.resume_deferred_success(unreaped.job_id, unreaped.pid, *cont)
+                    .await;
+                return;
+            }
+            None => {}
         }
         let cleared = {
             let mut guard = self.inner.lock().await;
@@ -161,6 +163,40 @@ impl TrainerSupervisor {
             self.finalizing_notify.notify_waiters();
             self.status_notify.notify_waiters();
             self.schedule_auto_resume_if_idle().await;
+        }
+    }
+
+    async fn resume_deferred_success(
+        &self,
+        job_id: JobId,
+        pid: Option<u32>,
+        cont: DeferredSuccessFinalization,
+    ) {
+        let claimed = {
+            let mut guard = self.inner.lock().await;
+            let same = guard
+                .unreaped_worker
+                .as_ref()
+                .is_some_and(|u| u.job_id == job_id && u.pid == pid);
+            if same {
+                guard.unreaped_worker = None;
+                guard.finalizing.insert(job_id.clone());
+                if let Some(ref ctrl) = cont.post_train_ctrl {
+                    guard
+                        .post_train_cancels
+                        .insert(job_id.clone(), ctrl.clone());
+                }
+                true
+            } else {
+                false
+            }
+        };
+        if claimed {
+            let sup = self.clone();
+            let handle = tokio::spawn(async move {
+                sup.continue_successful_finalization(job_id, cont).await;
+            });
+            let _ = handle.await;
         }
     }
 
@@ -201,6 +237,7 @@ impl TrainerSupervisor {
                             drop(guard);
                             sup.finalizing_notify.notify_waiters();
                             sup.status_notify.notify_waiters();
+                            sup.schedule_auto_resume_if_idle().await;
                         }
                         Err(err) => {
                             tracing::warn!(
@@ -384,39 +421,69 @@ impl TrainerSupervisor {
             Self::persist_claim_telemetry(spec.output_dir.clone(), job_id.clone(), &telemetry)
                 .await;
         if !group_exited {
-            let (phase, detail) = Self::worker_exit_outcome(exit_status, worker_log.as_ref());
             tracing::error!(
                 "worker process group for {job_id} (pid={pid:?}) still has live descendants after coordinator exit; holding GPU slot"
             );
-            self.record_unreaped_worker(
-                job_id.clone(),
-                pid,
-                start_marker,
-                Some(PendingTransition {
+            let deferred = if exit_status.success() {
+                DeferredPostExit::ContinueSuccess(Box::new(DeferredSuccessFinalization {
+                    claim_token,
+                    spec,
+                    cumulative,
+                    post_train_ctrl,
+                }))
+            } else {
+                let (phase, detail) = Self::worker_exit_outcome(exit_status, worker_log.as_ref());
+                DeferredPostExit::Transition(PendingTransition {
                     claim_token,
                     phase,
                     detail,
                     promoted_gguf: None,
                     is_rollback: false,
-                }),
-            )
-            .await;
+                })
+            };
+            self.record_unreaped_worker(job_id.clone(), pid, start_marker, Some(deferred))
+                .await;
             self.clear_finalizing(&job_id).await;
             return;
         }
         if exit_status.success() {
-            Self::write_post_worker_bundle_manifest(
-                job_id.clone(),
-                spec.clone(),
-                cumulative.elapsed_secs,
-                cumulative.peak_temp_celsius,
-                cumulative.peak_power_mw,
+            self.continue_successful_finalization(
+                job_id,
+                DeferredSuccessFinalization {
+                    claim_token,
+                    spec,
+                    cumulative,
+                    post_train_ctrl,
+                },
             )
             .await;
+            return;
         }
-        if exit_status.success()
-            && let Some(pipeline) = spec.post_train.clone()
-        {
+        let (phase, detail) = Self::worker_exit_outcome(exit_status, worker_log.as_ref());
+        self.run_detached_finalization(job_id, claim_token, phase, detail)
+            .await;
+    }
+
+    async fn continue_successful_finalization(
+        &self,
+        job_id: JobId,
+        cont: DeferredSuccessFinalization,
+    ) {
+        let DeferredSuccessFinalization {
+            claim_token,
+            spec,
+            cumulative,
+            post_train_ctrl,
+        } = cont;
+        Self::write_post_worker_bundle_manifest(
+            job_id.clone(),
+            spec.clone(),
+            cumulative.elapsed_secs,
+            cumulative.peak_temp_celsius,
+            cumulative.peak_power_mw,
+        )
+        .await;
+        if let Some(pipeline) = spec.post_train.clone() {
             match self.open_store() {
                 Ok(store) => {
                     let ctrl = post_train_ctrl.unwrap_or_else(|| PostTrainControl {
@@ -447,9 +514,13 @@ impl TrainerSupervisor {
                 }
             }
         }
-        let (phase, detail) = Self::worker_exit_outcome(exit_status, worker_log.as_ref());
-        self.run_detached_finalization(job_id, claim_token, phase, detail)
-            .await;
+        self.run_detached_finalization(
+            job_id,
+            claim_token,
+            JobPhase::Succeeded,
+            "isolated trainer worker completed".to_string(),
+        )
+        .await;
     }
 
     fn worker_exit_outcome(
@@ -538,9 +609,6 @@ impl TrainerSupervisor {
         {
             let marker = rec.worker_start_marker.clone();
             let term = tokio::task::spawn_blocking(move || {
-                if !is_recorded_worker_live(Some(pgid), marker.as_deref()) {
-                    return Ok(TerminationOutcome::AlreadyExited);
-                }
                 terminate_recorded_worker_group(pgid, marker.as_deref())
             })
             .await;
