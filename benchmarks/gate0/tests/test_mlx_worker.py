@@ -12,12 +12,15 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from mesh_moa_distill.worker_common import StageTelemetry
+
 
 def _load_mlx_worker_module() -> object:
     worker_path = Path(__file__).resolve().parents[3] / "workers" / "mlx-lora" / "worker.py"
     spec = importlib.util.spec_from_file_location("mlx_lora_worker", worker_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -27,18 +30,18 @@ class MlxLoraWorkerTests(unittest.TestCase):
         mod: Any = _load_mlx_worker_module()
 
         low = mod.select_mlx_profile(2048, mem_bytes=8 * 1024**3)
-        self.assertEqual(low["preset"], "apple-uma-8gb")
-        self.assertEqual(low["max_seq_len"], 1024)
-        self.assertEqual(low["batch_size"], 1)
+        self.assertEqual(low.preset, "apple-uma-8gb")
+        self.assertEqual(low.max_seq_len, 1024)
+        self.assertEqual(low.batch_size, 1)
 
         mid = mod.select_mlx_profile(4096, mem_bytes=24 * 1024**3)
-        self.assertEqual(mid["preset"], "apple-uma-16gb")
-        self.assertEqual(mid["max_seq_len"], 2048)
+        self.assertEqual(mid.preset, "apple-uma-16gb")
+        self.assertEqual(mid.max_seq_len, 2048)
 
         high = mod.select_mlx_profile(4096, mem_bytes=64 * 1024**3)
-        self.assertEqual(high["preset"], "apple-uma-32gb+")
-        self.assertEqual(high["max_seq_len"], 4096)
-        self.assertEqual(high["batch_size"], 2)
+        self.assertEqual(high.preset, "apple-uma-32gb+")
+        self.assertEqual(high.max_seq_len, 4096)
+        self.assertEqual(high.batch_size, 2)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -193,7 +196,7 @@ class MlxLoraWorkerTests(unittest.TestCase):
         self.assertIsNone(compute_tokens_per_sec(0, 2.5))
         self.assertIsNone(compute_tokens_per_sec(1000, 0.0))
 
-        tel: dict[str, Any] = {}
+        tel = StageTelemetry()
         rc = mlx_mod._run_mlx_subprocess(
             [
                 sys.executable,
@@ -208,8 +211,8 @@ class MlxLoraWorkerTests(unittest.TestCase):
             telemetry=tel,
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(tel["tokens_per_sec_samples"], [400.0, 600.0])
-        self.assertEqual(tel["peak_mem_mib"], 5722)
+        self.assertEqual(tel.tokens_per_sec_samples, [400.0, 600.0])
+        self.assertEqual(tel.peak_mem_mib, 5722)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

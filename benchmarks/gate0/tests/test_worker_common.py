@@ -1,0 +1,182 @@
+"""Unit tests for shared `worker_common` domain models and injected CUDA stage runner."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import math
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from mesh_moa_distill.worker_common import (
+    EnvelopeError,
+    StageTelemetry,
+    WorkerJobEnvelope,
+    read_stage_stamp_telemetry,
+    run_worker_cli,
+    write_in_progress_stage,
+    write_stage_stamp,
+)
+
+
+def _load_cuda_worker_module() -> Any:
+    worker_path = Path(__file__).resolve().parents[3] / "workers" / "cuda-qlora" / "worker.py"
+    spec_obj = importlib.util.spec_from_file_location("cuda_qlora_worker_di", worker_path)
+    assert spec_obj is not None and spec_obj.loader is not None
+    mod = importlib.util.module_from_spec(spec_obj)
+    spec_obj.loader.exec_module(mod)
+    return mod
+
+
+def _sample_envelope_dict(root: Path) -> dict[str, object]:
+    sft_file = root / "train_sft.jsonl"
+    sft_file.write_text('{"messages":[]}\n', encoding="utf-8")
+    return {
+        "job_id": "job-di-1",
+        "spec": {
+            "base_model": "Qwen/Qwen3-4B",
+            "train_sft_path": str(sft_file),
+            "output_dir": str(root / "out"),
+            "max_seq_len": 1024,
+            "lora_r": 8,
+            "lora_alpha": 16,
+            "learning_rate": 5e-5,
+            "sft_epochs": 2,
+            "checkpoint_interval_steps": 10,
+        },
+    }
+
+
+class WorkerCommonTests(unittest.TestCase):
+    def test_envelope_validation_rejects_malformed_and_bool_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            valid = _sample_envelope_dict(Path(tmp))
+            parsed = WorkerJobEnvelope.from_dict(valid)
+            self.assertEqual(parsed.job_id, "job-di-1")
+            self.assertEqual(parsed.spec.max_seq_len, 1024)
+            self.assertEqual(parsed.spec.checkpoint_interval_steps, 10)
+            self.assertAlmostEqual(parsed.spec.dpo_beta, 0.1)
+
+            bad_bool = json.loads(json.dumps(valid))
+            bad_bool["spec"]["max_seq_len"] = True
+            with self.assertRaises(EnvelopeError):
+                WorkerJobEnvelope.from_dict(bad_bool)
+
+            bad_lr = json.loads(json.dumps(valid))
+            bad_lr["spec"]["learning_rate"] = math.nan
+            with self.assertRaises(EnvelopeError):
+                WorkerJobEnvelope.from_dict(bad_lr)
+
+            bad_empty_model = json.loads(json.dumps(valid))
+            bad_empty_model["spec"]["base_model"] = "   "
+            with self.assertRaises(EnvelopeError):
+                WorkerJobEnvelope.from_dict(bad_empty_model)
+
+        with self.assertRaises(EnvelopeError):
+            WorkerJobEnvelope.read_from_stdin(io.StringIO("{not json"))
+        with self.assertRaises(EnvelopeError):
+            WorkerJobEnvelope.read_from_stdin(io.StringIO('{"spec": "wrong"}\n'))
+
+    def test_stage_telemetry_filtering_and_stamp_roundtrip(self) -> None:
+        tel = StageTelemetry()
+        tel.record_tokens_per_sec(150.0)
+        tel.record_tokens_per_sec(-10.0)
+        tel.record_tokens_per_sec(math.inf)
+        tel.record_tokens_per_sec(250.0)
+        tel.record_peak_mem_mib(4096)
+        tel.record_peak_mem_mib(2048)
+        self.assertEqual(tel.mean_tokens_per_sec(), 200.0)
+        self.assertEqual(tel.peak_mem_mib, 4096)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            adapter_dir = Path(tmp) / "adapter"
+            adapter_dir.mkdir()
+            write_stage_stamp(adapter_dir, "digest-123", telemetry=tel)
+            loaded = read_stage_stamp_telemetry(adapter_dir)
+            self.assertEqual(loaded.tokens_per_sec_samples, [150.0, 250.0])
+            self.assertEqual(loaded.peak_mem_mib, 4096)
+
+    def test_run_worker_cli_exit_codes_for_invalid_json_and_missing_module(self) -> None:
+        self.assertEqual(
+            run_worker_cli(lambda _env: None, backend="cuda", stdin=io.StringIO("")),
+            2,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            line = json.dumps(_sample_envelope_dict(Path(tmp))) + "\n"
+
+            def _raise_missing(_env: WorkerJobEnvelope) -> None:
+                raise ModuleNotFoundError("No module named 'torch'", name="torch")
+
+            self.assertEqual(
+                run_worker_cli(_raise_missing, backend="cuda", stdin=io.StringIO(line)),
+                3,
+            )
+
+    def test_cuda_worker_injected_runner_recovers_valid_checkpoint_and_prunes_truncated(
+        self,
+    ) -> None:
+        cuda_mod = _load_cuda_worker_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_dict = _sample_envelope_dict(root)
+            job = WorkerJobEnvelope.from_dict(env_dict)
+            out_dir = job.spec.output_dir
+            sft_dir = out_dir / "sft"
+
+            # Prepare an in-progress SFT stage with one valid checkpoint-10 and one truncated checkpoint-20.
+            preset = cuda_mod._select_preset()
+            sft_sha = cuda_mod.sha256_file(job.spec.train_sft_path)
+            sft_digest = cuda_mod._sft_stage_digest(job, preset, sft_sha, "")
+            write_in_progress_stage(sft_dir, sft_digest)
+
+            ckpt_valid = sft_dir / "checkpoint-10"
+            ckpt_valid.mkdir(parents=True)
+            (ckpt_valid / "trainer_state.json").write_text('{"global_step": 10}', encoding="utf-8")
+            for fname in ("adapter_model.safetensors", "adapter_config.json", "optimizer.pt"):
+                (ckpt_valid / fname).write_bytes(b"ok")
+
+            ckpt_truncated = sft_dir / "checkpoint-20"
+            ckpt_truncated.mkdir(parents=True)
+            (ckpt_truncated / "trainer_state.json").write_text("{truncated", encoding="utf-8")
+
+            recorded_sft_argv: list[str] = []
+            recorded_fuse_argv: list[str] = []
+
+            class _FakeRunner:
+                def run_sft(self, argv: list[str]) -> int:
+                    recorded_sft_argv.extend(argv)
+                    ad = sft_dir / "adapter"
+                    ad.mkdir(parents=True, exist_ok=True)
+                    for fname in (
+                        "adapter_model.safetensors",
+                        "adapter_config.json",
+                        "tokenizer_config.json",
+                    ):
+                        (ad / fname).write_text("{}", encoding="utf-8")
+                    return 0
+
+                def run_dpo(self, argv: list[str]) -> int:
+                    raise AssertionError(f"unexpected DPO call: {argv}")
+
+                def run_fuse(self, argv: list[str]) -> int:
+                    recorded_fuse_argv.extend(argv)
+                    return 0
+
+            cuda_mod.run_worker_job(job, runner=_FakeRunner())
+
+            self.assertFalse(ckpt_truncated.exists())
+            self.assertIn("--resume-from-checkpoint", recorded_sft_argv)
+            resume_idx = recorded_sft_argv.index("--resume-from-checkpoint")
+            self.assertEqual(recorded_sft_argv[resume_idx + 1], str(ckpt_valid))
+            self.assertIn("--save-steps", recorded_sft_argv)
+            self.assertIn("--skip-quantize", recorded_fuse_argv)
+            self.assertFalse((sft_dir / "in_progress_stage.json").exists())
+            self.assertTrue((out_dir / "export" / "selected_adapter.json").is_file())
+            self.assertTrue((out_dir / "worker-metrics.json").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

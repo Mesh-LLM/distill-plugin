@@ -133,6 +133,8 @@ jobs:
           python -m pip install --disable-pip-version-check "benchmarks/gate0[typecheck]"
           (cd benchmarks/gate0 && pyright && mypy src)
           pyright workers
+          MYPYPATH=benchmarks/gate0/src mypy --strict --ignore-missing-imports --python-version 3.11 workers/cuda-qlora/worker.py
+          MYPYPATH=benchmarks/gate0/src mypy --strict --ignore-missing-imports --python-version 3.11 workers/mlx-lora/worker.py
 
       - name: Unit tests
         run: PYTHONPATH=benchmarks/gate0/src python -m unittest discover -s benchmarks/gate0/tests -v

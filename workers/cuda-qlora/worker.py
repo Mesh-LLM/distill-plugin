@@ -9,34 +9,101 @@ driver context are reclaimed immediately (`0 MB` idle GPU memory).
 
 from __future__ import annotations
 
-import hashlib
-import importlib.metadata
-import json
-import math
 import os
 import shutil
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Protocol
+
+try:
+    from mesh_moa_distill.worker_common import (
+        WorkerJobEnvelope,
+        WorkerMetrics,
+        clear_in_progress_stage,
+        collect_trainer_versions,
+        emit_progress,
+        is_positive_finite,
+        is_positive_int,
+        matches_in_progress_stage,
+        read_json_dict,
+        run_worker_cli,
+        sha256_file,
+        spec_digest,
+        write_in_progress_stage,
+        write_selected_adapter,
+        write_stage_stamp,
+        write_worker_metrics,
+    )
+except ModuleNotFoundError:
+    _gate0_src = Path(__file__).resolve().parents[2] / "benchmarks" / "gate0" / "src"
+    if _gate0_src.is_dir() and str(_gate0_src) not in sys.path:
+        sys.path.insert(0, str(_gate0_src))
+    from mesh_moa_distill.worker_common import (
+        WorkerJobEnvelope,
+        WorkerMetrics,
+        clear_in_progress_stage,
+        collect_trainer_versions,
+        emit_progress,
+        is_positive_finite,
+        is_positive_int,
+        matches_in_progress_stage,
+        read_json_dict,
+        run_worker_cli,
+        sha256_file,
+        spec_digest,
+        write_in_progress_stage,
+        write_selected_adapter,
+        write_stage_stamp,
+        write_worker_metrics,
+    )
+
+_CUDA_TRAINER_PACKAGES: tuple[str, ...] = (
+    "torch",
+    "transformers",
+    "peft",
+    "trl",
+    "bitsandbytes",
+)
+
+
+class CudaStageRunner(Protocol):
+    """Injectable trainer entrypoint contract so CUDA stage orchestration is testable without a GPU."""
+
+    def run_sft(self, argv: list[str]) -> int: ...
+
+    def run_dpo(self, argv: list[str]) -> int: ...
+
+    def run_fuse(self, argv: list[str]) -> int: ...
+
+
+class _DefaultCudaStageRunner:
+    def run_sft(self, argv: list[str]) -> int:
+        from mesh_moa_distill import train_lora
+
+        return train_lora.main(argv)
+
+    def run_dpo(self, argv: list[str]) -> int:
+        from mesh_moa_distill import train_dpo
+
+        return train_dpo.main(argv)
+
+    def run_fuse(self, argv: list[str]) -> int:
+        from mesh_moa_distill import fuse_and_export
+
+        return fuse_and_export.main(argv)
 
 
 def _is_valid_hf_checkpoint(entry: Path) -> bool:
     if entry.is_symlink() or not entry.is_dir():
         return False
-    state_file = entry / "trainer_state.json"
-    if state_file.is_symlink() or not state_file.is_file():
-        return False
-    try:
-        parsed = json.loads(state_file.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict):
-            return False
-    except (OSError, json.JSONDecodeError):
+    if read_json_dict(entry / "trainer_state.json") is None:
         return False
     required = ("adapter_model.safetensors", "adapter_config.json", "optimizer.pt")
     for name in required:
-        p = entry / name
-        if p.is_symlink() or not p.is_file() or p.stat().st_size == 0:
+        path = entry / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
             return False
     return True
 
@@ -64,152 +131,6 @@ def _latest_hf_checkpoint(stage_dir: Path) -> Path | None:
     return None
 
 
-def _matches_in_progress_stage(stage_dir: Path, expected_digest: str) -> bool:
-    marker = stage_dir / "in_progress_stage.json"
-    if marker.is_symlink() or not marker.is_file():
-        return False
-    try:
-        parsed = json.loads(marker.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    return isinstance(parsed, dict) and parsed.get("spec_sha256") == expected_digest
-
-
-def _write_json_atomic_fsync(dest: Path, payload: dict[str, Any]) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f".{dest.name}.{os.getpid()}.tmp"
-    try:
-        with tmp.open("w", encoding="utf-8") as fh:
-            fh.write(json.dumps(payload, indent=2) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        tmp.replace(dest)
-    except OSError:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
-def _collect_trainer_versions(names: tuple[str, ...]) -> dict[str, str]:
-    versions: dict[str, str] = {}
-    for pkg in names:
-        try:
-            versions[pkg] = importlib.metadata.version(pkg)
-        except importlib.metadata.PackageNotFoundError:
-            continue
-    return versions
-
-
-def _write_worker_metrics(
-    out_dir: Path,
-    elapsed_secs: float,
-    *,
-    max_seq_len: int,
-    train_sft_sha256: str,
-    val_sft_sha256: str | None = None,
-    train_dpo_sha256: str | None = None,
-) -> None:
-    metrics: dict[str, Any] = {
-        "trainer_versions": _collect_trainer_versions(
-            ("torch", "transformers", "peft", "trl", "bitsandbytes")
-        ),
-        "elapsed_secs": round(elapsed_secs, 2),
-        "seed": 42,
-        "max_seq_len": max_seq_len,
-    }
-    if train_sft_sha256:
-        metrics["train_sft_sha256"] = train_sft_sha256
-    if val_sft_sha256:
-        metrics["val_sft_sha256"] = val_sft_sha256
-    if train_dpo_sha256:
-        metrics["train_dpo_sha256"] = train_dpo_sha256
-    peak_vram: float = 0.0
-    stage_tps: list[float] = []
-    stage_tokens: list[tuple[int, float]] = []
-    all_stages_have_token_counts = True
-    stage_configs = [out_dir / "sft" / "run_config.json"]
-    if train_dpo_sha256:
-        stage_configs.append(out_dir / "dpo" / "dpo_config.json")
-    for cfg_path in stage_configs:
-        if cfg_path.is_symlink() or not cfg_path.is_file():
-            continue
-        try:
-            parsed = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if not isinstance(parsed, dict):
-                continue
-            tel = (
-                parsed.get("telemetry")
-                if isinstance(parsed.get("telemetry"), dict)
-                else parsed
-            )
-            if not isinstance(tel, dict):
-                continue
-            vram = tel.get("peak_vram_mib")
-            if (
-                isinstance(vram, (int, float))
-                and not isinstance(vram, bool)
-                and math.isfinite(vram)
-                and vram > peak_vram
-            ):
-                peak_vram = float(vram)
-            tps = tel.get("tokens_per_sec")
-            if (
-                isinstance(tps, (int, float))
-                and not isinstance(tps, bool)
-                and math.isfinite(tps)
-                and tps > 0.0
-            ):
-                stage_tps.append(float(tps))
-                toks = tel.get("trained_tokens")
-                wall = tel.get("wall_seconds")
-                if (
-                    isinstance(toks, int)
-                    and not isinstance(toks, bool)
-                    and toks > 0
-                    and isinstance(wall, (int, float))
-                    and not isinstance(wall, bool)
-                    and math.isfinite(wall)
-                    and wall > 0.0
-                ):
-                    stage_tokens.append((toks, float(wall)))
-                else:
-                    all_stages_have_token_counts = False
-        except (OSError, json.JSONDecodeError):
-            pass
-    if peak_vram > 0.0:
-        metrics["peak_mem_mib"] = round(peak_vram)
-    if stage_tps:
-        if all_stages_have_token_counts and len(stage_tokens) == len(stage_tps):
-            total_toks = sum(toks for toks, _ in stage_tokens)
-            total_wall = sum(wall for _, wall in stage_tokens)
-            if total_wall > 0.0:
-                metrics["tokens_per_sec"] = round(total_toks / total_wall, 2)
-        else:
-            metrics["tokens_per_sec"] = round(sum(stage_tps) / len(stage_tps), 2)
-    try:
-        _write_json_atomic_fsync(out_dir / "worker-metrics.json", metrics)
-    except OSError as exc:
-        print(f"warning: failed writing worker-metrics.json: {exc}", file=sys.stderr)
-
-
-def _repo_gate0_src() -> Path:
-    return Path(__file__).resolve().parents[2] / "benchmarks" / "gate0" / "src"
-
-
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _spec_digest(payload: dict[str, Any]) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    return hashlib.sha256(canonical).hexdigest()
-
-
 def _adapter_matches_spec(adapter_dir: Path, expected_digest: str) -> bool:
     required = (
         "adapter_model.safetensors",
@@ -218,24 +139,8 @@ def _adapter_matches_spec(adapter_dir: Path, expected_digest: str) -> bool:
     )
     if not all((adapter_dir / name).is_file() for name in required):
         return False
-    stamp_path = adapter_dir / "worker_stage.json"
-    if not stamp_path.is_file():
-        return False
-    try:
-        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    return isinstance(stamp, dict) and stamp.get("spec_sha256") == expected_digest
-
-
-def _write_stage_stamp(adapter_dir: Path, spec_sha256: str) -> None:
-    stamp_path = adapter_dir / "worker_stage.json"
-    tmp_path = adapter_dir / f".worker_stage.{os.getpid()}.tmp"
-    tmp_path.write_text(
-        json.dumps({"spec_sha256": spec_sha256}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    tmp_path.replace(stamp_path)
+    stamp = read_json_dict(adapter_dir / "worker_stage.json")
+    return stamp is not None and stamp.get("spec_sha256") == expected_digest
 
 
 def _select_preset() -> str:
@@ -253,225 +158,326 @@ def _select_preset() -> str:
     return "cloud-24gb"
 
 
-def _emit_progress(
-    stage: str,
+def _collect_cuda_stage_telemetry(
+    out_dir: Path, *, include_dpo: bool
+) -> tuple[float | None, int | None]:
+    peak_vram = 0.0
+    stage_tps: list[float] = []
+    stage_tokens: list[tuple[int, float]] = []
+    all_stages_have_token_counts = True
+    stage_configs = [out_dir / "sft" / "run_config.json"]
+    if include_dpo:
+        stage_configs.append(out_dir / "dpo" / "dpo_config.json")
+
+    for cfg_path in stage_configs:
+        parsed = read_json_dict(cfg_path)
+        if parsed is None:
+            continue
+        raw_tel = parsed.get("telemetry")
+        tel: dict[str, object] = raw_tel if isinstance(raw_tel, dict) else parsed
+
+        vram = tel.get("peak_vram_mib")
+        if is_positive_finite(vram) and float(vram) > peak_vram:
+            peak_vram = float(vram)
+
+        tps = tel.get("tokens_per_sec")
+        if is_positive_finite(tps):
+            stage_tps.append(float(tps))
+            toks = tel.get("trained_tokens")
+            wall = tel.get("wall_seconds")
+            if is_positive_int(toks) and is_positive_finite(wall):
+                stage_tokens.append((toks, float(wall)))
+            else:
+                all_stages_have_token_counts = False
+
+    peak_mem_mib = round(peak_vram) if peak_vram > 0.0 else None
+    tokens_per_sec: float | None = None
+    if stage_tps:
+        if all_stages_have_token_counts and len(stage_tokens) == len(stage_tps):
+            total_toks = sum(toks for toks, _ in stage_tokens)
+            total_wall = sum(wall for _, wall in stage_tokens)
+            if total_wall > 0.0:
+                tokens_per_sec = total_toks / total_wall
+        else:
+            tokens_per_sec = sum(stage_tps) / len(stage_tps)
+    return tokens_per_sec, peak_mem_mib
+
+
+def _write_worker_metrics(
+    out_dir: Path,
+    elapsed_secs: float,
     *,
-    completed: int | None = None,
-    total: int | None = None,
-    loss: float | None = None,
-    message: str | None = None,
+    max_seq_len: int,
+    train_sft_sha256: str,
+    val_sft_sha256: str | None = None,
+    train_dpo_sha256: str | None = None,
 ) -> None:
-    payload: dict[str, Any] = {"stage": stage}
-    if completed is not None:
-        payload["completed"] = completed
-    if total is not None:
-        payload["total"] = total
-    if loss is not None:
-        payload["loss"] = loss
-    if message:
-        payload["message"] = message
-    print(
-        f"MESH_DISTILL_PROGRESS:{json.dumps(payload, separators=(',', ':'))}",
-        flush=True,
+    tokens_per_sec, peak_mem_mib = _collect_cuda_stage_telemetry(
+        out_dir, include_dpo=bool(train_dpo_sha256)
+    )
+    write_worker_metrics(
+        out_dir,
+        WorkerMetrics(
+            trainer_versions=collect_trainer_versions(_CUDA_TRAINER_PACKAGES),
+            elapsed_secs=elapsed_secs,
+            max_seq_len=max_seq_len,
+            train_sft_sha256=train_sft_sha256,
+            val_sft_sha256=val_sft_sha256,
+            train_dpo_sha256=train_dpo_sha256,
+            tokens_per_sec=tokens_per_sec,
+            peak_mem_mib=peak_mem_mib,
+        ),
     )
 
 
-def run_worker_job(envelope: dict[str, Any]) -> None:
-    t0 = time.monotonic()
-    os.environ["MESH_DISTILL_PROGRESS"] = "1"
-    gate0_src = _repo_gate0_src()
-    if gate0_src.is_dir():
-        sys.path.insert(0, str(gate0_src))
-
-    from mesh_moa_distill import fuse_and_export, train_dpo, train_lora  # type: ignore[import-not-found]
-
-    job_id = str(envelope.get("job_id") or "")
-    spec = envelope["spec"]
-    base_model = str(spec["base_model"])
-    base_model_revision = spec.get("base_model_revision")
-    preset = _select_preset()
-    sft_path = Path(spec["train_sft_path"])
-    val_sft_raw = spec.get("val_sft_path")
-    dpo_path_raw = spec.get("train_dpo_path")
-    ckpt_steps = spec.get("checkpoint_interval_steps")
-    out_dir = Path(spec["output_dir"])
-    sft_dir = out_dir / "sft"
-    sft_adapter = sft_dir / "adapter"
-
-    val_sft_path: Path | None = None
-    if val_sft_raw:
-        val_sft_path = Path(val_sft_raw)
-        if val_sft_path.is_symlink() or not val_sft_path.is_file():
-            raise FileNotFoundError(
-                f"val_sft_path does not exist or is not a regular file: {val_sft_path}"
-            )
-
-    train_sft_sha256 = _sha256_file(sft_path) if sft_path.is_file() else ""
-    val_sft_sha256 = _sha256_file(val_sft_path) if val_sft_path is not None else ""
-    train_dpo_sha256: str | None = None
-
-    sft_digest = _spec_digest(
+def _sft_stage_digest(
+    job: WorkerJobEnvelope,
+    preset: str,
+    train_sft_sha256: str,
+    val_sft_sha256: str,
+) -> str:
+    spec = job.spec
+    return spec_digest(
         {
-            "job_id": job_id,
+            "job_id": job.job_id,
             "stage": "sft",
-            "base_model": base_model,
-            "base_model_revision": base_model_revision,
+            "base_model": spec.base_model,
+            "base_model_revision": spec.base_model_revision,
             "preset": preset,
             "train_sft_sha256": train_sft_sha256,
             "val_sft_sha256": val_sft_sha256,
-            "max_seq_len": spec["max_seq_len"],
-            "lora_r": spec["lora_r"],
-            "lora_alpha": spec["lora_alpha"],
-            "learning_rate": spec["learning_rate"],
-            "sft_epochs": spec["sft_epochs"],
+            "max_seq_len": spec.max_seq_len,
+            "lora_r": spec.lora_r,
+            "lora_alpha": spec.lora_alpha,
+            "learning_rate": spec.learning_rate,
+            "sft_epochs": spec.sft_epochs,
         }
     )
 
-    if not _adapter_matches_spec(sft_adapter, sft_digest):
-        _emit_progress("sft", completed=0, message=f"starting SFT ({preset})")
-        can_resume_mid_stage = (
-            _matches_in_progress_stage(sft_dir, sft_digest)
-            and not (sft_adapter / "worker_stage.json").exists()
-        )
-        if sft_adapter.exists():
-            shutil.rmtree(sft_adapter)
-        if not can_resume_mid_stage and sft_dir.is_dir():
-            for ckpt in sft_dir.glob("checkpoint-*"):
-                if ckpt.is_dir() and not ckpt.is_symlink():
-                    shutil.rmtree(ckpt)
-        _write_json_atomic_fsync(
-            sft_dir / "in_progress_stage.json", {"spec_sha256": sft_digest}
-        )
-        sft_argv = [
-            "--model",
-            base_model,
-            "--preset",
-            preset,
-            "--max-seq-len",
-            str(spec["max_seq_len"]),
-            "--lora-r",
-            str(spec["lora_r"]),
-            "--lora-alpha",
-            str(spec["lora_alpha"]),
-            "--lr",
-            str(spec["learning_rate"]),
-            "--epochs",
-            str(spec["sft_epochs"]),
-            "--train-file",
-            str(sft_path),
-            "--output-dir",
-            str(sft_dir),
-        ]
-        if base_model_revision:
-            sft_argv.extend(["--model-revision", str(base_model_revision)])
-        if val_sft_path is not None:
-            sft_argv.extend(["--eval-file", str(val_sft_path)])
-        if (
-            isinstance(ckpt_steps, int)
-            and not isinstance(ckpt_steps, bool)
-            and ckpt_steps > 0
-        ):
-            sft_argv.extend(["--save-steps", str(ckpt_steps)])
-        latest_ckpt = _latest_hf_checkpoint(sft_dir) if can_resume_mid_stage else None
-        if latest_ckpt is not None:
-            sft_argv.extend(["--resume-from-checkpoint", str(latest_ckpt)])
-        sft_rc = train_lora.main(sft_argv)
-        if sft_rc != 0:
-            raise RuntimeError(f"train_lora exited with {sft_rc}")
-        if sft_adapter.is_dir():
-            _write_stage_stamp(sft_adapter, sft_digest)
-        (sft_dir / "in_progress_stage.json").unlink(missing_ok=True)
-    else:
-        _emit_progress("sft", message="resumed cached SFT adapter")
 
-    final_adapter = sft_adapter
-    if dpo_path_raw:
-        dpo_path = Path(dpo_path_raw)
-        if dpo_path.is_file() and dpo_path.stat().st_size > 0:
-            dpo_dir = out_dir / "dpo"
-            dpo_adapter = dpo_dir / "adapter"
-            train_dpo_sha256 = _sha256_file(dpo_path)
-            dpo_digest = _spec_digest(
-                {
-                    "job_id": job_id,
-                    "stage": "dpo",
-                    "sft_spec_sha256": sft_digest,
-                    "sft_adapter_weights_sha256": _sha256_file(
-                        sft_adapter / "adapter_model.safetensors"
-                    )
-                    if (sft_adapter / "adapter_model.safetensors").is_file()
-                    else "",
-                    "train_dpo_sha256": train_dpo_sha256,
-                    "max_seq_len": spec["max_seq_len"],
-                    "dpo_beta": spec["dpo_beta"],
-                    "dpo_learning_rate": spec["dpo_learning_rate"],
-                    "dpo_epochs": spec["dpo_epochs"],
-                }
-            )
-            if not _adapter_matches_spec(dpo_adapter, dpo_digest):
-                _emit_progress("dpo", completed=0, message="starting DPO refinement")
-                if dpo_adapter.exists():
-                    shutil.rmtree(dpo_adapter)
-                dpo_argv = [
-                    "--base-model",
-                    base_model,
-                    "--sft-adapter-dir",
-                    str(final_adapter),
-                    "--dpo-file",
-                    str(dpo_path),
-                    "--output-dir",
-                    str(dpo_dir),
-                    "--max-seq-len",
-                    str(spec["max_seq_len"]),
-                    "--beta",
-                    str(spec["dpo_beta"]),
-                    "--lr",
-                    str(spec["dpo_learning_rate"]),
-                    "--epochs",
-                    str(spec["dpo_epochs"]),
-                ]
-                if base_model_revision:
-                    dpo_argv.extend(["--model-revision", str(base_model_revision)])
-                dpo_rc = train_dpo.main(dpo_argv)
-                if dpo_rc != 0:
-                    raise RuntimeError(f"train_dpo exited with {dpo_rc}")
-                if dpo_adapter.is_dir():
-                    _write_stage_stamp(dpo_adapter, dpo_digest)
-            else:
-                _emit_progress("dpo", message="resumed cached DPO adapter")
-            final_adapter = dpo_adapter
+def _dpo_stage_digest(
+    job: WorkerJobEnvelope,
+    sft_digest: str,
+    sft_adapter: Path,
+    train_dpo_sha256: str,
+) -> str:
+    spec = job.spec
+    sft_weights = sft_adapter / "adapter_model.safetensors"
+    return spec_digest(
+        {
+            "job_id": job.job_id,
+            "stage": "dpo",
+            "sft_spec_sha256": sft_digest,
+            "sft_adapter_weights_sha256": sha256_file(sft_weights)
+            if sft_weights.is_file()
+            else "",
+            "train_dpo_sha256": train_dpo_sha256,
+            "max_seq_len": spec.max_seq_len,
+            "dpo_beta": spec.dpo_beta,
+            "dpo_learning_rate": spec.dpo_learning_rate,
+            "dpo_epochs": spec.dpo_epochs,
+        }
+    )
 
-    _emit_progress(
+
+def _build_sft_argv(
+    job: WorkerJobEnvelope,
+    preset: str,
+    sft_dir: Path,
+    val_sft_path: Path | None,
+    resume_checkpoint: Path | None,
+) -> list[str]:
+    spec = job.spec
+    argv = [
+        "--model",
+        spec.base_model,
+        "--preset",
+        preset,
+        "--max-seq-len",
+        str(spec.max_seq_len),
+        "--lora-r",
+        str(spec.lora_r),
+        "--lora-alpha",
+        str(spec.lora_alpha),
+        "--lr",
+        str(spec.learning_rate),
+        "--epochs",
+        str(spec.sft_epochs),
+        "--train-file",
+        str(spec.train_sft_path),
+        "--output-dir",
+        str(sft_dir),
+    ]
+    if spec.base_model_revision is not None:
+        argv.extend(["--model-revision", spec.base_model_revision])
+    if val_sft_path is not None:
+        argv.extend(["--eval-file", str(val_sft_path)])
+    if spec.checkpoint_interval_steps is not None:
+        argv.extend(["--save-steps", str(spec.checkpoint_interval_steps)])
+    if resume_checkpoint is not None:
+        argv.extend(["--resume-from-checkpoint", str(resume_checkpoint)])
+    return argv
+
+
+def _build_dpo_argv(
+    job: WorkerJobEnvelope,
+    sft_adapter: Path,
+    dpo_path: Path,
+    dpo_dir: Path,
+) -> list[str]:
+    spec = job.spec
+    argv = [
+        "--base-model",
+        spec.base_model,
+        "--sft-adapter-dir",
+        str(sft_adapter),
+        "--dpo-file",
+        str(dpo_path),
+        "--output-dir",
+        str(dpo_dir),
+        "--max-seq-len",
+        str(spec.max_seq_len),
+        "--beta",
+        str(spec.dpo_beta),
+        "--lr",
+        str(spec.dpo_learning_rate),
+        "--epochs",
+        str(spec.dpo_epochs),
+    ]
+    if spec.base_model_revision is not None:
+        argv.extend(["--model-revision", spec.base_model_revision])
+    return argv
+
+
+def _run_sft_stage(
+    job: WorkerJobEnvelope,
+    preset: str,
+    sft_digest: str,
+    val_sft_path: Path | None,
+    runner: CudaStageRunner,
+) -> Path:
+    sft_dir = job.spec.output_dir / "sft"
+    sft_adapter = sft_dir / "adapter"
+    if _adapter_matches_spec(sft_adapter, sft_digest):
+        emit_progress("sft", message="resumed cached SFT adapter")
+        return sft_adapter
+
+    emit_progress("sft", completed=0, message=f"starting SFT ({preset})")
+    can_resume_mid_stage = (
+        matches_in_progress_stage(sft_dir, sft_digest)
+        and not (sft_adapter / "worker_stage.json").exists()
+    )
+    if sft_adapter.exists():
+        shutil.rmtree(sft_adapter)
+    if not can_resume_mid_stage and sft_dir.is_dir():
+        for ckpt in sft_dir.glob("checkpoint-*"):
+            if ckpt.is_dir() and not ckpt.is_symlink():
+                shutil.rmtree(ckpt)
+
+    write_in_progress_stage(sft_dir, sft_digest)
+    latest_ckpt = _latest_hf_checkpoint(sft_dir) if can_resume_mid_stage else None
+    sft_argv = _build_sft_argv(job, preset, sft_dir, val_sft_path, latest_ckpt)
+    sft_rc = runner.run_sft(sft_argv)
+    if sft_rc != 0:
+        raise RuntimeError(f"train_lora exited with {sft_rc}")
+    if sft_adapter.is_dir():
+        write_stage_stamp(sft_adapter, sft_digest)
+    clear_in_progress_stage(sft_dir)
+    return sft_adapter
+
+
+def _run_dpo_stage(
+    job: WorkerJobEnvelope,
+    sft_digest: str,
+    sft_adapter: Path,
+    runner: CudaStageRunner,
+) -> tuple[Path, str | None]:
+    dpo_path = job.spec.active_dpo_path()
+    if dpo_path is None:
+        return sft_adapter, None
+
+    dpo_dir = job.spec.output_dir / "dpo"
+    dpo_adapter = dpo_dir / "adapter"
+    train_dpo_sha256 = sha256_file(dpo_path)
+    dpo_digest = _dpo_stage_digest(job, sft_digest, sft_adapter, train_dpo_sha256)
+    if _adapter_matches_spec(dpo_adapter, dpo_digest):
+        emit_progress("dpo", message="resumed cached DPO adapter")
+        return dpo_adapter, train_dpo_sha256
+
+    emit_progress("dpo", completed=0, message="starting DPO refinement")
+    if dpo_adapter.exists():
+        shutil.rmtree(dpo_adapter)
+    dpo_argv = _build_dpo_argv(job, sft_adapter, dpo_path, dpo_dir)
+    dpo_rc = runner.run_dpo(dpo_argv)
+    if dpo_rc != 0:
+        raise RuntimeError(f"train_dpo exited with {dpo_rc}")
+    if dpo_adapter.is_dir():
+        write_stage_stamp(dpo_adapter, dpo_digest)
+    return dpo_adapter, train_dpo_sha256
+
+
+def _run_fuse_stage(
+    job: WorkerJobEnvelope,
+    final_adapter: Path,
+    runner: CudaStageRunner,
+) -> None:
+    spec = job.spec
+    emit_progress(
         "fuse", completed=0, total=1, message="fusing LoRA adapter to SafeTensors"
     )
     fuse_argv = [
         "--base-model",
-        base_model,
+        spec.base_model,
         "--adapter-dir",
         str(final_adapter),
         "--work-dir",
-        str(out_dir / "export"),
+        str(spec.output_dir / "export"),
         "--skip-quantize",
     ]
-    if base_model_revision:
-        fuse_argv.extend(["--model-revision", str(base_model_revision)])
-    fuse_rc = fuse_and_export.main(fuse_argv)
+    if spec.base_model_revision is not None:
+        fuse_argv.extend(["--model-revision", spec.base_model_revision])
+    fuse_rc = runner.run_fuse(fuse_argv)
     if fuse_rc != 0:
         raise RuntimeError(f"fuse_and_export exited with {fuse_rc}")
-    _emit_progress("fuse", completed=1, total=1, message="fused SafeTensors ready")
-    export_dir = out_dir / "export"
-    export_dir.mkdir(parents=True, exist_ok=True)
-    sel_tmp = export_dir / f".selected_adapter.{os.getpid()}.tmp"
-    sel_tmp.write_text(
-        json.dumps({"job_id": job_id, "adapter_dir": str(final_adapter)}, indent=2)
-        + "\n",
-        encoding="utf-8",
+    emit_progress("fuse", completed=1, total=1, message="fused SafeTensors ready")
+
+
+def run_worker_job(
+    envelope: WorkerJobEnvelope | Mapping[str, object],
+    *,
+    runner: CudaStageRunner | None = None,
+) -> None:
+    """Execute SFT, optional DPO, and SafeTensors fusion stages with restart-safe caching."""
+    t0 = time.monotonic()
+    os.environ["MESH_DISTILL_PROGRESS"] = "1"
+    job = (
+        envelope
+        if isinstance(envelope, WorkerJobEnvelope)
+        else WorkerJobEnvelope.from_dict(envelope)
     )
-    sel_tmp.replace(export_dir / "selected_adapter.json")
+    stage_runner = _DefaultCudaStageRunner() if runner is None else runner
+
+    val_sft_path = job.spec.require_valid_val_sft_path()
+    preset = _select_preset()
+    train_sft_sha256 = (
+        sha256_file(job.spec.train_sft_path)
+        if job.spec.train_sft_path.is_file()
+        else ""
+    )
+    val_sft_sha256 = sha256_file(val_sft_path) if val_sft_path is not None else ""
+
+    sft_digest = _sft_stage_digest(job, preset, train_sft_sha256, val_sft_sha256)
+    sft_adapter = _run_sft_stage(job, preset, sft_digest, val_sft_path, stage_runner)
+    final_adapter, train_dpo_sha256 = _run_dpo_stage(
+        job, sft_digest, sft_adapter, stage_runner
+    )
+    _run_fuse_stage(job, final_adapter, stage_runner)
+
+    write_selected_adapter(job.spec.output_dir, job.job_id, final_adapter)
     _write_worker_metrics(
-        out_dir,
+        job.spec.output_dir,
         time.monotonic() - t0,
-        max_seq_len=int(spec["max_seq_len"]),
+        max_seq_len=job.spec.max_seq_len,
         train_sft_sha256=train_sft_sha256,
         val_sft_sha256=val_sft_sha256 or None,
         train_dpo_sha256=train_dpo_sha256,
@@ -479,23 +485,7 @@ def run_worker_job(envelope: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    line = sys.stdin.readline()
-    if not line.strip():
-        print("missing worker job envelope on stdin", file=sys.stderr)
-        return 2
-    envelope = json.loads(line)
-    try:
-        run_worker_job(envelope)
-    except ModuleNotFoundError as exc:
-        missing = exc.name or str(exc)
-        print(
-            f"missing Python dependency '{missing}'; run 'mesh-distill setup-worker --backend cuda' "
-            f"to install into the managed venv (and point worker_python to it if customized), "
-            f"or install '{missing}' into the configured worker_python",
-            file=sys.stderr,
-        )
-        return 3
-    return 0
+    return run_worker_cli(run_worker_job, backend="cuda")
 
 
 if __name__ == "__main__":
