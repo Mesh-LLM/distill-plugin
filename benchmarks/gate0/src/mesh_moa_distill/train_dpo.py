@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import math
 import time
@@ -145,6 +146,15 @@ def _resolve_dpo_final_epoch(trainer: Any, train_out: Any, default_epochs: int) 
     return float(metrics_epoch) if is_positive_finite(metrics_epoch) else float(default_epochs)
 
 
+def _dpo_max_prompt_kwarg(dpo_config_cls: Any) -> dict[str, Any]:
+    """Pass `max_prompt_length=None` on TRL releases that still default it to 512."""
+    try:
+        params = inspect.signature(dpo_config_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return {}
+    return {"max_prompt_length": None} if "max_prompt_length" in params else {}
+
+
 def run_dpo_training(
     *,
     base_model: str,
@@ -186,7 +196,7 @@ def run_dpo_training(
         per_device_train_batch_size=batch_size,
         gradient_accumulation_steps=grad_accum,
         max_length=max_seq_len,
-        max_prompt_length=None,
+        **_dpo_max_prompt_kwarg(DPOConfig),
         gradient_checkpointing=True,
         optim="paged_adamw_8bit",
         lr_scheduler_type="cosine",

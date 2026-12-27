@@ -256,6 +256,21 @@ class ActivePythonTrainerTests(unittest.TestCase):
                     ]
                 )
 
+    def test_dpo_max_prompt_kwarg_handles_old_and_new_trl(self) -> None:
+        class _OldDpoConfig:
+            def __init__(self, max_length: int, max_prompt_length: int | None = 512) -> None:
+                self.max_length = max_length
+                self.max_prompt_length = max_prompt_length
+
+        class _NewDpoConfig:
+            def __init__(self, max_length: int) -> None:
+                self.max_length = max_length
+
+        self.assertEqual(
+            train_dpo._dpo_max_prompt_kwarg(_OldDpoConfig), {"max_prompt_length": None}
+        )
+        self.assertEqual(train_dpo._dpo_max_prompt_kwarg(_NewDpoConfig), {})
+
 
 if __name__ == "__main__":
     unittest.main()
