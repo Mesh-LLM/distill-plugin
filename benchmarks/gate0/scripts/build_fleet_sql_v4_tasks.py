@@ -429,8 +429,8 @@ def _build_train_tasks() -> list[dict[str, Any]]:
             f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, strftime('%Y-%m-%d', MAX(d.deployed_epoch), 'unixepoch') FROM services s JOIN active_deps d ON d.service_id = s.id GROUP BY s.id, s.name ORDER BY s.name ASC",
         ),
         (
-            "Return `[service_name, hostname, version]` for all active deployments of criticality-1 services on active nodes, ordered by `service_name ASC, hostname ASC`.",
-            f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, n.hostname, d.version FROM active_deps d JOIN services s ON s.id = d.service_id JOIN nodes n ON n.id = d.node_id WHERE s.criticality = 1 ORDER BY s.name ASC, n.hostname ASC",
+            "Return `[service_name, hostname, version]` for all active deployments of criticality-1 services on active nodes, ordered by `service_name ASC, hostname ASC, version ASC`.",
+            f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, n.hostname, d.version FROM active_deps d JOIN services s ON s.id = d.service_id JOIN nodes n ON n.id = d.node_id WHERE s.criticality = 1 ORDER BY s.name ASC, n.hostname ASC, d.version ASC",
         ),
         (
             "Return `[cluster_name, active_service_count]` counting distinct services with active deployments in each active cluster (`0` if none), ordered by `active_service_count DESC, cluster_name ASC`.",
