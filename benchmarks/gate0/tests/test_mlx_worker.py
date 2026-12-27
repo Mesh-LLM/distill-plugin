@@ -121,7 +121,6 @@ class MlxLoraWorkerTests(unittest.TestCase):
                 "spec": {
                     "base_model": "Qwen/Qwen3-4B",
                     "train_sft_path": str(sft_file),
-                    "train_dpo_path": str(dpo_file),
                     "output_dir": str(out_dir),
                     "max_seq_len": 2048,
                     "lora_r": 16,
@@ -130,6 +129,15 @@ class MlxLoraWorkerTests(unittest.TestCase):
                     "sft_epochs": 3,
                     "dpo_beta": 0.25,
                     "dpo_learning_rate": 5e-6,
+                    "dpo_epochs": 0,
+                },
+            }
+
+            dpo_envelope = {
+                "job_id": "mlx-job-dpo",
+                "spec": {
+                    **envelope["spec"],
+                    "train_dpo_path": str(dpo_file),
                     "dpo_epochs": 1,
                 },
             }
@@ -138,22 +146,25 @@ class MlxLoraWorkerTests(unittest.TestCase):
                 mock.patch.object(mod, "run_mlx_lora", side_effect=_fake_lora),
                 mock.patch.object(mod, "run_mlx_fuse", side_effect=_fake_fuse),
             ):
+                # MLX worker must reject Stage-2 DPO explicitly instead of faking chosen-only SFT.
+                with self.assertRaisesRegex(ValueError, "Stage-2 DPO"):
+                    mod.run_worker_job(dpo_envelope)
+                self.assertEqual(calls, {"lora": 0, "fuse": 0})
+
                 mod.run_worker_job(envelope)
-                self.assertEqual(calls, {"lora": 2, "fuse": 1})
+                self.assertEqual(calls, {"lora": 1, "fuse": 1})
                 self.assertTrue(
                     (out_dir / "sft" / "adapter" / "adapter_model.safetensors").is_file()
                 )
-                self.assertTrue(
-                    (out_dir / "dpo" / "adapter" / "adapter_model.safetensors").is_file()
-                )
+                self.assertFalse((out_dir / "dpo").exists())
 
-                # Resuming the preempted job skips completed SFT + DPO stages.
+                # Resuming the preempted job skips completed SFT stage.
                 mod.run_worker_job(envelope)
-                self.assertEqual(calls, {"lora": 2, "fuse": 2})
+                self.assertEqual(calls, {"lora": 1, "fuse": 2})
 
                 # Different job_id invalidates stale stage stamps.
                 mod.run_worker_job({**envelope, "job_id": "mlx-job-2"})
-                self.assertEqual(calls, {"lora": 4, "fuse": 3})
+                self.assertEqual(calls, {"lora": 2, "fuse": 3})
 
             with mock.patch.object(sys, "stdin", io.StringIO("")):
                 self.assertEqual(mod.main(), 2)

@@ -1,12 +1,54 @@
 //! Claim leases, phase transitions, promotion commits, progress updates, and crash reconciliation on [`JobStore`].
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use uuid::Uuid;
 
 use super::spec::{JobProgress, JobRecord};
 use super::store::{JobStore, now_unix_secs};
 use super::types::{JobError, JobId, JobPhase};
+
+fn lexical_clean(path: &Path) -> PathBuf {
+    let mut cleaned = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !cleaned.pop() {
+                    cleaned.push(comp.as_os_str());
+                }
+            }
+            other => cleaned.push(other.as_os_str()),
+        }
+    }
+    cleaned
+}
+
+fn normalize_output_dir(path: &Path) -> PathBuf {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let mut cursor = lexical_clean(&joined);
+    let mut suffix = Vec::new();
+    while !cursor.exists() {
+        let Some(name) = cursor.file_name().map(std::ffi::OsStr::to_os_string) else {
+            break;
+        };
+        suffix.push(name);
+        if !cursor.pop() {
+            break;
+        }
+    }
+    let mut base = std::fs::canonicalize(&cursor).unwrap_or(cursor);
+    for comp in suffix.into_iter().rev() {
+        base.push(comp);
+    }
+    lexical_clean(&base)
+}
 
 impl JobStore {
     /// Transition `id` to `next` phase with an optional detail note, persisting atomically.
@@ -243,8 +285,8 @@ impl JobStore {
     }
 
     /// Reconcile an abandoned [`JobPhase::ExportingGguf`] or [`JobPhase::EvaluatingGate`] record to
-    /// [`JobPhase::Succeeded`] after restart when `slot_dir/active.json` already proves that this job's
-    /// candidate GGUF committed before the previous process exited.
+    /// [`JobPhase::Succeeded`] after restart when a claim-bound receipt or attributed slot pointer
+    /// proves that `expected_claim_token` committed the promotion before the previous process exited.
     ///
     /// # Errors
     ///
@@ -256,6 +298,7 @@ impl JobStore {
     pub fn reconcile_promoted_for_abandoned_gate(
         &self,
         id: &JobId,
+        expected_claim_token: &str,
         promoted_gguf: PathBuf,
         detail: String,
     ) -> Result<Option<JobRecord>, JobError> {
@@ -265,6 +308,8 @@ impl JobStore {
             record.phase,
             JobPhase::ExportingGguf | JobPhase::EvaluatingGate
         ) || record.cancel_requested
+            || expected_claim_token.is_empty()
+            || record.claim_token.as_deref() != Some(expected_claim_token)
         {
             return Ok(None);
         }
@@ -382,6 +427,20 @@ impl JobStore {
             });
         };
         original.spec.validate()?;
+        let target_out = normalize_output_dir(&original.spec.output_dir);
+        for other in self.list()? {
+            if other.id != original.id
+                && (other.phase == JobPhase::Preempted || other.phase.is_running())
+                && normalize_output_dir(&other.spec.output_dir) == target_out
+            {
+                return Err(JobError::OutputDirBusy {
+                    id: original.id,
+                    other_id: other.id,
+                    other_phase: other.phase,
+                    path: original.spec.output_dir.display().to_string(),
+                });
+            }
+        }
         let mut record = original.clone();
         record.phase = JobPhase::RunningSft;
         record.worker_pgid = None;

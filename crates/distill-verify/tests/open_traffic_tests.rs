@@ -364,11 +364,23 @@ fn prepare_open_traffic_dataset_rescues_verified_drafts_mines_dpo_and_blocks_hol
         .lines()
         .map(|l| serde_json::from_str(l).expect("parse sft"))
         .collect();
-    let first_assistant = parsed_sft[0]["messages"][1]["content"]
+    let first_system = parsed_sft[0]["messages"][0]["content"]
+        .as_str()
+        .expect("injected tool contract system message");
+    assert_eq!(parsed_sft[0]["messages"][0]["role"], "system");
+    assert!(first_system.contains("Available tools JSON:"));
+    assert!(first_system.contains("Tool choice:"));
+    let first_assistant = parsed_sft[0]["messages"][2]["content"]
         .as_str()
         .expect("tool content");
     assert!(first_assistant.contains("Restarting the unit now."));
     assert!(first_assistant.contains("<tool_call>"));
+    assert!(
+        parsed_sft[1]["messages"][0]["content"]
+            .as_str()
+            .expect("second system")
+            .contains("Response format JSON:")
+    );
     assert_eq!(
         parsed_sft[1]["messages"][2]["content"],
         "{\"verdict\":\"GO\",\"note\":\"<think>literal</think>\"}"

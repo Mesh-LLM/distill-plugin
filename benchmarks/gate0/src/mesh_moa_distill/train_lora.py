@@ -411,8 +411,9 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         save_total_limit=2,
         seed=config["seed"],
         bf16=compute_dtype == torch.bfloat16,
-        # With 4-bit NF4 on FP16-only GPUs (e.g. T4), bnb_4bit_compute_dtype=float16 already runs
-        # matmuls in FP16; enabling AMP GradScaler (fp16=True) trips on FP16 LoRA gradients.
+        # no-link: permanent precision configuration — with 4-bit NF4 on FP16-only GPUs (e.g. T4),
+        # bnb_4bit_compute_dtype=float16 already runs matmuls in FP16; enabling AMP GradScaler
+        # (fp16=True) trips on FP16 LoRA gradients.
         fp16=(compute_dtype == torch.float16) and not preset["use_4bit"],
         report_to=[],
     )

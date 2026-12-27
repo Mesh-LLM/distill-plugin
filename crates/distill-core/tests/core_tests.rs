@@ -956,3 +956,153 @@ fn job_spec_rejects_zero_dpo_epochs_only_when_dpo_is_configured() {
     dpo_spec.dpo_epochs = 0;
     assert!(dpo_spec.validate().is_err());
 }
+
+#[test]
+fn open_capture_preserves_assistant_tool_calls_and_request_contract() {
+    let dir = tempdir().expect("tempdir");
+    let cap = dir.path().join("tool-turns.jsonl");
+    let turn = json!({
+        "synthesized": true,
+        "refined": false,
+        "ts": 1_700_000_100,
+        "tools": [{
+            "type": "function",
+            "function": {
+                "name": "lookup_weather",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "city": { "type": "string" } },
+                    "required": ["city"]
+                }
+            }
+        }],
+        "tool_choice": "auto",
+        "response_format": { "type": "json_object" },
+        "messages": [
+            { "role": "system", "content": "You are a concise tool agent." },
+            { "role": "user", "content": "Weather in Dublin and Cork?" },
+            {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": { "name": "lookup_weather", "arguments": "{\"city\":\"Dublin\"}" }
+                }]
+            },
+            { "role": "tool", "content": "{\"temp_c\":12}" },
+            { "role": "user", "content": "Now summarize in JSON." }
+        ],
+        "drafts": [
+            { "model": "weak-4b", "text": "not json" },
+            { "model": "strong-32b", "text": "{\"dublin\":12}" }
+        ],
+        "final": { "role": "assistant", "content": "{\"dublin\":12}" }
+    });
+    fs::write(&cap, format!("{turn}\n")).expect("write capture");
+
+    let out = dir.path().join("out");
+    let opts = PrepareOptions {
+        min_drafts: 2,
+        verification: VerificationMode::RequireScore { min_score: 100 },
+        draft_recovery: DraftRecovery::Disabled,
+        ..PrepareOptions::default()
+    };
+    let man = distill_core::prepare_open_traffic_dataset(&[&cap], None, &out, &opts, |_, text| {
+        let pass = text.starts_with('{');
+        GradeVerdict {
+            score: if pass { 100 } else { 10 },
+            strict_pass: pass,
+            ..GradeVerdict::default()
+        }
+    })
+    .expect("prepare_open_traffic_dataset");
+    assert_eq!(man.stats.kept_examples, 1);
+    assert_eq!(man.stats.kept_dpo_pairs, 1);
+
+    let sft_line = fs::read_to_string(out.join("train_sft.jsonl")).expect("read sft");
+    let sft_row: serde_json::Value = serde_json::from_str(sft_line.trim()).expect("parse sft");
+    let msgs = sft_row["messages"].as_array().expect("messages array");
+    assert_eq!(msgs.len(), 6);
+    let sys = msgs[0]["content"].as_str().expect("system content");
+    assert!(sys.contains("You are a concise tool agent."));
+    assert!(sys.contains("Available tools JSON:"));
+    assert!(sys.contains("lookup_weather"));
+    assert!(sys.contains("Tool choice:\n\"auto\""));
+    assert!(sys.contains("Response format JSON:\n{\"type\":\"json_object\"}"));
+    assert_eq!(msgs[2]["role"], "assistant");
+    let hist_call = msgs[2]["content"].as_str().expect("assistant tool call");
+    assert!(hist_call.contains("<tool_call>"));
+    assert!(hist_call.contains("lookup_weather"));
+    assert!(hist_call.contains("Dublin"));
+
+    let dpo_line = fs::read_to_string(out.join("train_dpo.jsonl")).expect("read dpo");
+    let dpo_row: serde_json::Value = serde_json::from_str(dpo_line.trim()).expect("parse dpo");
+    let dpo_msgs = dpo_row["prompt_messages"].as_array().expect("dpo prompt");
+    assert_eq!(dpo_msgs.len(), 5);
+    assert!(
+        dpo_msgs[0]["content"]
+            .as_str()
+            .expect("dpo system")
+            .contains("Available tools JSON:")
+    );
+    assert!(
+        dpo_msgs[2]["content"]
+            .as_str()
+            .expect("dpo tool call")
+            .contains("<tool_call>")
+    );
+}
+
+#[test]
+fn job_store_blocks_competing_non_terminal_claims_sharing_output_dir() {
+    let dir = tempdir().expect("tempdir");
+    let store = JobStore::open(dir.path().join("jobs")).expect("open store");
+    let shared_out = dir.path().join("shared-out");
+    let equiv_out = dir.path().join("sub").join("..").join("shared-out");
+
+    let job_a = store
+        .plan(JobSpec::new(
+            "Qwen/Qwen3-4B".to_string(),
+            dir.path().join("sft.jsonl"),
+            shared_out,
+        ))
+        .expect("plan job_a");
+    let job_b = store
+        .plan(JobSpec::new(
+            "Qwen/Qwen3-4B".to_string(),
+            dir.path().join("sft.jsonl"),
+            equiv_out,
+        ))
+        .expect("plan job_b");
+
+    // Claiming job_a puts it in RunningSft -> job_b cannot claim the same output_dir.
+    let (claimed_a, _) = store.claim_for_run(&job_a.id, None).expect("claim job_a");
+    let tok_a = claimed_a.claim_token.as_deref().expect("tok_a");
+    assert!(matches!(
+        store.claim_for_run(&job_b.id, None),
+        Err(JobError::OutputDirBusy { ref other_id, .. }) if other_id == &job_a.id
+    ));
+
+    // Preempting job_a preserves its checkpoints -> job_b is still blocked.
+    store
+        .transition_for_claim(&job_a.id, Some(tok_a), JobPhase::Preempted, None)
+        .expect("preempt job_a");
+    assert!(matches!(
+        store.claim_for_run(&job_b.id, None),
+        Err(JobError::OutputDirBusy {
+            ref other_id,
+            other_phase: JobPhase::Preempted,
+            ..
+        }) if other_id == &job_a.id
+    ));
+
+    // Once job_a reaches a terminal phase, job_b can safely claim the directory.
+    store
+        .transition(&job_a.id, JobPhase::Cancelled, None)
+        .expect("cancel job_a");
+    let (claimed_b, _) = store
+        .claim_for_run(&job_b.id, None)
+        .expect("claim job_b after job_a terminal");
+    assert_eq!(claimed_b.phase, JobPhase::RunningSft);
+}

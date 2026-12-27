@@ -226,8 +226,7 @@ class StageTelemetry:
 
     def merge_from(self, other: StageTelemetry) -> None:
         self.tokens_per_sec_samples.extend(other.tokens_per_sec_samples)
-        if other.peak_mem_mib > self.peak_mem_mib:
-            self.peak_mem_mib = other.peak_mem_mib
+        self.peak_mem_mib = max(self.peak_mem_mib, other.peak_mem_mib)
 
     def mean_tokens_per_sec(self) -> float | None:
         if not self.tokens_per_sec_samples:

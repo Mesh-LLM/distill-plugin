@@ -962,19 +962,181 @@ async fn cancel_active_worker_schedules_auto_resume_and_abandoned_gate_reconcile
     let gguf_path = gguf_dir.join(format!("{}.gguf", candidate_quant_stem(&rec_id, &rec_spec)));
     fs::write(&gguf_path, b"GGUF-reconciled")?;
     let sha = sha256_file(&gguf_path)?;
-    fs::write(
-        slot_dir.join("active.json"),
-        serde_json::to_string_pretty(&PromotedSlot {
-            active_gguf: gguf_path.clone(),
-            active_sha256: sha,
-            previous_gguf: None,
-            previous_sha256: None,
-        })?,
+    write_test_slot(
+        &slot_dir,
+        gguf_path.clone(),
+        sha,
+        Some(rec_id.to_string()),
+        Some(tok),
     )?;
 
     let reconciled = sup.start_job(&rec_id).await?;
     assert_eq!(reconciled.phase, JobPhase::Succeeded);
     assert_eq!(reconciled.promoted_gguf_path.as_ref(), Some(&gguf_path));
     assert!(!rec_out.join("attempt1.marker").exists());
+    Ok(())
+}
+
+fn write_test_slot(
+    slot_dir: &Path,
+    active_gguf: PathBuf,
+    active_sha256: String,
+    promoted_by_job_id: Option<String>,
+    promoted_by_claim_token: Option<String>,
+) -> Result<()> {
+    fs::write(
+        slot_dir.join("active.json"),
+        serde_json::to_string_pretty(&PromotedSlot {
+            active_gguf,
+            active_sha256,
+            previous_gguf: None,
+            previous_sha256: None,
+            promoted_by_job_id,
+            promoted_by_claim_token,
+        })?,
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn abandoned_gate_does_not_credit_unattributed_manual_slot() -> Result<()> {
+    let dir = tempdir()?;
+    let store = JobStore::open(dir.path().join("jobs"))?;
+    let worker_script = dir.path().join("fail_worker.py");
+    fs::write(
+        &worker_script,
+        "import sys\nsys.stdin.read()\nsys.exit(1)\n",
+    )?;
+    let sup = TrainerSupervisor::new(
+        store.clone(),
+        PYTHON_BIN.clone(),
+        worker_script,
+        PreemptPolicy::AllowConcurrent,
+    );
+
+    let manual_id = JobId::try_new("job-manual-slot")?;
+    let manual_out = dir.path().join("out-manual");
+    let manual_slot = dir.path().join("slot-manual");
+    fs::create_dir_all(&manual_slot)?;
+    let mut manual_spec = JobSpec::new(
+        "Qwen/Qwen3-4B".to_string(),
+        dir.path().join("sft.jsonl"),
+        manual_out.clone(),
+    );
+    manual_spec.post_train = build_post_train_pipeline(PostTrainOptions {
+        export_gguf: true,
+        promote_base_report: Some(dir.path().join("base.json")),
+        promote_tuned_report: Some(dir.path().join("tuned.json")),
+        promote_slot_dir: Some(manual_slot.clone()),
+        ..PostTrainOptions::default()
+    })?;
+    store.plan_with_id(manual_id.clone(), manual_spec.clone())?;
+    let (claimed_m, _) =
+        store.claim_for_run_with_liveness(&manual_id, None, |_pid, _marker| false)?;
+    let tok_m = claimed_m.claim_token.expect("claim token");
+    store.transition_for_claim(&manual_id, Some(&tok_m), JobPhase::EvaluatingGate, None)?;
+    let manual_gguf = manual_out.join("export").join("gguf").join(format!(
+        "{}.gguf",
+        candidate_quant_stem(&manual_id, &manual_spec)
+    ));
+    fs::create_dir_all(manual_gguf.parent().expect("gguf parent"))?;
+    fs::write(&manual_gguf, b"GGUF-manual")?;
+    let manual_sha = sha256_file(&manual_gguf)?;
+    fs::write(
+        manual_slot.join("active.json"),
+        serde_json::to_string_pretty(&PromotedSlot {
+            active_gguf: manual_gguf,
+            active_sha256: manual_sha,
+            previous_gguf: None,
+            previous_sha256: None,
+            promoted_by_job_id: None,
+            promoted_by_claim_token: None,
+        })?,
+    )?;
+    // Unattributed manual active.json must not reconcile; start falls through to worker launch.
+    let started_m = sup.start_job(&manual_id).await?;
+    assert_eq!(started_m.phase, JobPhase::RunningSft);
+    let settled_m = sup.wait_until_settled(&manual_id).await?;
+    assert_eq!(settled_m.phase, JobPhase::Failed);
+    Ok(())
+}
+
+#[tokio::test]
+async fn promotion_receipt_reconciles_abandoned_gate_after_slot_rollback() -> Result<()> {
+    let dir = tempdir()?;
+    let store = JobStore::open(dir.path().join("jobs"))?;
+    let worker_script = dir.path().join("fail_worker.py");
+    fs::write(
+        &worker_script,
+        "import sys\nsys.stdin.read()\nsys.exit(1)\n",
+    )?;
+    let sup = TrainerSupervisor::new(
+        store.clone(),
+        PYTHON_BIN.clone(),
+        worker_script,
+        PreemptPolicy::AllowConcurrent,
+    );
+
+    let rolled_id = JobId::try_new("job-rolled-back-slot")?;
+    let rolled_out = dir.path().join("out-rolled");
+    let rolled_slot = dir.path().join("slot-rolled");
+    fs::create_dir_all(&rolled_slot)?;
+    let mut rolled_spec = JobSpec::new(
+        "Qwen/Qwen3-4B".to_string(),
+        dir.path().join("sft.jsonl"),
+        rolled_out.clone(),
+    );
+    rolled_spec.post_train = build_post_train_pipeline(PostTrainOptions {
+        export_gguf: true,
+        promote_base_report: Some(dir.path().join("base.json")),
+        promote_tuned_report: Some(dir.path().join("tuned.json")),
+        promote_slot_dir: Some(rolled_slot.clone()),
+        ..PostTrainOptions::default()
+    })?;
+    store.plan_with_id(rolled_id.clone(), rolled_spec.clone())?;
+    let (claimed_r, _) =
+        store.claim_for_run_with_liveness(&rolled_id, None, |_pid, _marker| false)?;
+    let tok_r = claimed_r.claim_token.expect("claim token");
+    store.transition_for_claim(&rolled_id, Some(&tok_r), JobPhase::EvaluatingGate, None)?;
+    let rolled_gguf = rolled_out.join("export").join("gguf").join(format!(
+        "{}.gguf",
+        candidate_quant_stem(&rolled_id, &rolled_spec)
+    ));
+    fs::create_dir_all(rolled_gguf.parent().expect("gguf parent"))?;
+    fs::write(&rolled_gguf, b"GGUF-promoted-then-rolled-back")?;
+    let rolled_sha = sha256_file(&rolled_gguf)?;
+    let other_gguf = dir.path().join("older-model.gguf");
+    fs::write(&other_gguf, b"GGUF-older")?;
+    fs::write(
+        rolled_slot.join("active.json"),
+        serde_json::to_string_pretty(&PromotedSlot {
+            active_gguf: other_gguf.clone(),
+            active_sha256: sha256_file(&other_gguf)?,
+            previous_gguf: None,
+            previous_sha256: None,
+            promoted_by_job_id: None,
+            promoted_by_claim_token: None,
+        })?,
+    )?;
+    fs::write(
+        rolled_out
+            .join("export")
+            .join(format!("promotion-receipt-{}.json", rolled_id.as_str())),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "job_id": rolled_id,
+            "claim_token": tok_r,
+            "slot_dir": rolled_slot,
+            "active_gguf": rolled_gguf,
+            "active_sha256": rolled_sha,
+            "detail": "passed Go/No-Go gate before operator rollback"
+        }))?,
+    )?;
+
+    let reconciled_r = sup.start_job(&rolled_id).await?;
+    assert_eq!(reconciled_r.phase, JobPhase::Succeeded);
+    assert_eq!(reconciled_r.promoted_gguf_path.as_ref(), Some(&rolled_gguf));
+    let bundle_raw = fs::read_to_string(rolled_out.join("bundle-manifest.json"))?;
+    let bundle: serde_json::Value = serde_json::from_str(&bundle_raw)?;
+    assert_eq!(bundle["promoted_slot_active"], serde_json::json!(false));
     Ok(())
 }

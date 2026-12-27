@@ -466,17 +466,93 @@ where
     })
 }
 
+fn format_history_tool_calls(tool_calls: &[Value]) -> Option<String> {
+    if tool_calls.is_empty() {
+        return None;
+    }
+    format_final_tool_calls(tool_calls).or_else(|| {
+        serde_json::to_string(tool_calls)
+            .ok()
+            .map(|tc_json| format!("<tool_calls>\n{tc_json}\n</tool_calls>"))
+    })
+}
+
 fn parse_prompt_messages(raw_messages: &[Value]) -> Vec<ChatMessage> {
     raw_messages
         .iter()
         .filter_map(|m| {
             let obj = m.as_object()?;
+            let role = obj.get("role")?.as_str()?.trim();
+            if role.is_empty() {
+                return None;
+            }
+            let raw_content = match obj.get("content") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) => (!s.trim().is_empty()).then_some(s.as_str()),
+                Some(_) => return None,
+            };
+            let formatted_calls = obj
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .and_then(|arr| format_history_tool_calls(arr));
+            let content = match (raw_content, formatted_calls) {
+                (Some(text), Some(calls)) => format!("{text}\n{calls}"),
+                (Some(text), None) => text.to_string(),
+                (None, Some(calls)) => calls,
+                (None, None) => return None,
+            };
             Some(ChatMessage {
-                role: obj.get("role")?.as_str()?.to_string(),
-                content: obj.get("content")?.as_str()?.to_string(),
+                role: role.to_string(),
+                content,
             })
         })
         .collect()
+}
+
+fn build_request_contract_block(rec: &Map<String, Value>) -> Option<String> {
+    let mut sections = Vec::new();
+    if let Some(tools) = rec.get("tools").and_then(Value::as_array)
+        && !tools.is_empty()
+        && let Ok(tools_json) = serde_json::to_string(tools)
+    {
+        sections.push(format!("Available tools JSON:\n{tools_json}"));
+    }
+    if let Some(tool_choice) = rec.get("tool_choice")
+        && !tool_choice.is_null()
+        && let Ok(choice_json) = serde_json::to_string(tool_choice)
+    {
+        sections.push(format!("Tool choice:\n{choice_json}"));
+    }
+    if let Some(response_format) = rec.get("response_format")
+        && !response_format.is_null()
+        && let Ok(format_json) = serde_json::to_string(response_format)
+    {
+        sections.push(format!("Response format JSON:\n{format_json}"));
+    }
+    (!sections.is_empty()).then(|| sections.join("\n\n"))
+}
+
+fn build_prompt_messages_with_contract(
+    raw_messages: &[Value],
+    rec: &Map<String, Value>,
+) -> Vec<ChatMessage> {
+    let mut messages = parse_prompt_messages(raw_messages);
+    if let Some(block) = build_request_contract_block(rec) {
+        if let Some(first) = messages.first_mut()
+            && first.role == "system"
+        {
+            first.content = format!("{}\n\n{block}", first.content);
+        } else {
+            messages.insert(
+                0,
+                ChatMessage {
+                    role: "system".to_string(),
+                    content: block,
+                },
+            );
+        }
+    }
+    messages
 }
 
 fn build_provenance_row(
@@ -670,7 +746,7 @@ impl PrepAccumulator {
             return;
         }
 
-        let prompt_messages = parse_prompt_messages(raw_messages);
+        let prompt_messages = build_prompt_messages_with_contract(raw_messages, rec);
         let mut sft_messages = prompt_messages.clone();
 
         let min_score_for_dpo = match options.verification {
@@ -1242,7 +1318,7 @@ impl PrepAccumulator {
             return;
         }
 
-        let prompt_messages = parse_prompt_messages(raw_messages);
+        let prompt_messages = build_prompt_messages_with_contract(raw_messages, rec);
         let contract_bytes = serde_json::to_vec(&serde_json::json!({
             "messages": &prompt_messages,
             "tools": rec.get("tools").unwrap_or(&Value::Null),

@@ -1,7 +1,7 @@
 //! Post-training GGUF quantization, `#2575` Go/No-Go gate evaluation, and atomic slot promotion.
 
 use std::fs;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
@@ -18,13 +18,13 @@ use distill_core::{
 use distill_export::{
     ArtifactManifest, BundleAssemblyInput, ExportBackend, ExportError, ExportPlan, PromotedSlot,
     assemble_and_write_bundle_manifest, build_export_plan, execute_quantize_plan_cancellable,
-    promote_verified_if_go,
+    promote_verified_if_go, promote_verified_if_go_with_attribution,
 };
 use distill_verify::{
     EvalReport, GateThresholds, GoNoGoVerdict, SliceGateStatus, evaluate_reports_go_no_go,
     validate_matched_cohort, validate_report_summary,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::eval_client::{
     EvalClientError, GradeEndpointOptions, evaluate_ephemeral_candidate_endpoint_with_progress,
@@ -239,8 +239,156 @@ fn build_job_export_plan(
     )
 }
 
-/// Reconcile an abandoned `ExportingGguf` or `EvaluatingGate` job on startup/resume if its unique
-/// candidate GGUF was already promoted into `slot_dir/active.json` before the previous process exited.
+/// Durable per-job claim-bound record proving that `(job_id, claim_token)` committed a slot
+/// promotion, surviving subsequent operator rollbacks or newer slot promotions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PromotionReceipt {
+    job_id: JobId,
+    claim_token: String,
+    slot_dir: PathBuf,
+    active_gguf: PathBuf,
+    active_sha256: String,
+    detail: String,
+}
+
+fn promotion_receipt_path(output_dir: &Path, job_id: &JobId) -> PathBuf {
+    output_dir
+        .join("export")
+        .join(format!("promotion-receipt-{}.json", job_id.as_str()))
+}
+
+fn write_promotion_receipt(output_dir: &Path, receipt: &PromotionReceipt) -> Result<(), String> {
+    let export_dir = output_dir.join("export");
+    fs::create_dir_all(&export_dir)
+        .map_err(|e| format!("failed creating {}: {e}", export_dir.display()))?;
+    let dest = promotion_receipt_path(output_dir, &receipt.job_id);
+    let tmp = export_dir.join(format!(".promotion-receipt.{}.tmp", uuid::Uuid::new_v4()));
+    let mut payload = serde_json::to_vec_pretty(receipt)
+        .map_err(|e| format!("failed serializing promotion receipt: {e}"))?;
+    payload.push(b'\n');
+    let write_res = || -> Result<(), std::io::Error> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&payload)?;
+        f.sync_all()?;
+        Ok(())
+    };
+    if let Err(err) = write_res() {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed writing {}: {err}", tmp.display()));
+    }
+    fs::rename(&tmp, &dest).map_err(|err| {
+        let _ = fs::remove_file(&tmp);
+        format!("failed renaming {}: {err}", dest.display())
+    })?;
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(&export_dir) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn paths_match_canonical_or_raw(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => a == b,
+    }
+}
+
+fn slot_currently_points_to(slot_dir: &Path, active_gguf: &Path, expected_sha: &str) -> bool {
+    let active_json = slot_dir.join("active.json");
+    let Ok(raw_slot) =
+        read_regular_json_bounded(&active_json, MAX_RECORDED_MANIFEST_BYTES, "promoted slot")
+    else {
+        return false;
+    };
+    let Ok(slot) = serde_json::from_str::<PromotedSlot>(&raw_slot) else {
+        return false;
+    };
+    paths_match_canonical_or_raw(&slot.active_gguf, active_gguf)
+        && slot.active_sha256.eq_ignore_ascii_case(expected_sha)
+}
+
+fn verify_reconcilable_promotion(
+    rec: &JobRecord,
+    claim_tok: &str,
+    plan: &ExportPlan,
+    slot_dir: &Path,
+) -> Option<(PathBuf, String, String, bool)> {
+    // 1. Prefer the durable per-job claim-bound receipt (survives later operator rollbacks).
+    let receipt_path = promotion_receipt_path(&rec.spec.output_dir, &rec.id);
+    if let Ok(raw_receipt) = read_regular_json_bounded(
+        &receipt_path,
+        MAX_RECORDED_MANIFEST_BYTES,
+        "promotion receipt",
+    ) && let Ok(receipt) = serde_json::from_str::<PromotionReceipt>(&raw_receipt)
+        && receipt.job_id == rec.id
+        && receipt.claim_token == claim_tok
+        && paths_match_canonical_or_raw(&receipt.slot_dir, slot_dir)
+        && paths_match_canonical_or_raw(&receipt.active_gguf, &plan.quant_gguf)
+        && !receipt.active_sha256.trim().is_empty()
+    {
+        let digest_ok = if receipt.active_gguf.exists() {
+            sha256_file(&receipt.active_gguf)
+                .is_ok_and(|actual| actual.eq_ignore_ascii_case(&receipt.active_sha256))
+        } else {
+            true
+        };
+        if digest_ok {
+            let still_active =
+                slot_currently_points_to(slot_dir, &receipt.active_gguf, &receipt.active_sha256);
+            let detail = if receipt.detail.trim().is_empty() {
+                format!(
+                    "reconciled completed slot promotion into {} after restart",
+                    slot_dir.display()
+                )
+            } else {
+                receipt.detail
+            };
+            return Some((
+                receipt.active_gguf,
+                receipt.active_sha256,
+                detail,
+                still_active,
+            ));
+        }
+    }
+
+    // 2. Fallback for a crash strictly between `active.json` commit and receipt write: require
+    //    `active.json` itself to carry matching `(job_id, claim_token)` attribution so independent
+    //    manual promotions cannot be misattributed to an abandoned job.
+    let active_json = slot_dir.join("active.json");
+    let raw_slot =
+        read_regular_json_bounded(&active_json, MAX_RECORDED_MANIFEST_BYTES, "promoted slot")
+            .ok()?;
+    let slot = serde_json::from_str::<PromotedSlot>(&raw_slot).ok()?;
+    if slot.promoted_by_job_id.as_deref() != Some(rec.id.as_str())
+        || slot.promoted_by_claim_token.as_deref() != Some(claim_tok)
+    {
+        return None;
+    }
+    let expected_canon = fs::canonicalize(&plan.quant_gguf).ok()?;
+    let active_canon = fs::canonicalize(&slot.active_gguf).ok()?;
+    if active_canon != expected_canon {
+        return None;
+    }
+    let actual_sha = sha256_file(&active_canon).ok()?;
+    if !actual_sha.eq_ignore_ascii_case(&slot.active_sha256) {
+        return None;
+    }
+    Some((
+        slot.active_gguf,
+        slot.active_sha256,
+        format!(
+            "reconciled completed slot promotion into {} after restart",
+            slot_dir.display()
+        ),
+        true,
+    ))
+}
+
+/// Reconcile an abandoned `ExportingGguf` or `EvaluatingGate` job on startup/resume if a durable
+/// claim-bound promotion receipt or attributed `slot_dir/active.json` proves this job's claim
+/// already committed promotion before the previous process exited.
 pub(crate) fn try_reconcile_abandoned_post_train(
     store: &JobStore,
     rec: &JobRecord,
@@ -252,44 +400,28 @@ pub(crate) fn try_reconcile_abandoned_post_train(
     {
         return Ok(None);
     }
+    let Some(claim_tok) = rec.claim_token.as_deref().filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
     let Some(post) = &rec.spec.post_train else {
         return Ok(None);
     };
     let (Some(quant_spec), Some(prom_spec)) = (&post.quantize, &post.promote) else {
         return Ok(None);
     };
-    let active_json = prom_spec.slot_dir.join("active.json");
-    let Ok(raw_slot) = fs::read_to_string(&active_json) else {
-        return Ok(None);
-    };
-    let Ok(slot) = serde_json::from_str::<PromotedSlot>(&raw_slot) else {
-        return Ok(None);
-    };
     let Ok(plan) = build_job_export_plan(&rec.id, &rec.spec, quant_spec) else {
         return Ok(None);
     };
-    let Ok(expected_canon) = fs::canonicalize(&plan.quant_gguf) else {
+    let Some((active_gguf, active_sha256, detail, still_active)) =
+        verify_reconcilable_promotion(rec, claim_tok, &plan, &prom_spec.slot_dir)
+    else {
         return Ok(None);
     };
-    let Ok(active_canon) = fs::canonicalize(&slot.active_gguf) else {
-        return Ok(None);
-    };
-    if active_canon != expected_canon {
-        return Ok(None);
-    }
-    let Ok(actual_sha) = sha256_file(&active_canon) else {
-        return Ok(None);
-    };
-    if !actual_sha.eq_ignore_ascii_case(&slot.active_sha256) {
-        return Ok(None);
-    }
     let reconciled = store.reconcile_promoted_for_abandoned_gate(
         &rec.id,
-        slot.active_gguf.clone(),
-        format!(
-            "reconciled completed slot promotion into {} after restart",
-            prom_spec.slot_dir.display()
-        ),
+        claim_tok,
+        active_gguf.clone(),
+        detail,
     )?;
     if reconciled.is_some() {
         let adapter_dir = resolve_trained_adapter_dir(&rec.id, &rec.spec);
@@ -297,10 +429,10 @@ pub(crate) fn try_reconcile_abandoned_post_train(
             job_id: &rec.id,
             spec: &rec.spec,
             adapter_dir: &adapter_dir,
-            quant_gguf_path: Some(&slot.active_gguf),
-            quant_gguf_sha256: Some(&slot.active_sha256),
+            quant_gguf_path: Some(&active_gguf),
+            quant_gguf_sha256: Some(&active_sha256),
             gate_decision: Some("GO"),
-            promoted_slot_active: Some(true),
+            promoted_slot_active: Some(still_active),
             supervisor_elapsed_secs: None,
             peak_temp_celsius: None,
             peak_power_mw: None,
@@ -1049,6 +1181,45 @@ fn validate_promotion_reports<'a>(
     Ok(expected_sha)
 }
 
+fn record_promotion_receipt_best_effort(
+    job_id: &JobId,
+    active_tok: &str,
+    output_dir: &Path,
+    slot_dir: &Path,
+    slot: &PromotedSlot,
+    detail: &str,
+) {
+    let receipt = PromotionReceipt {
+        job_id: job_id.clone(),
+        claim_token: active_tok.to_string(),
+        slot_dir: fs::canonicalize(slot_dir).unwrap_or_else(|_| slot_dir.to_path_buf()),
+        active_gguf: slot.active_gguf.clone(),
+        active_sha256: slot.active_sha256.clone(),
+        detail: detail.to_string(),
+    };
+    if let Err(err) = write_promotion_receipt(output_dir, &receipt) {
+        tracing::warn!("failed writing durable promotion receipt for {job_id}: {err}");
+    }
+}
+
+fn format_gate_rejected_detail(verdict: &GoNoGoVerdict) -> String {
+    let failed_slices: Vec<&str> = verdict
+        .slices
+        .iter()
+        .filter(|(_, s)| s.status == SliceGateStatus::Fail)
+        .map(|(k, _)| k.as_str())
+        .collect();
+    let slice_note = if failed_slices.is_empty() {
+        String::new()
+    } else {
+        format!(", regressed slices: {}", failed_slices.join(", "))
+    };
+    format!(
+        "rejected by Go/No-Go gate (reasoning {:+.1}, strict_pass {:+.1} pp{slice_note})",
+        verdict.eval_reasoning_delta, verdict.eval_strict_pass_pp_delta
+    )
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "internal post-train promotion stage binds claim, plan, manifest, host binary, and stop/preempt state"
@@ -1107,38 +1278,32 @@ fn run_promote_stage(
     let mut committed_slot_path: Option<PathBuf> = None;
     let commit_res =
         store.commit_promotion_for_claim(job_id, active_tok, ok_detail.clone(), || {
-            promote_verified_if_go(
+            promote_verified_if_go_with_attribution(
                 &plan.quant_gguf,
                 &verdict,
                 Some(expected_sha),
                 &prom.slot_dir,
+                Some(job_id.as_str()),
+                Some(active_tok),
             )
             .map(|slot| {
+                record_promotion_receipt_best_effort(
+                    job_id,
+                    active_tok,
+                    &spec.output_dir,
+                    &prom.slot_dir,
+                    &slot,
+                    &ok_detail,
+                );
                 committed_slot_path = Some(slot.active_gguf.clone());
                 slot.active_gguf
             })
         });
     let outcome = match commit_res {
         Ok(Ok(_record)) => PostTrainOutcome::AlreadyPersisted,
-        Ok(Err(ExportError::GateRejected)) => {
-            let failed_slices: Vec<&str> = verdict
-                .slices
-                .iter()
-                .filter(|(_, s)| s.status == SliceGateStatus::Fail)
-                .map(|(k, _)| k.as_str())
-                .collect();
-            let slice_note = if failed_slices.is_empty() {
-                String::new()
-            } else {
-                format!(", regressed slices: {}", failed_slices.join(", "))
-            };
-            PostTrainOutcome::RejectedByGate {
-                detail: format!(
-                    "rejected by Go/No-Go gate (reasoning {:+.1}, strict_pass {:+.1} pp{slice_note})",
-                    verdict.eval_reasoning_delta, verdict.eval_strict_pass_pp_delta
-                ),
-            }
-        }
+        Ok(Err(ExportError::GateRejected)) => PostTrainOutcome::RejectedByGate {
+            detail: format_gate_rejected_detail(&verdict),
+        },
         Ok(Err(err)) => PostTrainOutcome::Failed {
             detail: format!("promotion verification failed: {err}"),
         },

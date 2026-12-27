@@ -15,6 +15,7 @@ pub use gguf::{
     ArtifactManifest, ExportBackend, ExportError, ExportPlan, GgufHeaderSummary, PromotedSlot,
     PromotedSlotStatus, build_export_plan, execute_quantize_plan,
     execute_quantize_plan_cancellable, inspect_promoted_slot, promote_if_go,
-    promote_verified_if_go, rollback_promotion, verify_gguf_header,
+    promote_verified_if_go, promote_verified_if_go_with_attribution, rollback_promotion,
+    verify_gguf_header,
 };
 pub use hf::{DatasetStageSpec, ModelStageSpec, stage_dataset_repo, stage_model_repo};
