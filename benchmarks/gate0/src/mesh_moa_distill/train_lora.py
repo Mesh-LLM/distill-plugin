@@ -7,6 +7,7 @@ import inspect
 import json
 import math
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from .worker_common import (
     is_positive_int,
     read_json_dict,
     sha256_file,
+    write_json_atomic_fsync,
 )
 
 
@@ -131,16 +133,30 @@ def build_run_config(
     preset = PRESETS[preset_name]
     cfg = asdict(preset)
     if epochs is not None:
+        if not is_positive_int(epochs):
+            raise ValueError(f"epochs must be a positive integer, got {epochs!r}")
         cfg["epochs"] = epochs
     if max_steps is not None:
+        if isinstance(max_steps, bool) or (max_steps != -1 and max_steps <= 0):
+            raise ValueError(f"max_steps must be -1 or a positive integer, got {max_steps!r}")
         cfg["max_steps"] = max_steps
     if learning_rate is not None:
-        cfg["learning_rate"] = learning_rate
+        if not is_positive_finite(learning_rate):
+            raise ValueError(
+                f"learning_rate must be a positive finite number, got {learning_rate!r}"
+            )
+        cfg["learning_rate"] = float(learning_rate)
     if max_seq_len is not None:
+        if not is_positive_int(max_seq_len):
+            raise ValueError(f"max_seq_len must be a positive integer, got {max_seq_len!r}")
         cfg["max_seq_len"] = max_seq_len
     if lora_r is not None:
+        if not is_positive_int(lora_r):
+            raise ValueError(f"lora_r must be a positive integer, got {lora_r!r}")
         cfg["lora_r"] = lora_r
     if lora_alpha is not None:
+        if not is_positive_int(lora_alpha):
+            raise ValueError(f"lora_alpha must be a positive integer, got {lora_alpha!r}")
         cfg["lora_alpha"] = lora_alpha
     return {
         "model": model,
@@ -160,18 +176,28 @@ def build_run_config(
 def _count_jsonl_rows(path: Path) -> int:
     count = 0
     with path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            if line.strip():
-                row = json.loads(line)
-                if not isinstance(row.get("messages"), list) or len(row["messages"]) < 2:
-                    raise ValueError(f"invalid SFT row in {path}: expected messages list")
-                count += 1
+        for lineno, line in enumerate(fh, start=1):
+            if not line.strip():
+                continue
+            try:
+                row: object = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON at {path}:{lineno}") from exc
+            if (
+                not isinstance(row, dict)
+                or not isinstance(row.get("messages"), list)
+                or len(row["messages"]) < 2
+            ):
+                raise ValueError(
+                    f"invalid SFT row at {path}:{lineno}: expected object with >=2 messages"
+                )
+            count += 1
     return count
 
 
 def _apply_chat_template(
     tokenizer: Any,
-    messages: list[dict[str, str]],
+    messages: Sequence[Mapping[str, str]],
     *,
     add_generation_prompt: bool,
 ) -> str:
@@ -192,7 +218,9 @@ def _apply_chat_template(
     return str(rendered)
 
 
-def messages_to_prompt_completion(tokenizer: Any, messages: list[dict[str, str]]) -> dict[str, str]:
+def messages_to_prompt_completion(
+    tokenizer: Any, messages: Sequence[Mapping[str, str]]
+) -> dict[str, str]:
     """Split a chat example into (prompt, completion) so TRL masks prompt tokens reliably."""
     if len(messages) < 2 or messages[-1].get("role") != "assistant":
         raise ValueError("SFT example must end with an assistant message")
@@ -321,7 +349,7 @@ def _read_resume_checkpoint_progress(resume_ckpt: object) -> tuple[int, float]:
 def _estimate_sft_trained_tokens(
     *,
     trainer_state: Any,
-    train_metrics: dict[str, Any],
+    train_metrics: Mapping[str, object],
     epoch_tokens: int,
     configured_epochs: float,
     start_tokens: int,
@@ -354,12 +382,15 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     preset = config["preset"]
     out_dir = Path(config["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    config["versions"] = {
-        "torch": torch.__version__,
-        "transformers": transformers.__version__,
-        "peft": peft.__version__,
-        "trl": trl.__version__,
-        "bitsandbytes": bitsandbytes.__version__,
+    run_record: dict[str, Any] = {
+        **config,
+        "versions": {
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+            "peft": peft.__version__,
+            "trl": trl.__version__,
+            "bitsandbytes": bitsandbytes.__version__,
+        },
     }
 
     model, tokenizer, compute_dtype = _load_sft_model_and_tokenizer(
@@ -436,7 +467,8 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     start_tokens, start_epoch = _read_resume_checkpoint_progress(resume_ckpt)
     t0 = time.monotonic()
     train_output = trainer.train(resume_from_checkpoint=resume_ckpt)
-    wall_secs = round(time.monotonic() - t0, 2)
+    elapsed = time.monotonic() - t0
+    wall_secs = round(elapsed, 2)
 
     trained_tokens = _estimate_sft_trained_tokens(
         trainer_state=trainer.state,
@@ -446,7 +478,7 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         start_tokens=start_tokens,
         start_epoch=start_epoch,
     )
-    tokens_per_sec = compute_tokens_per_sec(trained_tokens, wall_secs)
+    tokens_per_sec = compute_tokens_per_sec(trained_tokens, elapsed)
 
     def _save_adapter(tmp_dir: Path) -> None:
         trainer.save_model(str(tmp_dir))
@@ -467,8 +499,8 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         "metrics": train_output.metrics,
     }
-    config["telemetry"] = telemetry
-    (out_dir / "run_config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    run_record["telemetry"] = telemetry
+    write_json_atomic_fsync(out_dir / "run_config.json", run_record)
     return telemetry
 
 
@@ -553,7 +585,11 @@ def main(argv: list[str] | None = None) -> int:
         lora_alpha=args.lora_alpha,
     )
     config["attn_implementation"] = args.attn_implementation
-    if args.save_steps is not None and args.save_steps > 0:
+    if args.save_steps is not None:
+        if not is_positive_int(args.save_steps):
+            raise SystemExit(
+                f"error: --save-steps must be a positive integer, got {args.save_steps!r}"
+            )
         config["save_steps"] = args.save_steps
     if args.resume_from_checkpoint:
         config["resume_from_checkpoint"] = args.resume_from_checkpoint

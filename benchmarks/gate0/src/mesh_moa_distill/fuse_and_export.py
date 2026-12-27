@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from .train_lora import _pretrained_dtype_kwarg
-from .worker_common import sha256_file
+from .worker_common import sha256_file, write_json_atomic_fsync
 
 
 def hash_directory(root: Path) -> dict[str, str]:
@@ -192,10 +191,7 @@ def run_export(plan: dict[str, Any], *, run_quantize: bool = True) -> dict[str, 
         },
     }
     manifest_dir = Path(plan["fused_safetensors_dir"]).parent
-    manifest_path = manifest_dir / "artifact-manifest.json"
-    tmp_manifest = manifest_dir / f".artifact-manifest.{os.getpid()}.tmp"
-    tmp_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    tmp_manifest.replace(manifest_path)
+    write_json_atomic_fsync(manifest_dir / "artifact-manifest.json", manifest)
     return manifest
 
 
