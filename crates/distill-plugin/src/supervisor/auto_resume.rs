@@ -253,10 +253,11 @@ impl TrainerSupervisor {
                 }
                 Err(
                     SupervisorError::InsufficientDisk { .. }
-                    | SupervisorError::WallTimeExhausted { .. },
+                    | SupervisorError::WallTimeExhausted { .. }
+                    | SupervisorError::Job(JobError::OutputDirBusy { .. }),
                 ) => {
                     tracing::info!(
-                        "skipping auto-resume of {} due to per-job resource/budget guardrail; trying remaining candidates",
+                        "skipping auto-resume of {} due to per-job guardrail/output-dir conflict; trying remaining candidates",
                         rec.id
                     );
                     let Some(next_gen) = self.current_auto_resume_gen().await else {

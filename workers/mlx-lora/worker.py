@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process-isolated Apple Silicon MLX LoRA SFT + preference refinement + SafeTensors fusion worker.
+"""Process-isolated Apple Silicon MLX LoRA SFT + SafeTensors fusion worker.
 
 Spawned on demand by `mesh-distill`'s Rust `TrainerSupervisor` in its own Unix process
 group (`process_group(0)`). On incoming local Mesh-LLM inference, the Rust supervisor
@@ -198,32 +198,6 @@ def stage_mlx_chat_dataset(
         train_rows, valid_rows = rows, val_rows
     else:
         train_rows, valid_rows = _carve_validation_split(rows)
-    return _write_train_valid_split(data_dir, train_rows, valid_rows)
-
-
-def stage_dpo_chosen_dataset(dpo_jsonl: Path, data_dir: Path) -> tuple[int, int]:
-    """Stage verified `#3298` DPO winners as low-LR adapter continuation rows for `mlx_lm`."""
-    rows: list[str] = []
-    with dpo_jsonl.open("r", encoding="utf-8") as fh:
-        for raw_line in fh:
-            stripped = raw_line.strip()
-            if not stripped:
-                continue
-            parsed: object = json.loads(stripped)
-            if not isinstance(parsed, dict):
-                continue
-            prompt_msgs = parsed.get("prompt_messages")
-            chosen = parsed.get("chosen")
-            if (
-                isinstance(prompt_msgs, list)
-                and isinstance(chosen, str)
-                and chosen.strip()
-            ):
-                msgs = [*prompt_msgs, {"role": "assistant", "content": chosen}]
-                rows.append(json.dumps({"messages": msgs}, ensure_ascii=False))
-    if not rows:
-        return 0, 0
-    train_rows, valid_rows = _carve_validation_split(rows)
     return _write_train_valid_split(data_dir, train_rows, valid_rows)
 
 
@@ -544,32 +518,6 @@ def _sft_stage_digest(
     )
 
 
-def _dpo_stage_digest(
-    job: WorkerJobEnvelope,
-    profile: MlxProfile,
-    sft_digest: str,
-    sft_adapter: Path,
-    train_dpo_sha256: str,
-) -> str:
-    spec = job.spec
-    sft_weights = _adapter_weights_file(sft_adapter)
-    return spec_digest(
-        {
-            "backend": "mlx-lora",
-            "job_id": job.job_id,
-            "stage": "dpo",
-            "sft_spec_sha256": sft_digest,
-            "sft_adapter_weights_sha256": sha256_file(sft_weights)
-            if sft_weights is not None
-            else "",
-            "train_dpo_sha256": train_dpo_sha256,
-            "max_seq_len": profile.max_seq_len,
-            "dpo_learning_rate": spec.dpo_learning_rate,
-            "dpo_epochs": spec.dpo_epochs,
-        }
-    )
-
-
 def _run_mlx_sft_stage(
     job: WorkerJobEnvelope,
     resolved_model: str,
@@ -649,88 +597,6 @@ def _run_mlx_sft_stage(
     return sft_adapter
 
 
-def _run_mlx_dpo_stage(
-    job: WorkerJobEnvelope,
-    resolved_model: str,
-    profile: MlxProfile,
-    sft_digest: str,
-    sft_adapter: Path,
-    telemetry: StageTelemetry,
-) -> tuple[Path, str | None]:
-    spec = job.spec
-    if spec.train_dpo_path is None:
-        if (spec.output_dir / "dpo").exists():
-            shutil.rmtree(spec.output_dir / "dpo")
-        return sft_adapter, None
-
-    dpo_path = spec.active_dpo_path()
-    if dpo_path is None:
-        return sft_adapter, None
-
-    dpo_dir = spec.output_dir / "dpo"
-    dpo_adapter = dpo_dir / "adapter"
-    train_dpo_sha256 = sha256_file(dpo_path)
-    dpo_digest = _dpo_stage_digest(
-        job, profile, sft_digest, sft_adapter, train_dpo_sha256
-    )
-    if _adapter_matches_spec(dpo_adapter, dpo_digest):
-        telemetry.merge_from(read_stage_stamp_telemetry(dpo_adapter))
-        emit_progress("dpo", message="resumed cached MLX DPO adapter")
-        return dpo_adapter, train_dpo_sha256
-
-    if dpo_adapter.exists():
-        shutil.rmtree(dpo_adapter)
-    dpo_data_dir = dpo_dir / "mlx_data"
-    pair_count, dpo_val_count = stage_dpo_chosen_dataset(dpo_path, dpo_data_dir)
-    if pair_count == 0:
-        return sft_adapter, train_dpo_sha256
-
-    dpo_adapter.mkdir(parents=True, exist_ok=True)
-    dpo_cfg = build_mlx_lora_config(
-        base_model=resolved_model,
-        data_dir=dpo_data_dir,
-        adapter_dir=dpo_adapter,
-        train_examples=pair_count,
-        valid_examples=dpo_val_count,
-        epochs=spec.dpo_epochs,
-        learning_rate=spec.dpo_learning_rate,
-        lora_r=spec.lora_r,
-        lora_alpha=spec.lora_alpha,
-        profile=profile,
-        resume_adapter_file=adapter_resume_path(sft_adapter),
-    )
-    dpo_cfg_path = dpo_dir / "mlx_dpo_config.yaml"
-    dpo_cfg_path.write_text(json.dumps(dpo_cfg, indent=2) + "\n", encoding="utf-8")
-    raw_iters = dpo_cfg["iters"]
-    dpo_iters = raw_iters if isinstance(raw_iters, int) else 4
-    emit_progress(
-        "dpo",
-        completed=0,
-        total=dpo_iters,
-        message="starting MLX preference refinement",
-    )
-    stage_tel = StageTelemetry()
-    dpo_rc = run_mlx_lora(
-        dpo_cfg_path,
-        progress_stage="dpo",
-        total_iters=dpo_iters,
-        telemetry=stage_tel,
-    )
-    if dpo_rc != 0:
-        raise RuntimeError(f"mlx_lm preference refinement exited with {dpo_rc}")
-    _ensure_compat_adapter_filenames(dpo_adapter)
-    if (
-        _adapter_weights_file(dpo_adapter) is None
-        or not (dpo_adapter / "adapter_config.json").is_file()
-    ):
-        raise RuntimeError(
-            f"mlx_lm preference stage produced incomplete adapter at {dpo_adapter}"
-        )
-    write_stage_stamp(dpo_adapter, dpo_digest, telemetry=stage_tel)
-    telemetry.merge_from(read_stage_stamp_telemetry(dpo_adapter))
-    return dpo_adapter, train_dpo_sha256
-
-
 def _run_mlx_fuse_stage(
     job: WorkerJobEnvelope, resolved_model: str, final_adapter: Path
 ) -> None:
@@ -745,13 +611,19 @@ def _run_mlx_fuse_stage(
 
 
 def run_worker_job(envelope: WorkerJobEnvelope | Mapping[str, object]) -> None:
-    """Execute MLX SFT, optional preference refinement, and SafeTensors fusion stages."""
+    """Execute MLX SFT and SafeTensors fusion stages (rejects unsupported Stage-2 DPO)."""
     t0 = time.monotonic()
     job = (
         envelope
         if isinstance(envelope, WorkerJobEnvelope)
         else WorkerJobEnvelope.from_dict(envelope)
     )
+    if job.spec.train_dpo_path is not None:
+        raise ValueError(
+            "MLX worker does not implement Stage-2 DPO (`train_dpo_path`); "
+            "pass `--recipe sft-lora` (or omit `--train-dpo`) for SFT-only MLX training, "
+            "or run Stage-2 DPO on the CUDA worker"
+        )
     resolved_model = _resolve_mlx_model_source(
         job.spec.base_model, job.spec.base_model_revision
     )
@@ -766,22 +638,21 @@ def run_worker_job(envelope: WorkerJobEnvelope | Mapping[str, object]) -> None:
     mlx_telemetry = StageTelemetry()
 
     sft_digest = _sft_stage_digest(job, profile, train_sft_sha256, val_sft_sha256)
-    sft_adapter = _run_mlx_sft_stage(
+    final_adapter = _run_mlx_sft_stage(
         job, resolved_model, profile, sft_digest, val_sft_path, mlx_telemetry
-    )
-    final_adapter, train_dpo_sha256 = _run_mlx_dpo_stage(
-        job, resolved_model, profile, sft_digest, sft_adapter, mlx_telemetry
     )
     _run_mlx_fuse_stage(job, resolved_model, final_adapter)
 
     write_selected_adapter(job.spec.output_dir, job.job_id, final_adapter)
+    if (job.spec.output_dir / "dpo").exists():
+        shutil.rmtree(job.spec.output_dir / "dpo")
     _write_mlx_worker_metrics(
         job.spec.output_dir,
         time.monotonic() - t0,
         max_seq_len=profile.max_seq_len,
         train_sft_sha256=train_sft_sha256,
         val_sft_sha256=val_sft_sha256 or None,
-        train_dpo_sha256=train_dpo_sha256,
+        train_dpo_sha256=None,
         tokens_per_sec=mlx_telemetry.mean_tokens_per_sec(),
         peak_mem_mib=mlx_telemetry.peak_mem_mib or None,
     )

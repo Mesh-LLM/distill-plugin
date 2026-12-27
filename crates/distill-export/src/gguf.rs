@@ -1239,6 +1239,12 @@ pub struct PromotedSlot {
     /// Recorded whole-file SHA-256 of `previous_gguf` checked during rollback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_sha256: Option<String>,
+    /// Optional job ID whose claim committed this slot promotion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promoted_by_job_id: Option<String>,
+    /// Optional claim token authorizing this slot promotion for crash recovery attribution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promoted_by_claim_token: Option<String>,
 }
 
 fn write_bytes_atomic(
@@ -1329,6 +1335,31 @@ pub fn promote_verified_if_go(
     expected_sha256: Option<&str>,
     slot_dir: impl AsRef<Path>,
 ) -> Result<PromotedSlot, ExportError> {
+    promote_verified_if_go_with_attribution(
+        candidate_gguf,
+        verdict,
+        expected_sha256,
+        slot_dir,
+        None,
+        None,
+    )
+}
+
+/// Promote `candidate_gguf` into `slot_dir/active.json` with optional `(job_id, claim_token)`
+/// attribution persisted atomically alongside the active slot pointer for restart reconciliation.
+///
+/// # Errors
+///
+/// Returns [`ExportError::GateRejected`], [`ExportError::DigestMismatch`], [`ExportError::InvalidGguf`],
+/// or [`ExportError::Io`].
+pub fn promote_verified_if_go_with_attribution(
+    candidate_gguf: impl AsRef<Path>,
+    verdict: &GoNoGoVerdict,
+    expected_sha256: Option<&str>,
+    slot_dir: impl AsRef<Path>,
+    promoted_by_job_id: Option<&str>,
+    promoted_by_claim_token: Option<&str>,
+) -> Result<PromotedSlot, ExportError> {
     let candidate_gguf = candidate_gguf.as_ref();
     let slot_dir = slot_dir.as_ref();
     if verdict.decision != Decision::Go {
@@ -1359,6 +1390,8 @@ pub fn promote_verified_if_go(
     })?;
     let _slot_lock = lock_slot_dir(slot_dir)?;
 
+    let desired_job_id = promoted_by_job_id.map(str::to_string);
+    let desired_claim_token = promoted_by_claim_token.map(str::to_string);
     let active_json_path = slot_dir.join("active.json");
     let (previous, previous_sha256) = if active_json_path.is_file() {
         let raw = fs::read_to_string(&active_json_path).map_err(|source| ExportError::Io {
@@ -1369,12 +1402,17 @@ pub fn promote_verified_if_go(
         let old_was_canonical = old.active_gguf == canonical_candidate;
         let old_active = fs::canonicalize(&old.active_gguf).unwrap_or(old.active_gguf);
         if old_active == canonical_candidate {
-            if old_was_canonical && old.active_sha256 == active_sha256 {
+            let attribution_unchanged = (desired_job_id.is_none() && desired_claim_token.is_none())
+                || (old.promoted_by_job_id == desired_job_id
+                    && old.promoted_by_claim_token == desired_claim_token);
+            if old_was_canonical && old.active_sha256 == active_sha256 && attribution_unchanged {
                 return Ok(PromotedSlot {
                     active_gguf: canonical_candidate,
                     active_sha256,
                     previous_gguf: old.previous_gguf,
                     previous_sha256: old.previous_sha256,
+                    promoted_by_job_id: old.promoted_by_job_id,
+                    promoted_by_claim_token: old.promoted_by_claim_token,
                 });
             }
             (old.previous_gguf, old.previous_sha256)
@@ -1390,6 +1428,8 @@ pub fn promote_verified_if_go(
         active_sha256,
         previous_gguf: previous,
         previous_sha256,
+        promoted_by_job_id: desired_job_id,
+        promoted_by_claim_token: desired_claim_token,
     };
 
     write_slot_atomic(slot_dir, &active_json_path, &slot)?;
@@ -1444,6 +1484,8 @@ pub fn rollback_promotion(slot_dir: impl AsRef<Path>) -> Result<PromotedSlot, Ex
         active_sha256,
         previous_gguf: None,
         previous_sha256: None,
+        promoted_by_job_id: None,
+        promoted_by_claim_token: None,
     };
     write_slot_atomic(slot_dir, &active_json_path, &restored)?;
     Ok(restored)

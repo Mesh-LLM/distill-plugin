@@ -133,9 +133,10 @@ def fuse_lora_to_safetensors(
     merged.save_pretrained(str(fused_dir), safe_serialization=True, max_shard_size="16GB")
     tokenizer.save_pretrained(str(fused_dir))
 
-    # transformers omits tied lm_head.weight from safetensors, which makes llama-quantize
-    # quantize the shared embedding to Q4_K instead of Q6_K for output.weight; materialize it
-    # to preserve exact tensor parity with base Qwen3 checkpoints.
+    # no-link: permanent compatibility behaviour — transformers intentionally omits tied
+    # lm_head.weight from safetensors, which makes llama-quantize quantize the shared embedding to
+    # Q4_K instead of Q6_K for output.weight; materialize it to preserve exact tensor parity with
+    # base Qwen3 checkpoints.
     single_shard = fused_dir / "model.safetensors"
     if single_shard.is_file():
         (fused_dir / "model.safetensors.index.json").unlink(missing_ok=True)

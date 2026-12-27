@@ -123,6 +123,20 @@ pub enum JobError {
         /// Current persisted phase.
         phase: JobPhase,
     },
+    /// Another active or preempted job already owns checkpoints in the same `output_dir`.
+    #[error(
+        "job {id} cannot claim output_dir {path}: active/preempted job {other_id} ({other_phase}) owns checkpoints there"
+    )]
+    OutputDirBusy {
+        /// Target job ID attempting to start.
+        id: JobId,
+        /// Competing non-terminal job ID holding `output_dir`.
+        other_id: JobId,
+        /// Phase of the competing job.
+        other_phase: JobPhase,
+        /// Conflicting `output_dir` path.
+        path: String,
+    },
     /// Job specification contained invalid or non-finite hyperparameters.
     #[error("invalid job specification: {0}")]
     InvalidSpec(String),
