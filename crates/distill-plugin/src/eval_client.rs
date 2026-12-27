@@ -190,6 +190,50 @@ fn summarize_error_body(raw: &str) -> String {
     trimmed.chars().take(512).collect()
 }
 
+/// Compute `mesh-llm` Skippy's deterministic 16-hex synthetic local GGUF model ID
+/// (`local-gguf/sha256-<16-hex>`) derived from `(path, "\0", filename, "\0", len_le, mtime_ns_le)`.
+///
+/// Matches `mesh-llm-skippy-adapter`'s `--local-model-only --gguf <path>` naming scheme.
+fn skippy_local_gguf_ref_for_path(path: &Path) -> Option<String> {
+    let filename = path.file_name()?.to_str()?;
+    let metadata = fs::metadata(path).ok()?;
+    let len = metadata.len();
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    let path_str = path.to_string_lossy();
+    let mut buf = Vec::with_capacity(path_str.len() + filename.len() + 26);
+    buf.extend_from_slice(path_str.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(filename.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(&len.to_le_bytes());
+    buf.extend_from_slice(&modified.to_le_bytes());
+    let digest = distill_core::sha256_bytes(&buf);
+    Some(format!("local-gguf/sha256-{}", &digest[..16]))
+}
+
+fn skippy_loopback_local_gguf_refs(base: &str, candidate_path: &Path) -> Vec<String> {
+    if !is_loopback_http(base) {
+        return Vec::new();
+    }
+    let mut refs = Vec::new();
+    if let Some(raw_ref) = skippy_local_gguf_ref_for_path(candidate_path) {
+        refs.push(raw_ref);
+    }
+    if let Ok(canonical) = fs::canonicalize(candidate_path)
+        && canonical != candidate_path
+        && let Some(canon_ref) = skippy_local_gguf_ref_for_path(&canonical)
+        && !refs.iter().any(|r| r == &canon_ref)
+    {
+        refs.push(canon_ref);
+    }
+    refs
+}
+
 fn verify_candidate_on_models_endpoint(
     agent: &ureq::Agent,
     base: &str,
@@ -236,6 +280,7 @@ fn verify_candidate_on_models_endpoint(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(candidate_stem);
+    let skippy_refs = skippy_loopback_local_gguf_refs(base, candidate_path);
     let mut filename_only_match: Option<String> = None;
     for entry in entries.iter().filter_map(Value::as_object) {
         let entry_id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -246,11 +291,14 @@ fn verify_candidate_on_models_endpoint(
         let id_matches_digest = entry_id
             .strip_prefix("local-gguf/sha256-")
             .is_some_and(|id_sha| id_sha.eq_ignore_ascii_case(expected_sha256));
+        let id_matches_skippy_ref = skippy_refs
+            .iter()
+            .any(|expected_ref| expected_ref.eq_ignore_ascii_case(entry_id));
         let id_matches_name =
             entry_id == candidate_stem || entry_id == file_name || entry_id == path_str;
         if let Some(sha) = entry_sha {
             if !sha.eq_ignore_ascii_case(expected_sha256) {
-                if id_matches_digest || id_matches_name {
+                if id_matches_digest || id_matches_skippy_ref || id_matches_name {
                     return Err(EvalClientError::EndpointIdentityMismatch {
                         detail: format!(
                             "{models_url} reported sha256 {sha} for {entry_id}, expected {expected_sha256}"
@@ -262,8 +310,10 @@ fn verify_candidate_on_models_endpoint(
             if !entry_id.is_empty() {
                 return Ok(entry_id.to_string());
             }
-        } else if id_matches_digest {
-            // Real `mesh-llm serve --gguf` embeds the full 64-hex SHA-256 directly in the model ID.
+        } else if id_matches_digest || id_matches_skippy_ref {
+            // `mesh-llm serve --gguf` advertises either the full 64-hex content SHA-256 (after
+            // mesh digest indexing) or Skippy's deterministic 16-hex local path+size+mtime ref
+            // (`--local-model-only --gguf`, accepted only on loopback).
             return Ok(entry_id.to_string());
         } else if id_matches_name && filename_only_match.is_none() {
             filename_only_match = Some(entry_id.to_string());
@@ -943,5 +993,75 @@ mod tests {
         let resolved = verify_candidate_on_models_endpoint(&agent, &url, None, "cand", &gguf, &sha)
             .expect("digest-verified entry after filename alias must succeed");
         assert_eq!(resolved, expected_id);
+    }
+
+    #[test]
+    fn verify_loaded_model_accepts_skippy_16hex_ref_on_loopback_and_rejects_mismatches() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gguf = dir.path().join("cand.gguf");
+        fs::write(&gguf, b"gguf-bytes").expect("write gguf");
+        let sha = distill_core::sha256_file(&gguf).expect("sha");
+        let skippy_id =
+            skippy_local_gguf_ref_for_path(&gguf).expect("skippy ref should compute for file");
+        assert_eq!(skippy_id.len(), "local-gguf/sha256-".len() + 16);
+
+        // Non-loopback endpoints must never accept local path+mtime 16-hex refs.
+        assert_eq!(
+            skippy_loopback_local_gguf_refs("https://remote.example/v1", &gguf),
+            Vec::<String>::new()
+        );
+
+        let agent = ureq::Agent::new_with_defaults();
+
+        // 1. Matching 16-hex Skippy ref on loopback succeeds.
+        let ok_url = spawn_one_shot_http(
+            "200 OK",
+            json!({
+                "object": "list",
+                "data": [{"id": skippy_id, "object": "model"}]
+            })
+            .to_string(),
+        );
+        let resolved =
+            verify_candidate_on_models_endpoint(&agent, &ok_url, None, "cand", &gguf, &sha)
+                .expect("loopback Skippy 16-hex ref should verify");
+        assert_eq!(resolved, skippy_id);
+
+        // 2. Unrelated 16-hex Skippy ref is rejected.
+        let wrong_url = spawn_one_shot_http(
+            "200 OK",
+            json!({
+                "object": "list",
+                "data": [{"id": "local-gguf/sha256-0000000000000000", "object": "model"}]
+            })
+            .to_string(),
+        );
+        let err =
+            verify_candidate_on_models_endpoint(&agent, &wrong_url, None, "cand", &gguf, &sha)
+                .unwrap_err();
+        assert!(matches!(
+            err,
+            EvalClientError::EndpointIdentityMismatch { .. }
+        ));
+
+        // 3. Explicit conflicting model_sha256 overrides a matching 16-hex Skippy ref.
+        let conflict_url = spawn_one_shot_http(
+            "200 OK",
+            json!({
+                "object": "list",
+                "data": [{
+                    "id": skippy_id,
+                    "model_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+                }]
+            })
+            .to_string(),
+        );
+        let err =
+            verify_candidate_on_models_endpoint(&agent, &conflict_url, None, "cand", &gguf, &sha)
+                .unwrap_err();
+        assert!(matches!(
+            err,
+            EvalClientError::EndpointIdentityMismatch { .. }
+        ));
     }
 }
