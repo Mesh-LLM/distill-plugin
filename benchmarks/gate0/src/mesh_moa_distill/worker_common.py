@@ -308,7 +308,7 @@ def read_json_dict(path: Path) -> dict[str, object] | None:
     """Read a regular non-symlink JSON object file, returning `None` on error or type mismatch."""
     if path.is_symlink():
         return None
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
     except OSError:
@@ -457,21 +457,18 @@ def atomic_replace_adapter_dir(
     adapter_dir = output_dir / "adapter"
     tmp_adapter = Path(tempfile.mkdtemp(prefix=".adapter.", suffix=".tmp", dir=output_dir))
     backup_dir = output_dir / f".adapter.{tmp_adapter.name.removeprefix('.adapter.')}.bak"
-    if backup_dir.exists():
-        shutil.rmtree(backup_dir)
+    had_existing = False
     try:
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
         save_fn(tmp_adapter)
         write_json_atomic_fsync(
             tmp_adapter / "adapter_complete.json",
             {"stage": stage, "complete": True},
         )
-    except BaseException:
-        shutil.rmtree(tmp_adapter, ignore_errors=True)
-        raise
-    had_existing = adapter_dir.exists()
-    if had_existing:
-        adapter_dir.replace(backup_dir)
-    try:
+        had_existing = adapter_dir.exists()
+        if had_existing:
+            adapter_dir.replace(backup_dir)
         tmp_adapter.replace(adapter_dir)
     except BaseException:
         if had_existing and backup_dir.exists() and not adapter_dir.exists():

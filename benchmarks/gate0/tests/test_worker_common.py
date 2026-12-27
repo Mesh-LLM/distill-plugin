@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -240,7 +241,11 @@ class WorkerCommonTests(unittest.TestCase):
             orig_replace = Path.replace
 
             def _fail_second_replace(self_path: Path, target: Path) -> Path:
-                if ".tmp" in self_path.name:
+                if (
+                    self_path.parent == out_dir
+                    and self_path.name.endswith(".tmp")
+                    and target == existing
+                ):
                     raise OSError("simulated rename failure")
                 return orig_replace(self_path, target)
 
@@ -283,6 +288,20 @@ class WorkerCommonTests(unittest.TestCase):
             with self.assertRaises(TypeError):
                 write_json_atomic_fsync(bad_dest, {"bad": object()})
             self.assertEqual(list(root.glob(".*.tmp")), [])
+
+            # Failure after temp-file creation (e.g. fsync error) must also clean up .tmp files.
+            with (
+                mock.patch("os.fsync", side_effect=OSError("simulated fsync failure")),
+                self.assertRaises(OSError),
+            ):
+                write_json_atomic_fsync(root / "fsync-fail.json", {"ok": 1})
+            self.assertEqual(list(root.glob(".*.tmp")), [])
+
+            # Named pipe (FIFO) must be rejected without blocking on Unix.
+            if hasattr(os, "mkfifo"):
+                fifo_path = root / "state.fifo"
+                os.mkfifo(fifo_path)
+                self.assertIsNone(read_json_dict(fifo_path))
 
             # Failing save_fn cleans up staging dir and preserves existing adapter.
             out_dir = root / "fail-save"
