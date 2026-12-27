@@ -621,10 +621,9 @@ def run_worker_job(envelope: WorkerJobEnvelope | Mapping[str, object]) -> None:
     if job.spec.train_dpo_path is not None:
         raise ValueError(
             "MLX worker does not implement Stage-2 DPO (`train_dpo_path`); "
-            "omit `--train-dpo` for SFT-only MLX training or run Stage-2 DPO on the CUDA worker"
+            "pass `--recipe sft-lora` (or omit `--train-dpo`) for SFT-only MLX training, "
+            "or run Stage-2 DPO on the CUDA worker"
         )
-    if (job.spec.output_dir / "dpo").exists():
-        shutil.rmtree(job.spec.output_dir / "dpo")
     resolved_model = _resolve_mlx_model_source(
         job.spec.base_model, job.spec.base_model_revision
     )
@@ -645,6 +644,8 @@ def run_worker_job(envelope: WorkerJobEnvelope | Mapping[str, object]) -> None:
     _run_mlx_fuse_stage(job, resolved_model, final_adapter)
 
     write_selected_adapter(job.spec.output_dir, job.job_id, final_adapter)
+    if (job.spec.output_dir / "dpo").exists():
+        shutil.rmtree(job.spec.output_dir / "dpo")
     _write_mlx_worker_metrics(
         job.spec.output_dir,
         time.monotonic() - t0,

@@ -151,6 +151,21 @@ class MlxLoraWorkerTests(unittest.TestCase):
                     mod.run_worker_job(dpo_envelope)
                 self.assertEqual(calls, {"lora": 0, "fuse": 0})
 
+                # Pre-existing DPO output must remain intact if validation fails before SFT succeeds.
+                stale_dpo_adapter = out_dir / "dpo" / "adapter"
+                stale_dpo_adapter.mkdir(parents=True, exist_ok=True)
+                (stale_dpo_adapter / "adapter_config.json").write_text("{}", encoding="utf-8")
+                bad_val_envelope = {
+                    "job_id": "mlx-job-bad-val",
+                    "spec": {
+                        **envelope["spec"],
+                        "val_sft_path": str(root / "missing_val.jsonl"),
+                    },
+                }
+                with self.assertRaises(FileNotFoundError):
+                    mod.run_worker_job(bad_val_envelope)
+                self.assertTrue((stale_dpo_adapter / "adapter_config.json").is_file())
+
                 mod.run_worker_job(envelope)
                 self.assertEqual(calls, {"lora": 1, "fuse": 1})
                 self.assertTrue(

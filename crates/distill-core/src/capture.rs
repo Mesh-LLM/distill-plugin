@@ -488,7 +488,7 @@ fn parse_prompt_messages(raw_messages: &[Value]) -> Vec<ChatMessage> {
             }
             let raw_content = match obj.get("content") {
                 None | Some(Value::Null) => None,
-                Some(Value::String(s)) => (!s.trim().is_empty()).then_some(s.as_str()),
+                Some(Value::String(s)) => Some(s.as_str()),
                 Some(_) => return None,
             };
             let formatted_calls = obj
@@ -496,6 +496,7 @@ fn parse_prompt_messages(raw_messages: &[Value]) -> Vec<ChatMessage> {
                 .and_then(Value::as_array)
                 .and_then(|arr| format_history_tool_calls(arr));
             let content = match (raw_content, formatted_calls) {
+                (Some(text), Some(calls)) if text.trim().is_empty() => calls,
                 (Some(text), Some(calls)) => format!("{text}\n{calls}"),
                 (Some(text), None) => text.to_string(),
                 (None, Some(calls)) => calls,
@@ -532,10 +533,11 @@ fn build_request_contract_block(rec: &Map<String, Value>) -> Option<String> {
     (!sections.is_empty()).then(|| sections.join("\n\n"))
 }
 
-fn build_prompt_messages_with_contract(
+fn build_clean_prompt_messages(
     raw_messages: &[Value],
     rec: &Map<String, Value>,
-) -> Vec<ChatMessage> {
+    blocked_prompts: &BTreeSet<String>,
+) -> Option<Vec<ChatMessage>> {
     let mut messages = parse_prompt_messages(raw_messages);
     if let Some(block) = build_request_contract_block(rec) {
         if let Some(first) = messages.first_mut()
@@ -552,7 +554,10 @@ fn build_prompt_messages_with_contract(
             );
         }
     }
-    messages
+    (!messages
+        .iter()
+        .any(|m| contains_blocked_prompt(&m.content, blocked_prompts)))
+    .then_some(messages)
 }
 
 fn build_provenance_row(
@@ -589,6 +594,54 @@ struct PrepAccumulator {
     kept_meta: Vec<PreparedProvenanceRow>,
     kept_dpo: Vec<Option<PreparedDpoRow>>,
     kept_redacted: Vec<bool>,
+}
+
+struct SynthesizedTurnEnvelope<'a> {
+    drafts: &'a [Value],
+    raw_messages: &'a [Value],
+    final_obj: &'a Map<String, Value>,
+    user_prompt: String,
+}
+
+fn extract_synthesized_turn_envelope<'a>(
+    rec: &'a Map<String, Value>,
+    options: &PrepareOptions,
+    stats: &mut PrepareStats,
+) -> Option<SynthesizedTurnEnvelope<'a>> {
+    if rec.get("synthesized").and_then(Value::as_bool) != Some(true) {
+        stats.skipped_not_synthesized += 1;
+        return None;
+    }
+    let Some(drafts) = rec.get("drafts").and_then(Value::as_array) else {
+        stats.skipped_too_few_drafts += 1;
+        return None;
+    };
+    if drafts.len() < options.min_drafts {
+        stats.skipped_too_few_drafts += 1;
+        return None;
+    }
+    let Some(raw_messages) = rec.get("messages").and_then(Value::as_array) else {
+        stats.skipped_missing_user_or_final += 1;
+        return None;
+    };
+    let Some(final_obj) = rec.get("final").and_then(Value::as_object) else {
+        stats.skipped_missing_user_or_final += 1;
+        return None;
+    };
+    let Some(user_prompt) = extract_last_user_prompt(raw_messages) else {
+        stats.skipped_missing_user_or_final += 1;
+        return None;
+    };
+    if user_prompt.is_empty() {
+        stats.skipped_missing_user_or_final += 1;
+        return None;
+    }
+    Some(SynthesizedTurnEnvelope {
+        drafts,
+        raw_messages,
+        final_obj,
+        user_prompt,
+    })
 }
 
 impl PrepAccumulator {
@@ -681,37 +734,21 @@ impl PrepAccumulator {
     ) where
         F: FnMut(&Task, &str) -> GradeVerdict,
     {
-        if rec.get("synthesized").and_then(Value::as_bool) != Some(true) {
-            stats.skipped_not_synthesized += 1;
-            return;
-        }
-        let Some(drafts) = rec.get("drafts").and_then(Value::as_array) else {
-            stats.skipped_too_few_drafts += 1;
+        let Some(turn) = extract_synthesized_turn_envelope(rec, options, stats) else {
             return;
         };
-        if drafts.len() < options.min_drafts {
-            stats.skipped_too_few_drafts += 1;
-            return;
-        }
-        let Some(raw_messages) = rec.get("messages").and_then(Value::as_array) else {
-            stats.skipped_missing_user_or_final += 1;
-            return;
-        };
-        let Some(final_raw_content) = rec
-            .get("final")
-            .and_then(Value::as_object)
-            .and_then(|f| f.get("content"))
-            .and_then(Value::as_str)
-        else {
-            stats.skipped_missing_user_or_final += 1;
-            return;
-        };
-        let Some(user_prompt) = extract_last_user_prompt(raw_messages) else {
+        let SynthesizedTurnEnvelope {
+            drafts,
+            raw_messages,
+            final_obj,
+            user_prompt,
+        } = turn;
+        let Some(final_raw_content) = final_obj.get("content").and_then(Value::as_str) else {
             stats.skipped_missing_user_or_final += 1;
             return;
         };
         let initial_final = strip_outer_thinking(final_raw_content);
-        if user_prompt.is_empty() || initial_final.is_empty() {
+        if initial_final.is_empty() {
             stats.skipped_missing_user_or_final += 1;
             return;
         }
@@ -746,7 +783,11 @@ impl PrepAccumulator {
             return;
         }
 
-        let prompt_messages = build_prompt_messages_with_contract(raw_messages, rec);
+        let Some(prompt_messages) = build_clean_prompt_messages(raw_messages, rec, blocked_prompts)
+        else {
+            stats.skipped_eval_or_control_leak += 1;
+            return;
+        };
         let mut sft_messages = prompt_messages.clone();
 
         let min_score_for_dpo = match options.verification {
@@ -1262,35 +1303,18 @@ impl PrepAccumulator {
     ) where
         F: FnMut(&Map<String, Value>, &str) -> GradeVerdict,
     {
-        if rec.get("synthesized").and_then(Value::as_bool) != Some(true) {
-            stats.skipped_not_synthesized += 1;
-            return;
-        }
-        let Some(drafts) = rec.get("drafts").and_then(Value::as_array) else {
-            stats.skipped_too_few_drafts += 1;
+        let Some(turn) = extract_synthesized_turn_envelope(rec, options, stats) else {
             return;
         };
-        if drafts.len() < options.min_drafts {
-            stats.skipped_too_few_drafts += 1;
-            return;
-        }
-        let Some(raw_messages) = rec.get("messages").and_then(Value::as_array) else {
-            stats.skipped_missing_user_or_final += 1;
-            return;
-        };
-        let Some(final_obj) = rec.get("final").and_then(Value::as_object) else {
-            stats.skipped_missing_user_or_final += 1;
-            return;
-        };
-        let Some(user_prompt) = extract_last_user_prompt(raw_messages) else {
-            stats.skipped_missing_user_or_final += 1;
-            return;
-        };
+        let SynthesizedTurnEnvelope {
+            drafts,
+            raw_messages,
+            final_obj,
+            user_prompt,
+        } = turn;
         let initial_final = extract_final_assistant_text(final_obj);
         let final_truncated = is_final_truncated(rec, final_obj);
-        if user_prompt.is_empty()
-            || (initial_final.is_none() && !options.draft_recovery.is_enabled())
-        {
+        if initial_final.is_none() && !options.draft_recovery.is_enabled() {
             stats.skipped_missing_user_or_final += 1;
             return;
         }
@@ -1318,7 +1342,11 @@ impl PrepAccumulator {
             return;
         }
 
-        let prompt_messages = build_prompt_messages_with_contract(raw_messages, rec);
+        let Some(prompt_messages) = build_clean_prompt_messages(raw_messages, rec, blocked_prompts)
+        else {
+            stats.skipped_eval_or_control_leak += 1;
+            return;
+        };
         let contract_bytes = serde_json::to_vec(&serde_json::json!({
             "messages": &prompt_messages,
             "tools": rec.get("tools").unwrap_or(&Value::Null),

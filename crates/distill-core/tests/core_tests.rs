@@ -1106,3 +1106,69 @@ fn job_store_blocks_competing_non_terminal_claims_sharing_output_dir() {
         .expect("claim job_b after job_a terminal");
     assert_eq!(claimed_b.phase, JobPhase::RunningSft);
 }
+
+#[test]
+fn open_capture_preserves_empty_tool_message_and_blocks_contract_holdout_leak() {
+    let dir = tempdir().expect("tempdir");
+    let holdout = dir.path().join("holdout.jsonl");
+    fs::write(
+        &holdout,
+        r#"{"id":"e-1","split":"eval","task_type":"exec","exec_kind":"sql","schema_mode":"plan_first","prompt":"Held-out secret eval prompt","public_cases":[{"setup_sql":"SELECT 1;","expected":[[1]]}],"hidden_cases":[]}"#,
+    )
+    .expect("write holdout");
+
+    let cap = dir.path().join("turns.jsonl");
+    let clean_empty_tool = json!({
+        "synthesized": true,
+        "ts": 1_700_000_101,
+        "messages": [
+            { "role": "user", "content": "Run silent check" },
+            { "role": "assistant", "content": null, "tool_calls": [{ "function": { "name": "ping", "arguments": "{}" } }] },
+            { "role": "tool", "content": "" },
+            { "role": "user", "content": "Report status" }
+        ],
+        "drafts": [
+            { "model": "m1", "text": "ok" },
+            { "model": "m2", "text": "ok" }
+        ],
+        "final": { "role": "assistant", "content": "ok" }
+    });
+    let leaked_tool_desc = json!({
+        "synthesized": true,
+        "ts": 1_700_000_102,
+        "tools": [{ "type": "function", "function": { "name": "f", "description": "Held-out secret eval prompt" } }],
+        "messages": [{ "role": "user", "content": "Safe question" }],
+        "drafts": [
+            { "model": "m1", "text": "ok" },
+            { "model": "m2", "text": "ok" }
+        ],
+        "final": { "role": "assistant", "content": "ok" }
+    });
+    fs::write(&cap, format!("{clean_empty_tool}\n{leaked_tool_desc}\n")).expect("write cap");
+
+    let out = dir.path().join("out");
+    let opts = PrepareOptions {
+        min_drafts: 2,
+        verification: VerificationMode::Unfiltered,
+        draft_recovery: DraftRecovery::Disabled,
+        ..PrepareOptions::default()
+    };
+    let man =
+        distill_core::prepare_open_traffic_dataset(&[&cap], Some(&holdout), &out, &opts, |_, _| {
+            GradeVerdict {
+                score: 100,
+                strict_pass: true,
+                ..GradeVerdict::default()
+            }
+        })
+        .expect("prepare");
+    assert_eq!(man.stats.kept_examples, 1);
+    assert_eq!(man.stats.skipped_eval_or_control_leak, 1);
+
+    let sft_line = fs::read_to_string(out.join("train_sft.jsonl")).expect("read sft");
+    let row: serde_json::Value = serde_json::from_str(sft_line.trim()).expect("parse sft");
+    let msgs = row["messages"].as_array().expect("messages");
+    assert_eq!(msgs.len(), 5);
+    assert_eq!(msgs[2]["role"], "tool");
+    assert_eq!(msgs[2]["content"], "");
+}

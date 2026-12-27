@@ -330,7 +330,20 @@ fn reserve_immutable_run_dir(work_dir: &Path, run_id: &str) -> Result<PathBuf> {
     Ok(run_root)
 }
 
-fn execute_prepare_and_gate(opts: &DistillOptions) -> Result<PreparedStage> {
+/// Return `true` when `worker_script` targets the Apple Silicon `mlx-lora` worker.
+#[must_use]
+pub fn is_mlx_worker_script(worker_script: &Path) -> bool {
+    worker_script
+        .components()
+        .any(|c| c.as_os_str() == "mlx-lora")
+}
+
+fn execute_prepare_and_gate(opts: &DistillOptions, supports_dpo: bool) -> Result<PreparedStage> {
+    if opts.recipe == Some(TrainRecipe::SftDpoLora) && !supports_dpo {
+        bail!(
+            "recipe sft-dpo-lora is not supported by the MLX worker; pass --recipe sft-lora for SFT-only MLX training or use the CUDA worker for Stage-2 DPO"
+        );
+    }
     let run_id = format!("distill-{}", &Uuid::new_v4().simple().to_string()[..12]);
     let planned_run_root = opts.work_dir.join("runs").join(&run_id);
     let post_train = validate_distill_inputs(opts, &planned_run_root)?;
@@ -344,7 +357,7 @@ fn execute_prepare_and_gate(opts: &DistillOptions) -> Result<PreparedStage> {
     let dpo_available = stats.kept_dpo_pairs > 0;
     let effective_recipe = match opts.recipe {
         Some(r) => r,
-        None if dpo_available => TrainRecipe::SftDpoLora,
+        None if dpo_available && supports_dpo => TrainRecipe::SftDpoLora,
         None => TrainRecipe::SftLora,
     };
 
@@ -443,10 +456,31 @@ fn execute_prepare_and_gate(opts: &DistillOptions) -> Result<PreparedStage> {
 ///
 /// Returns an error if options are invalid or capture preparation fails.
 pub fn preview_distill_dry_run(opts: &DistillOptions) -> Result<DistillReport> {
+    let default_supports_dpo = !cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    preview_distill_dry_run_with_dpo_support(opts, default_supports_dpo)
+}
+
+/// Preview a `--dry-run` distillation using the configured `worker_script` backend capability.
+///
+/// # Errors
+///
+/// Returns an error if options are invalid, recipe is unsupported for `worker_script`, or
+/// capture preparation fails.
+pub fn preview_distill_dry_run_for_worker(
+    opts: &DistillOptions,
+    worker_script: &Path,
+) -> Result<DistillReport> {
+    preview_distill_dry_run_with_dpo_support(opts, !is_mlx_worker_script(worker_script))
+}
+
+fn preview_distill_dry_run_with_dpo_support(
+    opts: &DistillOptions,
+    supports_dpo: bool,
+) -> Result<DistillReport> {
     if opts.run_mode != DistillRunMode::DryRun {
         bail!("preview_distill_dry_run requires DistillRunMode::DryRun");
     }
-    match execute_prepare_and_gate(opts)? {
+    match execute_prepare_and_gate(opts, supports_dpo)? {
         PreparedStage::EarlyReturn(report) => Ok(*report),
         PreparedStage::Ready(_) => bail!("dry-run unexpectedly reached Ready state"),
     }
@@ -535,9 +569,11 @@ pub async fn run_distill_async(
     mode: DistillExecMode,
 ) -> Result<DistillReport> {
     let opts_for_prep = opts.clone();
-    let stage = tokio::task::spawn_blocking(move || execute_prepare_and_gate(&opts_for_prep))
-        .await
-        .context("distill prepare task join failed")??;
+    let supports_dpo = !is_mlx_worker_script(&supervisor.worker_script());
+    let stage =
+        tokio::task::spawn_blocking(move || execute_prepare_and_gate(&opts_for_prep, supports_dpo))
+            .await
+            .context("distill prepare task join failed")??;
 
     let (prepared_dir, prepare_stats, spec) = match stage {
         PreparedStage::EarlyReturn(report) => return Ok(*report),

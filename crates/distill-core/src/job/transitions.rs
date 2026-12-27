@@ -8,22 +8,6 @@ use super::spec::{JobProgress, JobRecord};
 use super::store::{JobStore, now_unix_secs};
 use super::types::{JobError, JobId, JobPhase};
 
-fn lexical_clean(path: &Path) -> PathBuf {
-    let mut cleaned = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !cleaned.pop() {
-                    cleaned.push(comp.as_os_str());
-                }
-            }
-            other => cleaned.push(other.as_os_str()),
-        }
-    }
-    cleaned
-}
-
 fn normalize_output_dir(path: &Path) -> PathBuf {
     let joined = if path.is_absolute() {
         path.to_path_buf()
@@ -32,22 +16,29 @@ fn normalize_output_dir(path: &Path) -> PathBuf {
     } else {
         path.to_path_buf()
     };
-    let mut cursor = lexical_clean(&joined);
-    let mut suffix = Vec::new();
-    while !cursor.exists() {
-        let Some(name) = cursor.file_name().map(std::ffi::OsStr::to_os_string) else {
-            break;
-        };
-        suffix.push(name);
-        if !cursor.pop() {
-            break;
+    let mut resolved = PathBuf::new();
+    for comp in joined.components() {
+        match comp {
+            Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
+            Component::RootDir => resolved.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if resolved.exists() {
+                    resolved = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+                }
+                if !resolved.pop() {
+                    resolved.push(comp.as_os_str());
+                }
+            }
+            Component::Normal(part) => {
+                resolved.push(part);
+                if resolved.exists() {
+                    resolved = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+                }
+            }
         }
     }
-    let mut base = std::fs::canonicalize(&cursor).unwrap_or(cursor);
-    for comp in suffix.into_iter().rev() {
-        base.push(comp);
-    }
-    lexical_clean(&base)
+    resolved
 }
 
 impl JobStore {

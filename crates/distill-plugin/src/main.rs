@@ -29,8 +29,8 @@ use mesh_distill::cli::{
     BundleCmd, CaptureCmd, Cli, Command, DistillArgs, JobCmd, SlotCmd, StageHfCmd,
 };
 use mesh_distill::distill_flow::{
-    DistillExecMode, DistillOptions, DistillRunMode, DistillStatus, preview_distill_dry_run,
-    resolve_distill_source, run_distill_async,
+    DistillExecMode, DistillOptions, DistillRunMode, DistillStatus,
+    preview_distill_dry_run_for_worker, resolve_distill_source, run_distill_async,
 };
 use mesh_distill::eval_client::{GradeEndpointOptions, evaluate_endpoint, write_eval_report};
 use mesh_distill::hw_probe::run_preflight;
@@ -909,7 +909,7 @@ fn run_standalone_distill(
         },
     };
     let report = if opts.run_mode == DistillRunMode::DryRun {
-        preview_distill_dry_run(&opts)?
+        preview_distill_dry_run_for_worker(&opts, &plugin_args.worker_script)?
     } else {
         let store = JobStore::open(plugin_args.resolved_jobs_dir()).context("open JobStore")?;
         let rt = tokio::runtime::Builder::new_multi_thread()

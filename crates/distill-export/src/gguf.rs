@@ -1402,11 +1402,10 @@ pub fn promote_verified_if_go_with_attribution(
         let old_was_canonical = old.active_gguf == canonical_candidate;
         let old_active = fs::canonicalize(&old.active_gguf).unwrap_or(old.active_gguf);
         if old_active == canonical_candidate {
-            if old_was_canonical
-                && old.active_sha256 == active_sha256
-                && old.promoted_by_job_id == desired_job_id
-                && old.promoted_by_claim_token == desired_claim_token
-            {
+            let attribution_unchanged = (desired_job_id.is_none() && desired_claim_token.is_none())
+                || (old.promoted_by_job_id == desired_job_id
+                    && old.promoted_by_claim_token == desired_claim_token);
+            if old_was_canonical && old.active_sha256 == active_sha256 && attribution_unchanged {
                 return Ok(PromotedSlot {
                     active_gguf: canonical_candidate,
                     active_sha256,
