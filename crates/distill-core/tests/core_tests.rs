@@ -867,4 +867,92 @@ fn prepare_enforces_secret_redact_and_drop_policies() {
         .unwrap();
     assert_eq!(man_drop.stats.kept_examples, 0);
     assert_eq!(man_drop.stats.skipped_secret_turns, 1);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(out_redact.join("train_sft.jsonl"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "prepared capture outputs must be 0600");
+    }
+}
+
+#[test]
+fn prepare_blocks_holdout_prompt_in_selected_completion_and_dpo_drafts() {
+    let dir = tempdir().expect("tempdir");
+    let holdout = dir.path().join("holdout.jsonl");
+    fs::write(
+        &holdout,
+        r#"{"id":"e-1","split":"eval","task_type":"exec","exec_kind":"sql","schema_mode":"plan_first","prompt":"Held-out secret eval prompt","public_cases":[{"setup_sql":"SELECT 1;","expected":[[1]]}],"hidden_cases":[]}"#,
+    )
+    .unwrap();
+
+    let cap = dir.path().join("turns.jsonl");
+    let lines = [
+        // Turn 1: clean prompt, but selected completion echoes the held-out eval prompt -> blocked.
+        concat!(
+            r#"{"synthesized":true,"refined":false,"ts":1700000001,"#,
+            r#""messages":[{"role":"user","content":"Safe prompt one"}],"#,
+            r#""final":{"content":"Look at Held-out secret eval prompt here"},"#,
+            r#""drafts":[{"model":"m1","content":"bad"},{"model":"m2","content":"bad2"}]}"#,
+        ),
+        // Turn 2: clean prompt and completion, but rejected draft echoes held-out prompt -> SFT kept, DPO dropped.
+        concat!(
+            r#"{"synthesized":true,"refined":false,"ts":1700000002,"#,
+            r#""messages":[{"role":"user","content":"Safe prompt two"}],"#,
+            r#""final":{"content":"Clean answer two"},"#,
+            r#""drafts":[{"model":"m1","content":"Held-out secret eval prompt leaked in draft"},{"model":"m2","content":"Clean answer two"}]}"#,
+        ),
+    ];
+    fs::write(&cap, format!("{}\n", lines.join("\n"))).unwrap();
+
+    let out = dir.path().join("out");
+    let opts = PrepareOptions {
+        min_drafts: 2,
+        verification: VerificationMode::RequireScore { min_score: 100 },
+        draft_recovery: DraftRecovery::Disabled,
+        secret_policy: distill_core::SecretPolicy::Redact,
+        redact_emails: false,
+    };
+    let man = distill_core::prepare_open_traffic_dataset(
+        &[&cap],
+        Some(&holdout),
+        &out,
+        &opts,
+        |_, text| {
+            let pass = !text.contains("leaked");
+            GradeVerdict {
+                score: if pass { 100 } else { 20 },
+                strict_pass: pass,
+                ..GradeVerdict::default()
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(man.stats.skipped_eval_or_control_leak, 1);
+    assert_eq!(man.stats.kept_examples, 1);
+    assert_eq!(man.stats.kept_dpo_pairs, 0);
+}
+
+#[test]
+fn job_spec_rejects_zero_dpo_epochs_only_when_dpo_is_configured() {
+    let mut sft_only = JobSpec::new(
+        "Qwen/Qwen3-4B".to_string(),
+        std::path::PathBuf::from("train_sft.jsonl"),
+        std::path::PathBuf::from("out"),
+    );
+    sft_only.dpo_epochs = 0;
+    assert!(sft_only.validate().is_ok());
+
+    let mut dpo_spec = JobSpec::new(
+        "Qwen/Qwen3-4B".to_string(),
+        std::path::PathBuf::from("train_sft.jsonl"),
+        std::path::PathBuf::from("out"),
+    );
+    dpo_spec.train_dpo_path = Some(std::path::PathBuf::from("train_dpo.jsonl"));
+    dpo_spec.dpo_epochs = 0;
+    assert!(dpo_spec.validate().is_err());
 }

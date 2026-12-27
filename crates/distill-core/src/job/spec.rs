@@ -270,6 +270,11 @@ impl JobSpec {
                 "max_seq_len, lora_r, lora_alpha, and sft_epochs must be > 0".to_string(),
             ));
         }
+        if self.train_dpo_path.is_some() && self.dpo_epochs == 0 {
+            return Err(JobError::InvalidSpec(
+                "dpo_epochs must be > 0 when train_dpo_path is set".to_string(),
+            ));
+        }
         for (name, val) in [
             ("learning_rate", self.learning_rate),
             ("dpo_beta", self.dpo_beta),

@@ -1,7 +1,7 @@
 //! `#3298` `MESH_MOA_CAPTURE_PATH` JSONL ingestion, draft recovery, and DPO preference extraction.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
@@ -641,13 +641,7 @@ impl PrepAccumulator {
         }
 
         let norm = normalize_prompt(&user_prompt);
-        let has_blocked_turn = raw_messages.iter().any(|m| {
-            m.as_object()
-                .and_then(|o| o.get("content"))
-                .and_then(Value::as_str)
-                .is_some_and(|c| contains_blocked_prompt(c, blocked_prompts))
-        });
-        if has_blocked_turn || contains_blocked_prompt(&user_prompt, blocked_prompts) {
+        if has_blocked_message(raw_messages, &user_prompt, blocked_prompts) {
             stats.skipped_eval_or_control_leak += 1;
             return;
         }
@@ -671,6 +665,11 @@ impl PrepAccumulator {
                 }
             };
 
+        if contains_blocked_prompt(&final_content, blocked_prompts) {
+            stats.skipped_eval_or_control_leak += 1;
+            return;
+        }
+
         let prompt_messages = parse_prompt_messages(raw_messages);
         let mut sft_messages = prompt_messages.clone();
 
@@ -678,17 +677,20 @@ impl PrepAccumulator {
             VerificationMode::RequireScore { min_score } => min_score,
             VerificationMode::Unfiltered => 100,
         };
-        let dpo_pair = matched_task.zip(winner_verdict).and_then(|(task, winner)| {
-            mine_dpo_pair(
-                task,
-                winner,
-                min_score_for_dpo,
-                prompt_messages,
-                &final_content,
-                drafts,
-                evaluate_fn,
-            )
-        });
+        let dpo_pair = filter_clean_dpo_pair(
+            matched_task.zip(winner_verdict).and_then(|(task, winner)| {
+                mine_dpo_pair(
+                    task,
+                    winner,
+                    min_score_for_dpo,
+                    prompt_messages,
+                    &final_content,
+                    drafts,
+                    evaluate_fn,
+                )
+            }),
+            blocked_prompts,
+        );
 
         sft_messages.push(ChatMessage {
             role: "assistant".to_string(),
@@ -711,6 +713,30 @@ impl PrepAccumulator {
     }
 }
 
+fn has_blocked_message(
+    raw_messages: &[Value],
+    user_prompt: &str,
+    blocked_prompts: &BTreeSet<String>,
+) -> bool {
+    contains_blocked_prompt(user_prompt, blocked_prompts)
+        || raw_messages.iter().any(|m| {
+            m.as_object()
+                .and_then(|o| o.get("content"))
+                .and_then(Value::as_str)
+                .is_some_and(|c| contains_blocked_prompt(c, blocked_prompts))
+        })
+}
+
+fn filter_clean_dpo_pair(
+    pair: Option<PreparedDpoRow>,
+    blocked_prompts: &BTreeSet<String>,
+) -> Option<PreparedDpoRow> {
+    pair.filter(|p| {
+        !contains_blocked_prompt(&p.chosen, blocked_prompts)
+            && !contains_blocked_prompt(&p.rejected, blocked_prompts)
+    })
+}
+
 fn write_bytes_atomic(path: &Path, payload: &[u8]) -> Result<(), CapturePrepError> {
     let parent = path
         .parent()
@@ -723,7 +749,14 @@ fn write_bytes_atomic(path: &Path, payload: &[u8]) -> Result<(), CapturePrepErro
         uuid::Uuid::new_v4()
     ));
     let write_and_sync = || -> Result<(), std::io::Error> {
-        let mut file = File::create(&tmp_path)?;
+        let mut opts = OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp_path)?;
         file.write_all(payload)?;
         file.sync_all()?;
         Ok(())
@@ -1187,13 +1220,7 @@ impl PrepAccumulator {
         }
 
         let norm = normalize_prompt(&user_prompt);
-        let has_blocked_turn = raw_messages.iter().any(|m| {
-            m.as_object()
-                .and_then(|o| o.get("content"))
-                .and_then(Value::as_str)
-                .is_some_and(|c| contains_blocked_prompt(c, blocked_prompts))
-        });
-        if has_blocked_turn || contains_blocked_prompt(&user_prompt, blocked_prompts) {
+        if has_blocked_message(raw_messages, &user_prompt, blocked_prompts) {
             stats.skipped_eval_or_control_leak += 1;
             return;
         }
@@ -1210,6 +1237,11 @@ impl PrepAccumulator {
             return;
         };
 
+        if contains_blocked_prompt(&final_content, blocked_prompts) {
+            stats.skipped_eval_or_control_leak += 1;
+            return;
+        }
+
         let prompt_messages = parse_prompt_messages(raw_messages);
         let contract_bytes = serde_json::to_vec(&serde_json::json!({
             "messages": &prompt_messages,
@@ -1225,18 +1257,21 @@ impl PrepAccumulator {
             VerificationMode::RequireScore { min_score } => min_score,
             VerificationMode::Unfiltered => 100,
         };
-        let dpo_pair = winner_verdict.and_then(|winner| {
-            mine_open_dpo_pair(
-                rec,
-                &synthetic_id,
-                winner,
-                min_score_for_dpo,
-                prompt_messages,
-                &final_content,
-                drafts,
-                evaluate_fn,
-            )
-        });
+        let dpo_pair = filter_clean_dpo_pair(
+            winner_verdict.and_then(|winner| {
+                mine_open_dpo_pair(
+                    rec,
+                    &synthetic_id,
+                    winner,
+                    min_score_for_dpo,
+                    prompt_messages,
+                    &final_content,
+                    drafts,
+                    evaluate_fn,
+                )
+            }),
+            blocked_prompts,
+        );
 
         sft_messages.push(ChatMessage {
             role: "assistant".to_string(),

@@ -10,11 +10,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from mesh_moa_distill.worker_common import (
     EnvelopeError,
     StageTelemetry,
     WorkerJobEnvelope,
+    atomic_replace_adapter_dir,
+    read_json_dict,
     read_stage_stamp_telemetry,
     run_worker_cli,
     write_in_progress_stage,
@@ -198,6 +201,58 @@ class WorkerCommonTests(unittest.TestCase):
             self.assertFalse((sft_dir / "in_progress_stage.json").exists())
             self.assertTrue((out_dir / "export" / "selected_adapter.json").is_file())
             self.assertTrue((out_dir / "worker-metrics.json").is_file())
+
+    def test_active_dpo_path_rejects_missing_or_empty_and_read_json_handles_bad_utf8(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_utf8 = root / "corrupt.json"
+            bad_utf8.write_bytes(b"\xff\xfe{")
+            self.assertIsNone(read_json_dict(bad_utf8))
+
+            env_missing = _sample_envelope_dict(root)
+            spec_missing: Any = env_missing["spec"]
+            spec_missing["train_dpo_path"] = str(root / "does-not-exist.jsonl")
+            job_missing = WorkerJobEnvelope.from_dict(env_missing)
+            with self.assertRaises(FileNotFoundError):
+                job_missing.spec.active_dpo_path()
+
+            empty_dpo = root / "empty_dpo.jsonl"
+            empty_dpo.write_bytes(b"")
+            env_empty = _sample_envelope_dict(root)
+            spec_empty: Any = env_empty["spec"]
+            spec_empty["train_dpo_path"] = str(empty_dpo)
+            job_empty = WorkerJobEnvelope.from_dict(env_empty)
+            with self.assertRaises(ValueError):
+                job_empty.spec.active_dpo_path()
+
+            # atomic_replace_adapter_dir preserves existing adapter if swap fails.
+            out_dir = root / "swap-test"
+            existing = out_dir / "adapter"
+            existing.mkdir(parents=True)
+            (existing / "marker.txt").write_text("v1", encoding="utf-8")
+
+            def _save_v2(tmp_dir: Path) -> None:
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                (tmp_dir / "marker.txt").write_text("v2", encoding="utf-8")
+
+            orig_replace = Path.replace
+
+            def _fail_second_replace(self_path: Path, target: Path) -> Path:
+                if ".tmp" in self_path.name:
+                    raise OSError("simulated rename failure")
+                return orig_replace(self_path, target)
+
+            with (
+                mock.patch.object(Path, "replace", _fail_second_replace),
+                self.assertRaises(OSError),
+            ):
+                atomic_replace_adapter_dir(out_dir, "sft", _save_v2)
+            self.assertEqual((existing / "marker.txt").read_text(encoding="utf-8"), "v1")
+
+            atomic_replace_adapter_dir(out_dir, "sft", _save_v2)
+            self.assertEqual((existing / "marker.txt").read_text(encoding="utf-8"), "v2")
 
 
 if __name__ == "__main__":

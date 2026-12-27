@@ -97,17 +97,17 @@ static CREDENTIAL_ASSIGN_RULES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     [
         // Double-quoted credential values (allowing punctuation, spaces, and backslash escapes).
         Regex::new(
-            r#"(?i)\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)["']?\s*[:=]\s*")((?:[^"\\\r\n]|\\.){8,})(")"#,
+            r#"(?i)\b((?:api[_-]?key|(?:aws[_-]?)?secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)["']?\s*[:=]\s*")((?:[^"\\\r\n]|\\.){8,})(")"#,
         )
         .expect("compiled double-quoted credential regex"),
         // Single-quoted credential values (allowing punctuation, spaces, and backslash escapes).
         Regex::new(
-            r"(?i)\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)[\x22']?\s*[:=]\s*')((?:[^'\\\r\n]|\\.){8,})(')",
+            r"(?i)\b((?:api[_-]?key|(?:aws[_-]?)?secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)[\x22']?\s*[:=]\s*')((?:[^'\\\r\n]|\\.){8,})(')",
         )
         .expect("compiled single-quoted credential regex"),
-        // Unquoted credential values (allowing punctuation, stopping at whitespace or delimiters).
+        // Unquoted credential values (match complete redaction marker first so re-scans stay idempotent).
         Regex::new(
-            r#"(?i)\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)["']?\s*[:=]\s*)([^\s"',;)}\]]{12,})()"#,
+            r#"(?i)\b((?:api[_-]?key|(?:aws[_-]?)?secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd)["']?\s*[:=]\s*)(\[REDACTED_SECRET\]|[^\s"',;)}\]]{12,})()"#,
         )
         .expect("compiled unquoted credential regex"),
     ]
@@ -403,9 +403,18 @@ pub fn inspect_capture_file(
     Ok(summary)
 }
 
+fn write_all_and_sync_in_place(file: &mut File, bytes: &[u8]) -> Result<(), std::io::Error> {
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(bytes)?;
+    file.set_len(u64::try_from(bytes.len()).unwrap_or(u64::MAX))?;
+    file.sync_all()?;
+    Ok(())
+}
+
 fn rewrite_locked_capture_in_place(
     file: &mut File,
     path: &Path,
+    original_bytes: &[u8],
     payload: &[u8],
 ) -> Result<(), CapturePrepError> {
     let parent = path
@@ -443,14 +452,20 @@ fn rewrite_locked_capture_in_place(
     // Rewrite the locked inode in place so `mesh-llm`'s `#3298` capture writer (which locks
     // the capture file itself via `File::lock`) cannot lose concurrent appends across a rename,
     // and Windows does not reject replacing an open locked file.
-    let write_res = (|| -> Result<(), std::io::Error> {
-        file.seek(SeekFrom::Start(0))?;
-        file.write_all(payload)?;
-        file.set_len(u64::try_from(payload.len()).unwrap_or(u64::MAX))?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(source) = write_res {
+    if let Err(source) = write_all_and_sync_in_place(file, payload) {
+        if let Err(restore_err) = write_all_and_sync_in_place(file, original_bytes) {
+            return Err(CapturePrepError::Io {
+                path: path.display().to_string(),
+                source: std::io::Error::new(
+                    source.kind(),
+                    format!(
+                        "{source}; rollback restore also failed ({restore_err}); complete pruned payload preserved at {}",
+                        staging_path.display()
+                    ),
+                ),
+            });
+        }
+        let _ = fs::remove_file(&staging_path);
         return Err(CapturePrepError::Io {
             path: path.display().to_string(),
             source,
@@ -503,6 +518,7 @@ pub fn prune_capture_file(
 
     let mut reader = BufReader::new(&file);
     let mut buf = Vec::new();
+    let mut original_bytes = Vec::new();
     let mut kept_bytes = Vec::new();
     let mut summary = CapturePruneSummary {
         path: path.display().to_string(),
@@ -523,6 +539,9 @@ pub fn prune_capture_file(
             })?;
         if n == 0 {
             break;
+        }
+        if !dry_run {
+            original_bytes.extend_from_slice(&buf);
         }
         let Ok(raw) = std::str::from_utf8(&buf) else {
             summary.lines_before += 1;
@@ -572,7 +591,7 @@ pub fn prune_capture_file(
     drop(reader);
 
     if !dry_run && (summary.lines_removed_age > 0 || summary.lines_removed_secrets > 0) {
-        rewrite_locked_capture_in_place(&mut file, path, &kept_bytes)?;
+        rewrite_locked_capture_in_place(&mut file, path, &original_bytes, &kept_bytes)?;
     }
     Ok(summary)
 }
@@ -615,6 +634,18 @@ mod tests {
         assert_eq!(email_hits, 1);
         assert!(email_scrubbed.contains("[REDACTED_EMAIL]"));
         assert!(email_scrubbed.contains("root@orin-nano"));
+
+        // AWS_SECRET_ACCESS_KEY and unquoted assignment re-scans must be handled idempotently.
+        let aws_and_unquoted = "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\napi_key=abcdefghijklmnop";
+        assert!(text_has_secrets(aws_and_unquoted, false));
+        let (redacted_once, once_hits) = redact_text(aws_and_unquoted, false);
+        assert_eq!(once_hits, 2);
+        assert!(redacted_once.contains("AWS_SECRET_ACCESS_KEY=[REDACTED_SECRET]"));
+        assert!(redacted_once.contains("api_key=[REDACTED_SECRET]"));
+        assert!(!text_has_secrets(&redacted_once, false));
+        let (redacted_twice, twice_hits) = redact_text(&redacted_once, false);
+        assert_eq!(twice_hits, 0);
+        assert_eq!(redacted_twice, redacted_once);
     }
 
     #[test]

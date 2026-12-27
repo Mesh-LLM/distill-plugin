@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use distill_core::{
@@ -142,6 +142,7 @@ fn sanitize_manifest_json(
 }
 
 fn sanitize_config_json(mut obj: Map<String, Value>) -> Map<String, Value> {
+    obj.remove("resume_from_checkpoint");
     for key in [
         "train_file",
         "eval_file",
@@ -503,6 +504,21 @@ fn render_dataset_card(
             format!("- **Distilled Edge GGUF & `LoRA` Adapter**: [`{id}`](https://huggingface.co/{id})\n")
         });
 
+    let secret_policy_note = match clean_manifest.get("secret_policy").and_then(Value::as_str) {
+        Some("redact") => {
+            "Secret redaction (`secret_policy = redact`) was applied during preparation; review staged splits before public release."
+        }
+        Some("drop") => {
+            "Secret-bearing turns were dropped (`secret_policy = drop`) during preparation; review staged splits before public release."
+        }
+        Some("off") => {
+            "Preparation recorded `secret_policy = off` (no automated secret scanning); manually review staged splits before public release."
+        }
+        _ => {
+            "Review staged splits and `manifest.json` to verify secret filtering and prompt provenance before public release."
+        }
+    };
+
     format!(
         r#"---
 pretty_name: "Mesh-LLM MoA Distillation Dataset & Edge SQL Benchmark (Gate 0)"
@@ -549,7 +565,7 @@ from datasets import load_dataset
 - Blocked eval/control leaks: {leaks}
 - Rejected unverified teacher turns: {failed}
 {provenance_section}
-All prompts are synthetic public benchmark tasks; no private user traffic or credentials are included.
+{secret_policy_note}
 "#,
         repo_id = spec.repo_id,
         source_url = spec.source_repo_url,
@@ -1008,6 +1024,28 @@ fn stage_training_telemetry(
     Ok(telemetry_lines)
 }
 
+fn open_regular_no_follow(path: &Path) -> io::Result<Option<File>> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match opts.open(path) {
+        Ok(f) => f,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        #[cfg(unix)]
+        Err(err) if err.raw_os_error() == Some(libc::ELOOP) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let meta = file.metadata()?;
+    if !meta.file_type().is_file() {
+        return Ok(None);
+    }
+    Ok(Some(file))
+}
+
 fn copy_safe_adapter_files(
     out_dir: &Path,
     validated_adapter_src: Option<&Path>,
@@ -1025,10 +1063,26 @@ fn copy_safe_adapter_files(
     })?;
     for &name in SAFE_ADAPTER_FILES {
         let candidate = ad_src.join(name);
+        // Check symlink_metadata first for platforms without O_NOFOLLOW (Windows),
+        // then open with O_NOFOLLOW on Unix and verify the opened handle is a regular file.
         if let Ok(meta) = fs::symlink_metadata(&candidate)
             && meta.file_type().is_file()
+            && let Some(mut src_file) =
+                open_regular_no_follow(&candidate).map_err(|source| ExportError::Io {
+                    path: candidate.display().to_string(),
+                    source,
+                })?
         {
-            fs::copy(&candidate, ad_dst.join(name)).map_err(|source| ExportError::Io {
+            let dst_path = ad_dst.join(name);
+            let mut dst_file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&dst_path)
+                .map_err(|source| ExportError::Io {
+                    path: dst_path.display().to_string(),
+                    source,
+                })?;
+            io::copy(&mut src_file, &mut dst_file).map_err(|source| ExportError::Io {
                 path: candidate.display().to_string(),
                 source,
             })?;

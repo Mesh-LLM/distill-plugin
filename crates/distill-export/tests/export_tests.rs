@@ -1073,13 +1073,15 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
     assert!(matches!(miss_res, Err(ExportError::Io { .. })));
     assert!(!missing_out.exists());
 
-    // #1122, #1125, #1126, #1135: sanitize config model/base_model, README model ID, reasons, omit PeftModel without adapter.
+    // #1122, #1125, #1126, #1135: sanitize config model/base_model, resume_from_checkpoint, README model ID, reasons, omit PeftModel without adapter.
     let run_cfg = dir.path().join("run_config.json");
     fs::write(
         &run_cfg,
-        serde_json::to_string(
-            &json!({"model": "/home/secret/checkpoints/qwen3-4b", "base_model": "Qwen/Qwen3-4B"}),
-        )
+        serde_json::to_string(&json!({
+            "model": "/home/secret/checkpoints/qwen3-4b",
+            "base_model": "Qwen/Qwen3-4B",
+            "resume_from_checkpoint": "/home/secret/jobs/j1/sft/checkpoint-25"
+        }))
         .unwrap(),
     )
     .unwrap();
@@ -1114,5 +1116,6 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
     assert!(!clean_base.contains("rm -rf /home/secret/db"));
     let clean_cfg = fs::read_to_string(model_out.join("run_config.json")).unwrap();
     assert!(!clean_cfg.contains("/home/secret/checkpoints"));
+    assert!(!clean_cfg.contains("resume_from_checkpoint"));
     assert!(clean_cfg.contains("Qwen/Qwen3-4B"));
 }

@@ -166,12 +166,16 @@ class WorkerJobSpec:
         return self.val_sft_path
 
     def active_dpo_path(self) -> Path | None:
-        """Return `train_dpo_path` when it exists as a non-empty file."""
+        """Return `train_dpo_path` when configured, failing loudly if it is missing, a symlink, or empty."""
         if self.train_dpo_path is None:
             return None
-        if self.train_dpo_path.is_file() and self.train_dpo_path.stat().st_size > 0:
-            return self.train_dpo_path
-        return None
+        if self.train_dpo_path.is_symlink() or not self.train_dpo_path.is_file():
+            raise FileNotFoundError(
+                f"train_dpo_path does not exist or is not a regular file: {self.train_dpo_path}"
+            )
+        if self.train_dpo_path.stat().st_size == 0:
+            raise ValueError(f"train_dpo_path is empty: {self.train_dpo_path}")
+        return self.train_dpo_path
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,7 +309,7 @@ def read_json_dict(path: Path) -> dict[str, object] | None:
         return None
     try:
         parsed: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return parsed if isinstance(parsed, dict) else None
 
@@ -426,16 +430,27 @@ def atomic_replace_adapter_dir(
     """Save an adapter into a staging directory, stamp completion, and swap into `output_dir/adapter`."""
     adapter_dir = output_dir / "adapter"
     tmp_adapter = output_dir / f".adapter.{os.getpid()}.tmp"
+    backup_dir = output_dir / f".adapter.{os.getpid()}.bak"
     if tmp_adapter.exists():
         shutil.rmtree(tmp_adapter)
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir)
     save_fn(tmp_adapter)
     (tmp_adapter / "adapter_complete.json").write_text(
         json.dumps({"stage": stage, "complete": True}) + "\n",
         encoding="utf-8",
     )
-    if adapter_dir.exists():
-        shutil.rmtree(adapter_dir)
-    tmp_adapter.replace(adapter_dir)
+    had_existing = adapter_dir.exists()
+    if had_existing:
+        adapter_dir.replace(backup_dir)
+    try:
+        tmp_adapter.replace(adapter_dir)
+    except OSError:
+        if had_existing and backup_dir.exists() and not adapter_dir.exists():
+            backup_dir.replace(adapter_dir)
+        raise
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
     return adapter_dir
 
 
