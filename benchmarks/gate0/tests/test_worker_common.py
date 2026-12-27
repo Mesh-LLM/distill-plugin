@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -240,7 +241,11 @@ class WorkerCommonTests(unittest.TestCase):
             orig_replace = Path.replace
 
             def _fail_second_replace(self_path: Path, target: Path) -> Path:
-                if ".tmp" in self_path.name:
+                if (
+                    self_path.parent == out_dir
+                    and self_path.name.endswith(".tmp")
+                    and target == existing
+                ):
                     raise OSError("simulated rename failure")
                 return orig_replace(self_path, target)
 
@@ -253,6 +258,64 @@ class WorkerCommonTests(unittest.TestCase):
 
             atomic_replace_adapter_dir(out_dir, "sft", _save_v2)
             self.assertEqual((existing / "marker.txt").read_text(encoding="utf-8"), "v2")
+
+    def test_checkpoint_interval_validation_symlink_read_and_temp_cleanup(self) -> None:
+        from mesh_moa_distill.worker_common import write_json_atomic_fsync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for bad_interval in (0, -5, True, "10"):
+                env = _sample_envelope_dict(root)
+                spec: Any = env["spec"]
+                spec["checkpoint_interval_steps"] = bad_interval
+                with self.assertRaises(EnvelopeError):
+                    WorkerJobEnvelope.from_dict(env)
+
+            # Symlinked JSON must be rejected by read_json_dict without following.
+            real_json = root / "real.json"
+            real_json.write_text('{"ok": true}\n', encoding="utf-8")
+            self.assertEqual(read_json_dict(real_json), {"ok": True})
+            link_json = root / "link.json"
+            try:
+                link_json.symlink_to(real_json)
+            except OSError:
+                pass
+            else:
+                self.assertIsNone(read_json_dict(link_json))
+
+            # Non-serializable payload must raise TypeError without leaving .tmp files.
+            bad_dest = root / "atomic.json"
+            with self.assertRaises(TypeError):
+                write_json_atomic_fsync(bad_dest, {"bad": object()})
+            self.assertEqual(list(root.glob(".*.tmp")), [])
+
+            # Failure after temp-file creation (e.g. fsync error) must also clean up .tmp files.
+            with (
+                mock.patch("os.fsync", side_effect=OSError("simulated fsync failure")),
+                self.assertRaises(OSError),
+            ):
+                write_json_atomic_fsync(root / "fsync-fail.json", {"ok": 1})
+            self.assertEqual(list(root.glob(".*.tmp")), [])
+
+            # Named pipe (FIFO) must be rejected without blocking on Unix.
+            if hasattr(os, "mkfifo"):
+                fifo_path = root / "state.fifo"
+                os.mkfifo(fifo_path)
+                self.assertIsNone(read_json_dict(fifo_path))
+
+            # Failing save_fn cleans up staging dir and preserves existing adapter.
+            out_dir = root / "fail-save"
+            existing = out_dir / "adapter"
+            existing.mkdir(parents=True)
+            (existing / "marker.txt").write_text("keep", encoding="utf-8")
+
+            def _boom(_tmp_dir: Path) -> None:
+                raise RuntimeError("save failed")
+
+            with self.assertRaises(RuntimeError):
+                atomic_replace_adapter_dir(out_dir, "sft", _boom)
+            self.assertEqual(list(out_dir.glob(".adapter.*.tmp")), [])
+            self.assertEqual((existing / "marker.txt").read_text(encoding="utf-8"), "keep")
 
 
 if __name__ == "__main__":

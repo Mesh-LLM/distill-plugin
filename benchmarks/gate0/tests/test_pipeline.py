@@ -206,6 +206,56 @@ class ActivePythonTrainerTests(unittest.TestCase):
             with mock.patch.object(sys, "stdin", io.StringIO("")):
                 self.assertEqual(worker_mod.main(), 2)
 
+    def test_train_lora_rejects_malformed_jsonl_and_invalid_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            valid_f = root / "valid.jsonl"
+            valid_f.write_text(
+                '{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"}]}\n',
+                encoding="utf-8",
+            )
+            non_dict_f = root / "non_dict.jsonl"
+            non_dict_f.write_text("[1, 2, 3]\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"non_dict\.jsonl:1"):
+                train_lora._count_jsonl_rows(non_dict_f)
+
+            bad_json_f = root / "bad.jsonl"
+            bad_json_f.write_text("{broken\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"bad\.jsonl:1"):
+                train_lora._count_jsonl_rows(bad_json_f)
+
+            for bad_kwargs in (
+                {"epochs": 0},
+                {"learning_rate": -1e-4},
+                {"max_seq_len": 0},
+                {"lora_r": 0},
+                {"lora_alpha": 0},
+                {"max_steps": 0},
+            ):
+                with self.assertRaises(ValueError):
+                    train_lora.build_run_config(
+                        model="Qwen/Qwen3-4B",
+                        model_revision=None,
+                        preset_name="orin-nano-8gb",
+                        train_file=valid_f,
+                        eval_file=None,
+                        output_dir=root / "out",
+                        **bad_kwargs,  # type: ignore[arg-type]
+                    )
+
+            with self.assertRaises(SystemExit):
+                train_lora.main(
+                    [
+                        "--train-file",
+                        str(valid_f),
+                        "--output-dir",
+                        str(root / "out"),
+                        "--save-steps",
+                        "0",
+                        "--dry-run",
+                    ]
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

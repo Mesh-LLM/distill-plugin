@@ -8,11 +8,13 @@ import json
 import math
 import os
 import shutil
+import stat
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TextIO, TypeGuard
+from typing import Any, Self, TextIO, TypeGuard
 
 
 class EnvelopeError(ValueError):
@@ -103,9 +105,9 @@ def _optional_positive_int(raw: Mapping[str, object], key: str) -> int | None:
     value = raw.get(key)
     if value is None:
         return None
-    if is_positive_int(value):
-        return value
-    return None
+    if not is_positive_int(value):
+        raise EnvelopeError(f"spec.{key} must be a positive integer or null")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +131,7 @@ class WorkerJobSpec:
     checkpoint_interval_steps: int | None = None
 
     @classmethod
-    def from_dict(cls, raw: Mapping[str, object]) -> WorkerJobSpec:
+    def from_dict(cls, raw: Mapping[str, object]) -> Self:
         val_raw = _optional_path_str(raw, "val_sft_path")
         dpo_raw = _optional_path_str(raw, "train_dpo_path")
         dpo_epochs = (
@@ -186,7 +188,7 @@ class WorkerJobEnvelope:
     spec: WorkerJobSpec
 
     @classmethod
-    def from_dict(cls, raw: object) -> WorkerJobEnvelope:
+    def from_dict(cls, raw: object) -> Self:
         if not isinstance(raw, Mapping):
             raise EnvelopeError("worker job envelope must be a JSON object")
         spec_raw = raw.get("spec")
@@ -197,7 +199,7 @@ class WorkerJobEnvelope:
         return cls(job_id=job_id, spec=WorkerJobSpec.from_dict(spec_raw))
 
     @classmethod
-    def read_from_stdin(cls, stream: TextIO | None = None) -> WorkerJobEnvelope:
+    def read_from_stdin(cls, stream: TextIO | None = None) -> Self:
         source = sys.stdin if stream is None else stream
         line = source.readline()
         if not line.strip():
@@ -304,27 +306,51 @@ def spec_digest(payload: Mapping[str, object]) -> str:
 
 def read_json_dict(path: Path) -> dict[str, object] | None:
     """Read a regular non-symlink JSON object file, returning `None` on error or type mismatch."""
-    if path.is_symlink() or not path.is_file():
+    if path.is_symlink():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
         return None
     try:
-        parsed: object = json.loads(path.read_text(encoding="utf-8"))
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return None
+        fh = os.fdopen(fd, "r", encoding="utf-8")
+    except OSError:
+        os.close(fd)
+        return None
+    try:
+        with fh:
+            parsed: object = json.load(fh)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return parsed if isinstance(parsed, dict) else None
 
 
 def write_json_atomic_fsync(dest: Path, payload: Mapping[str, object]) -> None:
-    """Atomically write a JSON object to `dest` with `fsync` before replace."""
+    """Atomically write a JSON object to `dest` with exclusive temp file and `fsync` before replace."""
+    data = json.dumps(payload, indent=2) + "\n"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f".{dest.name}.{os.getpid()}.tmp"
+    tmp_path: Path | None = None
     try:
-        with tmp.open("w", encoding="utf-8") as fh:
-            fh.write(json.dumps(payload, indent=2) + "\n")
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=dest.parent,
+            prefix=f".{dest.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        tmp.replace(dest)
-    except OSError:
-        tmp.unlink(missing_ok=True)
+        tmp_path.replace(dest)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         raise
 
 
@@ -427,26 +453,27 @@ def atomic_replace_adapter_dir(
     save_fn: Callable[[Path], None],
 ) -> Path:
     """Save an adapter into a staging directory, stamp completion, and swap into `output_dir/adapter`."""
+    output_dir.mkdir(parents=True, exist_ok=True)
     adapter_dir = output_dir / "adapter"
-    tmp_adapter = output_dir / f".adapter.{os.getpid()}.tmp"
-    backup_dir = output_dir / f".adapter.{os.getpid()}.bak"
-    if tmp_adapter.exists():
-        shutil.rmtree(tmp_adapter)
-    if backup_dir.exists():
-        shutil.rmtree(backup_dir)
-    save_fn(tmp_adapter)
-    (tmp_adapter / "adapter_complete.json").write_text(
-        json.dumps({"stage": stage, "complete": True}) + "\n",
-        encoding="utf-8",
-    )
-    had_existing = adapter_dir.exists()
-    if had_existing:
-        adapter_dir.replace(backup_dir)
+    tmp_adapter = Path(tempfile.mkdtemp(prefix=".adapter.", suffix=".tmp", dir=output_dir))
+    backup_dir = output_dir / f".adapter.{tmp_adapter.name.removeprefix('.adapter.')}.bak"
+    had_existing = False
     try:
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        save_fn(tmp_adapter)
+        write_json_atomic_fsync(
+            tmp_adapter / "adapter_complete.json",
+            {"stage": stage, "complete": True},
+        )
+        had_existing = adapter_dir.exists()
+        if had_existing:
+            adapter_dir.replace(backup_dir)
         tmp_adapter.replace(adapter_dir)
-    except OSError:
+    except BaseException:
         if had_existing and backup_dir.exists() and not adapter_dir.exists():
             backup_dir.replace(adapter_dir)
+        shutil.rmtree(tmp_adapter, ignore_errors=True)
         raise
     if backup_dir.exists():
         shutil.rmtree(backup_dir, ignore_errors=True)
@@ -472,8 +499,9 @@ def build_hf_progress_callback(stage: str) -> Any | None:
             step = int(getattr(state, "global_step", 0))
             total = int(getattr(state, "max_steps", 0))
             loss_val: float | None = None
-            if isinstance(logs, dict) and isinstance(logs.get("loss"), (int, float)):
-                raw_loss = float(logs["loss"])
+            raw_loss_obj = logs.get("loss") if isinstance(logs, Mapping) else None
+            if isinstance(raw_loss_obj, (int, float)) and not isinstance(raw_loss_obj, bool):
+                raw_loss = float(raw_loss_obj)
                 if math.isfinite(raw_loss):
                     loss_val = round(raw_loss, 4)
             emit_progress(

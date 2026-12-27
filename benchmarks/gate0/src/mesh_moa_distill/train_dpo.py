@@ -19,6 +19,7 @@ from .worker_common import (
     build_hf_progress_callback,
     is_positive_finite,
     sha256_file,
+    write_json_atomic_fsync,
 )
 
 
@@ -213,7 +214,8 @@ def run_dpo_training(
     )
     t0 = time.monotonic()
     train_out = trainer.train()
-    wall_s = round(time.monotonic() - t0, 2)
+    elapsed = time.monotonic() - t0
+    wall_s = round(elapsed, 2)
 
     final_epoch = _resolve_dpo_final_epoch(trainer, train_out, epochs)
     tokenized_rows = getattr(trainer, "train_dataset", None)
@@ -221,7 +223,7 @@ def run_dpo_training(
         tokenizer, tokenized_rows if tokenized_rows is not None else train_ds, max_seq_len
     )
     trained_tokens = round(epoch_tokens * final_epoch)
-    tokens_per_sec = compute_tokens_per_sec(trained_tokens, wall_s)
+    tokens_per_sec = compute_tokens_per_sec(trained_tokens, elapsed)
 
     def _save_adapter(tmp_dir: Path) -> None:
         trainer.save_model(str(tmp_dir))
@@ -251,9 +253,7 @@ def run_dpo_training(
     }
     if tokens_per_sec is not None:
         telemetry["tokens_per_sec"] = tokens_per_sec
-    (output_dir / "dpo_config.json").write_text(
-        json.dumps(telemetry, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json_atomic_fsync(output_dir / "dpo_config.json", telemetry)
     return telemetry
 
 
