@@ -13,7 +13,9 @@ use uuid::Uuid;
 
 use crate::capture::{CapturePrepError, PreparedSftRow};
 use crate::manifest::sha256_bytes;
-use crate::redact::{SecretPolicy, messages_have_secrets, redact_messages};
+use crate::redact::{
+    SecretPolicy, messages_have_secrets, redact_json_value, redact_messages, value_has_secrets,
+};
 use crate::schema::ChatMessage;
 
 /// Input JSONL schema accepted by [`normalize_consented_dataset`].
@@ -167,32 +169,76 @@ fn open_regular_input(path: &Path) -> Result<File, CapturePrepError> {
     Ok(file)
 }
 
-fn parse_chat_messages(obj: &Map<String, Value>, include_tools: bool) -> Option<Vec<ChatMessage>> {
-    let raw_msgs = obj.get("messages")?.as_array()?;
+#[derive(Clone, Copy)]
+enum ParseRowOutcome {
+    Invalid,
+    DroppedSecret,
+}
+
+fn apply_json_secret_policy(
+    val: &mut Value,
+    secret_policy: SecretPolicy,
+    redact_emails: bool,
+) -> Result<bool, ParseRowOutcome> {
+    match secret_policy {
+        SecretPolicy::Off => Ok(false),
+        SecretPolicy::Drop => {
+            if value_has_secrets(val, redact_emails) {
+                Err(ParseRowOutcome::DroppedSecret)
+            } else {
+                Ok(false)
+            }
+        }
+        SecretPolicy::Redact => Ok(redact_json_value(val, redact_emails) > 0),
+    }
+}
+
+fn parse_chat_messages(
+    obj: &Map<String, Value>,
+    include_tools: bool,
+    preserve_empty_tool_results: bool,
+    secret_policy: SecretPolicy,
+    redact_emails: bool,
+) -> Result<(Vec<ChatMessage>, bool), ParseRowOutcome> {
+    let raw_msgs = obj
+        .get("messages")
+        .and_then(Value::as_array)
+        .ok_or(ParseRowOutcome::Invalid)?;
+    let mut pre_redacted = false;
     let tools_block = if include_tools
         && let Some(tools) = obj.get("tools").and_then(Value::as_array)
         && !tools.is_empty()
-        && let Ok(tools_json) = serde_json::to_string(tools)
     {
-        Some(format!("Available tools JSON:\n{tools_json}"))
+        let mut tools_val = Value::Array(tools.clone());
+        pre_redacted |= apply_json_secret_policy(&mut tools_val, secret_policy, redact_emails)?;
+        serde_json::to_string(&tools_val)
+            .ok()
+            .map(|tools_json| format!("Available tools JSON:\n{tools_json}"))
     } else {
         None
     };
     let mut out = Vec::with_capacity(raw_msgs.len() + 1);
     for m in raw_msgs {
-        let role = m.get("role").and_then(Value::as_str)?.trim();
+        let role = m
+            .get("role")
+            .and_then(Value::as_str)
+            .ok_or(ParseRowOutcome::Invalid)?
+            .trim();
+        let has_string_content = matches!(m.get("content"), Some(Value::String(_)));
         let content = match m.get("content") {
             None | Some(Value::Null) => "",
             Some(Value::String(s)) => s.as_str(),
-            Some(_) => return None,
+            Some(_) => return Err(ParseRowOutcome::Invalid),
         };
         if role.is_empty() {
-            return None;
+            return Err(ParseRowOutcome::Invalid);
         }
         let formatted_content = if let Some(tcs) = m.get("tool_calls").and_then(Value::as_array)
             && !tcs.is_empty()
-            && let Ok(tc_json) = serde_json::to_string(tcs)
         {
+            let mut tcs_val = Value::Array(tcs.clone());
+            pre_redacted |= apply_json_secret_policy(&mut tcs_val, secret_policy, redact_emails)?;
+            let tc_json = serde_json::to_string(&tcs_val).map_err(|_| ParseRowOutcome::Invalid)?;
             if content.trim().is_empty() {
                 format!("<tool_calls>\n{tc_json}\n</tool_calls>")
             } else {
@@ -201,8 +247,10 @@ fn parse_chat_messages(obj: &Map<String, Value>, include_tools: bool) -> Option<
         } else {
             content.to_string()
         };
-        if formatted_content.trim().is_empty() {
-            return None;
+        if formatted_content.trim().is_empty()
+            && !(preserve_empty_tool_results && role == "tool" && has_string_content)
+        {
+            return Err(ParseRowOutcome::Invalid);
         }
         out.push(ChatMessage {
             role: role.to_string(),
@@ -225,7 +273,11 @@ fn parse_chat_messages(obj: &Map<String, Value>, include_tools: bool) -> Option<
         }
     }
     let ends_with_assistant = out.last().is_some_and(|m| m.role == "assistant");
-    (out.len() >= 2 && ends_with_assistant).then_some(out)
+    if out.len() >= 2 && ends_with_assistant {
+        Ok((out, pre_redacted))
+    } else {
+        Err(ParseRowOutcome::Invalid)
+    }
 }
 
 fn parse_completions_row(obj: &Map<String, Value>) -> Option<Vec<ChatMessage>> {
@@ -274,21 +326,40 @@ fn parse_text_row(obj: &Map<String, Value>) -> Option<Vec<ChatMessage>> {
     ])
 }
 
-fn parse_row_messages(obj: &Map<String, Value>, format: DatasetFormat) -> Option<Vec<ChatMessage>> {
+fn parse_row_messages(
+    obj: &Map<String, Value>,
+    format: DatasetFormat,
+    secret_policy: SecretPolicy,
+    redact_emails: bool,
+) -> Result<(Vec<ChatMessage>, bool), ParseRowOutcome> {
     match format {
-        DatasetFormat::Chat => parse_chat_messages(obj, false),
-        DatasetFormat::Tools => parse_chat_messages(obj, true),
-        DatasetFormat::Completions => parse_completions_row(obj),
-        DatasetFormat::Text => parse_text_row(obj),
+        DatasetFormat::Chat => parse_chat_messages(obj, false, false, secret_policy, redact_emails),
+        DatasetFormat::Tools => parse_chat_messages(obj, true, true, secret_policy, redact_emails),
+        DatasetFormat::Completions => parse_completions_row(obj)
+            .map(|m| (m, false))
+            .ok_or(ParseRowOutcome::Invalid),
+        DatasetFormat::Text => parse_text_row(obj)
+            .map(|m| (m, false))
+            .ok_or(ParseRowOutcome::Invalid),
         DatasetFormat::Auto => {
             if obj.contains_key("messages") {
-                parse_chat_messages(obj, obj.contains_key("tools"))
+                parse_chat_messages(
+                    obj,
+                    obj.contains_key("tools"),
+                    true,
+                    secret_policy,
+                    redact_emails,
+                )
             } else if obj.contains_key("prompt") && obj.contains_key("completion") {
                 parse_completions_row(obj)
+                    .map(|m| (m, false))
+                    .ok_or(ParseRowOutcome::Invalid)
             } else if obj.contains_key("text") {
                 parse_text_row(obj)
+                    .map(|m| (m, false))
+                    .ok_or(ParseRowOutcome::Invalid)
             } else {
-                None
+                Err(ParseRowOutcome::Invalid)
             }
         }
     }
@@ -336,10 +407,18 @@ fn ingest_jsonl_split(
                 stats.skipped_invalid += 1;
                 continue;
             };
-            let Some(mut messages) = parse_row_messages(&obj, format) else {
-                stats.skipped_invalid += 1;
-                continue;
-            };
+            let (mut messages, pre_redacted) =
+                match parse_row_messages(&obj, format, secret_policy, redact_emails) {
+                    Ok(pair) => pair,
+                    Err(ParseRowOutcome::Invalid) => {
+                        stats.skipped_invalid += 1;
+                        continue;
+                    }
+                    Err(ParseRowOutcome::DroppedSecret) => {
+                        stats.skipped_secret_turns += 1;
+                        continue;
+                    }
+                };
             match secret_policy {
                 SecretPolicy::Off => {}
                 SecretPolicy::Drop => {
@@ -349,7 +428,7 @@ fn ingest_jsonl_split(
                     }
                 }
                 SecretPolicy::Redact => {
-                    if redact_messages(&mut messages, redact_emails) > 0 {
+                    if redact_messages(&mut messages, redact_emails) > 0 || pre_redacted {
                         stats.redacted_turns += 1;
                     }
                 }
@@ -523,7 +602,7 @@ fn check_split_path_overlap(
     Ok(())
 }
 
-fn lock_ingest_dir(out_dir: &Path) -> Result<File, CapturePrepError> {
+pub(crate) fn lock_output_dir(out_dir: &Path) -> Result<File, CapturePrepError> {
     let lock_path = out_dir.join(".ingest.lock");
     let mut opts = fs::OpenOptions::new();
     opts.create(true).write(true);
@@ -620,7 +699,7 @@ pub fn normalize_consented_dataset<P: AsRef<Path>>(
         path: out_dir.display().to_string(),
         source,
     })?;
-    let _dir_lock = lock_ingest_dir(out_dir)?;
+    let _dir_lock = lock_output_dir(out_dir)?;
     let manifest_path = out_dir.join("manifest.json");
     remove_if_exists(&manifest_path)?;
 

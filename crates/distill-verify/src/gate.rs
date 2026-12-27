@@ -723,18 +723,49 @@ fn validate_slice_metric_ranges(
     Ok(())
 }
 
-fn validate_summary_slice_bounds(
+fn validate_split_count_consistency(
     model: &str,
     split: &str,
     summary: &SplitSummary,
 ) -> Result<(), String> {
-    validate_split_metric_ranges(model, split, summary)?;
     if summary.strict_pass > summary.count {
         return Err(format!(
             "report `{model}` split `{split}` has strict_pass ({}) > count ({})",
             summary.strict_pass, summary.count
         ));
     }
+    if summary.count == 0 {
+        if summary.strict_pass_pct != 0.0
+            || summary.mean_score != 0.0
+            || summary.mean_style_score != 0.0
+            || summary.mean_reasoning_score != 0.0
+            || summary.grounding_violation_pct != 0.0
+            || summary.escalation_rate_pct != 0.0
+        {
+            return Err(format!(
+                "report `{model}` split `{split}` has count 0 with nonzero metrics"
+            ));
+        }
+    } else {
+        let expected_pct =
+            round1(100.0 * count_f64(summary.strict_pass) / count_f64(summary.count));
+        if !approx_metric(expected_pct, summary.strict_pass_pct) {
+            return Err(format!(
+                "report `{model}` split `{split}` strict_pass ({}/{}) disagrees with strict_pass_pct ({:.1})",
+                summary.strict_pass, summary.count, summary.strict_pass_pct
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_summary_slice_bounds(
+    model: &str,
+    split: &str,
+    summary: &SplitSummary,
+) -> Result<(), String> {
+    validate_split_metric_ranges(model, split, summary)?;
+    validate_split_count_consistency(model, split, summary)?;
     if summary.slices.is_empty() {
         return Ok(());
     }
@@ -1198,14 +1229,6 @@ pub fn evaluate_go_no_go(
         return fail_closed_verdict(thresholds);
     }
 
-    let eval_reasoning_delta = round1(a_eval.mean_reasoning_score - b_eval.mean_reasoning_score);
-    let eval_style_delta = round1(a_eval.mean_style_score - b_eval.mean_style_score);
-    let eval_strict_pass_pp_delta = round1(a_eval.strict_pass_pct - b_eval.strict_pass_pct);
-    let eval_grounding_violation_pp_delta =
-        round1(a_eval.grounding_violation_pct - b_eval.grounding_violation_pct);
-    let eval_escalation_pp_delta = round1(a_eval.escalation_rate_pct - b_eval.escalation_rate_pct);
-    let control_strict_pass_pp_delta = round1(a_ctrl.strict_pass_pct - b_ctrl.strict_pass_pct);
-
     let no_slice_errs = |s: &SplitSummary| s.slices.values().all(|sl| sl.request_errors == 0);
     let has_eval = b_eval.count > 0
         && b_eval.count == a_eval.count
@@ -1219,6 +1242,25 @@ pub fn evaluate_go_no_go(
         && a_ctrl.request_errors == 0
         && no_slice_errs(b_ctrl)
         && no_slice_errs(a_ctrl);
+
+    let eval_reasoning_delta = round1(a_eval.mean_reasoning_score - b_eval.mean_reasoning_score);
+    let eval_style_delta = round1(a_eval.mean_style_score - b_eval.mean_style_score);
+    let raw_eval_strict_pass_pp_delta = if has_eval {
+        matched_pct_delta(b_eval.strict_pass, a_eval.strict_pass, b_eval.count)
+    } else {
+        a_eval.strict_pass_pct - b_eval.strict_pass_pct
+    };
+    let eval_strict_pass_pp_delta = round1(raw_eval_strict_pass_pp_delta);
+    let eval_grounding_violation_pp_delta =
+        round1(a_eval.grounding_violation_pct - b_eval.grounding_violation_pct);
+    let eval_escalation_pp_delta = round1(a_eval.escalation_rate_pct - b_eval.escalation_rate_pct);
+    let raw_control_strict_pass_pp_delta = if has_ctrl {
+        matched_pct_delta(b_ctrl.strict_pass, a_ctrl.strict_pass, b_ctrl.count)
+    } else {
+        a_ctrl.strict_pass_pct - b_ctrl.strict_pass_pct
+    };
+    let control_strict_pass_pp_delta = round1(raw_control_strict_pass_pp_delta);
+
     let slices = BTreeMap::new();
     let no_slice_regression = GateStatus::from(has_eval);
     let slice_gate = Some(slice_gate_summary(&slices, thresholds));
@@ -1228,10 +1270,11 @@ pub fn evaluate_go_no_go(
             has_eval && eval_reasoning_delta >= thresholds.min_eval_reasoning_delta,
         ),
         strict_pass_gain: GateStatus::from(
-            has_eval && eval_strict_pass_pp_delta >= thresholds.min_eval_strict_pass_pp_delta,
+            has_eval && raw_eval_strict_pass_pp_delta >= thresholds.min_eval_strict_pass_pp_delta,
         ),
         no_control_regression: GateStatus::from(
-            has_ctrl && control_strict_pass_pp_delta >= thresholds.min_control_strict_pass_pp_delta,
+            has_ctrl
+                && raw_control_strict_pass_pp_delta >= thresholds.min_control_strict_pass_pp_delta,
         ),
         no_grounding_regression: GateStatus::from(
             has_eval && eval_grounding_violation_pp_delta <= 0.0,

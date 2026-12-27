@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use distill_core::{hash_directory, sha256_file};
+use distill_core::{hash_directory_cancellable, sha256_file, sha256_file_cancellable};
 use distill_verify::{Decision, GoNoGoVerdict};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -1070,6 +1070,33 @@ fn publish_staged_generation(
     Ok(())
 }
 
+fn check_cancelled(cancel_flag: &AtomicBool, step: &str) -> Result<(), ExportError> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(ExportError::Cancelled {
+            program: step.to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn map_hash_err(
+    err: std::io::Error,
+    path: &Path,
+    cancel_flag: &AtomicBool,
+    step: &str,
+) -> ExportError {
+    if err.kind() == std::io::ErrorKind::Interrupted || cancel_flag.load(Ordering::Relaxed) {
+        ExportError::Cancelled {
+            program: step.to_string(),
+        }
+    } else {
+        ExportError::Io {
+            path: path.display().to_string(),
+            source: err,
+        }
+    }
+}
+
 fn build_and_publish_manifest(
     plan: &ExportPlan,
     staged_bf16: &Path,
@@ -1077,25 +1104,30 @@ fn build_and_publish_manifest(
     staged_manifest_path: Option<&Path>,
     manifest_dest: Option<&Path>,
     stage_token: Uuid,
+    cancel_flag: &AtomicBool,
 ) -> Result<ArtifactManifest, ExportError> {
-    let adapter_hashes = hash_directory(&plan.adapter_dir).map_err(|source| ExportError::Io {
-        path: plan.adapter_dir.display().to_string(),
-        source,
-    })?;
+    check_cancelled(cancel_flag, "publish")?;
+    let adapter_hashes = hash_directory_cancellable(&plan.adapter_dir, cancel_flag)
+        .map_err(|source| map_hash_err(source, &plan.adapter_dir, cancel_flag, "hash_adapter"))?;
     let fused_safetensors_hashes =
-        hash_directory(&plan.fused_safetensors_dir).map_err(|source| ExportError::Io {
-            path: plan.fused_safetensors_dir.display().to_string(),
-            source,
+        hash_directory_cancellable(&plan.fused_safetensors_dir, cancel_flag).map_err(|source| {
+            map_hash_err(
+                source,
+                &plan.fused_safetensors_dir,
+                cancel_flag,
+                "hash_fused_safetensors",
+            )
         })?;
-    let bf16_gguf_sha256 = Some(sha256_file(staged_bf16).map_err(|source| ExportError::Io {
-        path: staged_bf16.display().to_string(),
-        source,
-    })?);
-    let quant_gguf_sha256 = Some(sha256_file(staged_quant).map_err(|source| ExportError::Io {
-        path: staged_quant.display().to_string(),
-        source,
-    })?);
+    let bf16_gguf_sha256 = Some(
+        sha256_file_cancellable(staged_bf16, cancel_flag)
+            .map_err(|source| map_hash_err(source, staged_bf16, cancel_flag, "hash_bf16_gguf"))?,
+    );
+    let quant_gguf_sha256 = Some(
+        sha256_file_cancellable(staged_quant, cancel_flag)
+            .map_err(|source| map_hash_err(source, staged_quant, cancel_flag, "hash_quant_gguf"))?,
+    );
 
+    check_cancelled(cancel_flag, "publish")?;
     let manifest = ArtifactManifest {
         plan: plan.clone(),
         adapter_hashes,
@@ -1122,6 +1154,7 @@ fn build_and_publish_manifest(
             None
         };
 
+    check_cancelled(cancel_flag, "publish")?;
     publish_staged_generation(
         staged_bf16,
         &plan.bf16_gguf,
@@ -1208,8 +1241,10 @@ pub fn execute_quantize_plan_cancellable(
     let staged_quantize = rewrite_arg_paths(&plan.quantize_cmd, &replacements);
 
     let result = run_argv_bounded(&staged_convert, step_timeout, cancel_flag)
+        .and_then(|()| check_cancelled(cancel_flag, "verify_bf16_gguf"))
         .and_then(|()| verify_gguf_header(&staged_bf16).map(|_| ()))
         .and_then(|()| run_argv_bounded(&staged_quantize, step_timeout, cancel_flag))
+        .and_then(|()| check_cancelled(cancel_flag, "verify_quant_gguf"))
         .and_then(|()| verify_gguf_header(&staged_quant).map(|_| ()))
         .and_then(|()| {
             build_and_publish_manifest(
@@ -1219,6 +1254,7 @@ pub fn execute_quantize_plan_cancellable(
                 staged_manifest_path.as_deref(),
                 manifest_dest.as_deref(),
                 stage_token,
+                cancel_flag,
             )
         });
     if result.is_err() {

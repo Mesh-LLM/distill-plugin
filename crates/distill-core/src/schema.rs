@@ -794,13 +794,9 @@ pub fn normalize_prompt(text: &str) -> String {
     out
 }
 
-/// Return `true` if `text` equals or embeds any normalized held-out prompt from `blocked` on
-/// token/non-alphanumeric boundaries.
-#[must_use]
-pub fn contains_blocked_prompt(text: &str, blocked: &std::collections::BTreeSet<String>) -> bool {
-    if blocked.is_empty() {
-        return false;
-    }
+const MAX_BLOCKED_JSON_DEPTH: usize = 8;
+
+fn contains_blocked_prompt_plain(text: &str, blocked: &std::collections::BTreeSet<String>) -> bool {
     let norm = normalize_prompt(text);
     if norm.is_empty() {
         return false;
@@ -838,6 +834,129 @@ pub fn contains_blocked_prompt(text: &str, blocked: &std::collections::BTreeSet<
         }
     }
     false
+}
+
+fn json_value_contains_blocked_inner(
+    value: &Value,
+    blocked: &std::collections::BTreeSet<String>,
+    depth: usize,
+) -> bool {
+    match value {
+        Value::String(s) => {
+            if contains_blocked_prompt_plain(s, blocked) {
+                return true;
+            }
+            if depth < MAX_BLOCKED_JSON_DEPTH {
+                let trimmed = s.trim();
+                if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+                    || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+                    && let Ok(nested) = serde_json::from_str::<Value>(trimmed)
+                {
+                    return json_value_contains_blocked_inner(&nested, blocked, depth + 1);
+                }
+            }
+            false
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .any(|item| json_value_contains_blocked_inner(item, blocked, depth + 1)),
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            contains_blocked_prompt_plain(k, blocked)
+                || json_value_contains_blocked_inner(v, blocked, depth + 1)
+        }),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Return `true` if any decoded string or object key inside a JSON `value` (including nested
+/// JSON-encoded string arguments) matches or embeds a normalized prompt in `blocked`.
+#[must_use]
+pub fn json_value_contains_blocked_prompt(
+    value: &Value,
+    blocked: &std::collections::BTreeSet<String>,
+) -> bool {
+    if blocked.is_empty() {
+        return false;
+    }
+    json_value_contains_blocked_inner(value, blocked, 0)
+}
+
+fn tagged_json_blocks_contain_blocked(
+    text: &str,
+    open_tag: &str,
+    close_tag: &str,
+    blocked: &std::collections::BTreeSet<String>,
+) -> bool {
+    let mut rest = text;
+    while let Some(open_idx) = rest.find(open_tag) {
+        let after_open = &rest[open_idx + open_tag.len()..];
+        let Some(close_idx) = after_open.find(close_tag) else {
+            break;
+        };
+        let payload = after_open[..close_idx].trim();
+        if let Ok(val) = serde_json::from_str::<Value>(payload)
+            && json_value_contains_blocked_inner(&val, blocked, 0)
+        {
+            return true;
+        }
+        rest = &after_open[close_idx + close_tag.len()..];
+    }
+    false
+}
+
+fn embedded_json_contains_blocked(
+    text: &str,
+    blocked: &std::collections::BTreeSet<String>,
+) -> bool {
+    if tagged_json_blocks_contain_blocked(text, "<tool_call>", "</tool_call>", blocked)
+        || tagged_json_blocks_contain_blocked(text, "<tool_calls>", "</tool_calls>", blocked)
+    {
+        return true;
+    }
+    for header in [
+        "Available tools JSON:\n",
+        "Tool choice:\n",
+        "Response format JSON:\n",
+    ] {
+        let mut rest = text;
+        while let Some(idx) = rest.find(header) {
+            let after = &rest[idx + header.len()..];
+            let block = after.split("\n\n").next().unwrap_or(after).trim();
+            if let Ok(val) = serde_json::from_str::<Value>(block)
+                && json_value_contains_blocked_inner(&val, blocked, 0)
+            {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    let trimmed = text.trim();
+    if ((trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']')))
+        && let Ok(val) = serde_json::from_str::<Value>(trimmed)
+        && json_value_contains_blocked_inner(&val, blocked, 0)
+    {
+        return true;
+    }
+    if let Some(after_open) = trimmed.strip_prefix("```")
+        && let Some(nl) = after_open.find('\n')
+        && let Some(body) = after_open[nl + 1..].strip_suffix("```")
+        && let Ok(val) = serde_json::from_str::<Value>(body.trim())
+        && json_value_contains_blocked_inner(&val, blocked, 0)
+    {
+        return true;
+    }
+    false
+}
+
+/// Return `true` if `text` matches or embeds any normalized prompt in `blocked`, including inside
+/// decoded JSON tool-call arguments or request-contract blocks.
+#[must_use]
+pub fn contains_blocked_prompt(text: &str, blocked: &std::collections::BTreeSet<String>) -> bool {
+    if blocked.is_empty() {
+        return false;
+    }
+    contains_blocked_prompt_plain(text, blocked) || embedded_json_contains_blocked(text, blocked)
 }
 
 /// Result of parsing a raw model output expecting a strict JSON object.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -47,12 +48,86 @@ pub fn sha256_file(path: impl AsRef<Path>) -> Result<String, std::io::Error> {
     sha256_reader(&mut file)
 }
 
+/// Compute lowercase hex SHA-256 by streaming from `reader`, aborting with
+/// [`std::io::ErrorKind::Interrupted`] if `cancel_flag` becomes `true`.
+///
+/// # Errors
+///
+/// Returns [`std::io::Error`] if reading fails or `cancel_flag` is raised.
+pub fn sha256_reader_cancellable<R: Read>(
+    reader: &mut R,
+    cancel_flag: &AtomicBool,
+) -> Result<String, std::io::Error> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0_u8; 16 * 1024];
+    loop {
+        if cancel_flag.load(Ordering::Relaxed) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "hashing cancelled",
+            ));
+        }
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "hashing cancelled",
+        ));
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Compute lowercase hex SHA-256 of a file on disk, aborting with
+/// [`std::io::ErrorKind::Interrupted`] if `cancel_flag` becomes `true`.
+///
+/// # Errors
+///
+/// Returns [`std::io::Error`] if the file cannot be opened or read, or `cancel_flag` is raised.
+pub fn sha256_file_cancellable(
+    path: impl AsRef<Path>,
+    cancel_flag: &AtomicBool,
+) -> Result<String, std::io::Error> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "hashing cancelled",
+        ));
+    }
+    let mut file = File::open(path.as_ref())?;
+    sha256_reader_cancellable(&mut file, cancel_flag)
+}
+
 /// Compute relative path -> SHA-256 map for every regular file under `root`.
 ///
 /// # Errors
 ///
 /// Returns [`std::io::Error`] if directory traversal or file hashing fails.
 pub fn hash_directory(root: impl AsRef<Path>) -> Result<BTreeMap<String, String>, std::io::Error> {
+    let never = AtomicBool::new(false);
+    hash_directory_cancellable(root, &never)
+}
+
+/// Compute relative path -> SHA-256 map for every regular file under `root`, aborting with
+/// [`std::io::ErrorKind::Interrupted`] if `cancel_flag` becomes `true`.
+///
+/// # Errors
+///
+/// Returns [`std::io::Error`] if directory traversal or file hashing fails, or `cancel_flag` is raised.
+pub fn hash_directory_cancellable(
+    root: impl AsRef<Path>,
+    cancel_flag: &AtomicBool,
+) -> Result<BTreeMap<String, String>, std::io::Error> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "hashing cancelled",
+        ));
+    }
     let root = root.as_ref();
     let mut out = BTreeMap::new();
     match fs::symlink_metadata(root) {
@@ -66,11 +141,20 @@ pub fn hash_directory(root: impl AsRef<Path>) -> Result<BTreeMap<String, String>
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(out),
         Err(err) => return Err(err),
     }
-    walk_hash(root, root, &mut out)?;
+    walk_hash(root, root, &mut out, cancel_flag)?;
     Ok(out)
 }
 
-fn sha256_regular_nofollow(path: &Path) -> Result<String, std::io::Error> {
+fn sha256_regular_nofollow(
+    path: &Path,
+    cancel_flag: &AtomicBool,
+) -> Result<String, std::io::Error> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "hashing cancelled",
+        ));
+    }
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
@@ -85,21 +169,34 @@ fn sha256_regular_nofollow(path: &Path) -> Result<String, std::io::Error> {
             format!("refusing non-regular file: {}", path.display()),
         ));
     }
-    sha256_reader(&mut file)
+    sha256_reader_cancellable(&mut file, cancel_flag)
 }
 
 fn walk_hash(
     root: &Path,
     dir: &Path,
     out: &mut BTreeMap<String, String>,
+    cancel_flag: &AtomicBool,
 ) -> Result<(), std::io::Error> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "hashing cancelled",
+        ));
+    }
     let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
+        if cancel_flag.load(Ordering::Relaxed) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "hashing cancelled",
+            ));
+        }
         let ft = entry.file_type()?;
         let path = entry.path();
         if ft.is_dir() {
-            walk_hash(root, &path, out)?;
+            walk_hash(root, &path, out, cancel_flag)?;
         } else if ft.is_file() {
             let rel_path = path.strip_prefix(root).unwrap_or(&path);
             let mut parts = Vec::new();
@@ -123,7 +220,7 @@ fn walk_hash(
             }
             let rel = parts.join("/");
             if out
-                .insert(rel.clone(), sha256_regular_nofollow(&path)?)
+                .insert(rel.clone(), sha256_regular_nofollow(&path, cancel_flag)?)
                 .is_some()
             {
                 return Err(std::io::Error::new(

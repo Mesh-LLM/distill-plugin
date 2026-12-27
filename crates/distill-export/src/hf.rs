@@ -3,11 +3,13 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use distill_core::{
-    Split, Task, TaskSpec, contains_blocked_prompt, load_tasks, normalize_prompt, redact_text,
+    SecretPolicy, Split, Task, TaskSpec, contains_blocked_prompt,
+    json_value_contains_blocked_prompt, load_tasks, normalize_prompt, redact_json_value,
+    redact_text, value_has_secrets,
 };
 use distill_verify::{
     Decision, EvalReport, GateThresholds, evaluate_reports_go_no_go, format_comparison_markdown,
@@ -166,14 +168,17 @@ fn sanitize_config_json(mut obj: Map<String, Value>) -> Map<String, Value> {
     obj
 }
 
-fn verify_jsonl_bytes_no_leaks(
+fn verify_and_sanitize_jsonl_bytes(
     bytes: &[u8],
     path_label: &str,
     messages_key: &str,
     extra_text_keys: &[&str],
     blocked: &BTreeSet<String>,
-) -> Result<usize, ExportError> {
+    secret_policy: SecretPolicy,
+    redact_emails: bool,
+) -> Result<(Vec<u8>, usize), ExportError> {
     let reader = BufReader::new(bytes);
+    let mut out = Vec::with_capacity(bytes.len());
     let mut count = 0;
     for line_res in reader.lines() {
         let line = line_res.map_err(|source| ExportError::Io {
@@ -184,7 +189,7 @@ fn verify_jsonl_bytes_no_leaks(
         if trimmed.is_empty() {
             continue;
         }
-        let row: Value = serde_json::from_str(trimmed)?;
+        let mut row: Value = serde_json::from_str(trimmed)?;
         if let Some(msgs) = row.get(messages_key).and_then(Value::as_array) {
             for msg in msgs {
                 if let Some(content) = msg.get("content").and_then(Value::as_str)
@@ -194,20 +199,50 @@ fn verify_jsonl_bytes_no_leaks(
                         path: path_label.to_string(),
                     });
                 }
+                if json_value_contains_blocked_prompt(msg, blocked) {
+                    return Err(ExportError::PromptLeak {
+                        path: path_label.to_string(),
+                    });
+                }
             }
         }
         for &key in extra_text_keys {
-            if let Some(text) = row.get(key).and_then(Value::as_str)
-                && contains_blocked_prompt(text, blocked)
+            if let Some(val) = row.get(key)
+                && (val
+                    .as_str()
+                    .is_some_and(|text| contains_blocked_prompt(text, blocked))
+                    || json_value_contains_blocked_prompt(val, blocked))
             {
                 return Err(ExportError::PromptLeak {
                     path: path_label.to_string(),
                 });
             }
         }
+        match secret_policy {
+            SecretPolicy::Off => {
+                out.extend_from_slice(trimmed.as_bytes());
+                out.push(b'\n');
+            }
+            SecretPolicy::Drop => {
+                if value_has_secrets(&row, redact_emails) {
+                    continue;
+                }
+                out.extend_from_slice(trimmed.as_bytes());
+                out.push(b'\n');
+            }
+            SecretPolicy::Redact => {
+                if redact_json_value(&mut row, redact_emails) > 0 {
+                    serde_json::to_writer(&mut out, &row)?;
+                    out.push(b'\n');
+                } else {
+                    out.extend_from_slice(trimmed.as_bytes());
+                    out.push(b'\n');
+                }
+            }
+        }
         count += 1;
     }
-    Ok(count)
+    Ok((out, count))
 }
 
 fn read_optional_file_bytes(path: &Path) -> Result<Option<Vec<u8>>, ExportError> {
@@ -596,46 +631,56 @@ struct ValidatedTrainingSplits {
 fn load_and_verify_training_splits(
     prepared_dir: &Path,
     blocked: &BTreeSet<String>,
+    secret_policy: SecretPolicy,
+    redact_emails: bool,
 ) -> Result<ValidatedTrainingSplits, ExportError> {
     let provenance_path = prepared_dir.join("train_provenance.jsonl");
     let sft_path = prepared_dir.join("train_sft.jsonl");
     let dpo_path = prepared_dir.join("train_dpo.jsonl");
 
-    let provenance_bytes = fs::read(&provenance_path).map_err(|source| ExportError::Io {
+    let raw_provenance_bytes = fs::read(&provenance_path).map_err(|source| ExportError::Io {
         path: provenance_path.display().to_string(),
         source,
     })?;
-    let sft_bytes = read_optional_file_bytes(&sft_path)?;
-    let dpo_bytes = read_optional_file_bytes(&dpo_path)?;
+    let raw_sft_bytes = read_optional_file_bytes(&sft_path)?;
+    let raw_dpo_bytes = read_optional_file_bytes(&dpo_path)?;
 
-    let train_count = verify_jsonl_bytes_no_leaks(
-        &provenance_bytes,
+    let (provenance_bytes, train_count) = verify_and_sanitize_jsonl_bytes(
+        &raw_provenance_bytes,
         &provenance_path.display().to_string(),
         "messages",
         &[],
         blocked,
+        secret_policy,
+        redact_emails,
     )?;
-    let sft_count = if let Some(ref bytes) = sft_bytes {
-        verify_jsonl_bytes_no_leaks(
+    let (sft_bytes, sft_count) = if let Some(ref bytes) = raw_sft_bytes {
+        let (clean, count) = verify_and_sanitize_jsonl_bytes(
             bytes,
             &sft_path.display().to_string(),
             "messages",
             &[],
             blocked,
-        )?
+            secret_policy,
+            redact_emails,
+        )?;
+        (Some(clean), count)
     } else {
-        0
+        (None, 0)
     };
-    let dpo_count = if let Some(ref bytes) = dpo_bytes {
-        verify_jsonl_bytes_no_leaks(
+    let (dpo_bytes, dpo_count) = if let Some(ref bytes) = raw_dpo_bytes {
+        let (clean, count) = verify_and_sanitize_jsonl_bytes(
             bytes,
             &dpo_path.display().to_string(),
             "prompt_messages",
             &["chosen", "rejected"],
             blocked,
-        )?
+            secret_policy,
+            redact_emails,
+        )?;
+        (Some(clean), count)
     } else {
-        0
+        (None, 0)
     };
     let has_sft = sft_bytes.is_some() && sft_count > 0;
     let has_dpo = dpo_bytes.is_some() && dpo_count > 0;
@@ -716,7 +761,6 @@ pub fn stage_dataset_repo(spec: &DatasetStageSpec) -> Result<PathBuf, ExportErro
         .map(|t| normalize_prompt(&t.prompt))
         .collect();
 
-    let splits = load_and_verify_training_splits(&spec.prepared_dir, &blocked)?;
     let raw_manifest: Map<String, Value> =
         serde_json::from_str(&fs::read_to_string(&manifest_path).map_err(|source| {
             ExportError::Io {
@@ -724,6 +768,22 @@ pub fn stage_dataset_repo(spec: &DatasetStageSpec) -> Result<PathBuf, ExportErro
                 source,
             }
         })?)?;
+    let secret_policy = raw_manifest
+        .get("secret_policy")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<SecretPolicy>().ok())
+        .unwrap_or(SecretPolicy::Redact);
+    let redact_emails = raw_manifest
+        .get("filters")
+        .and_then(|f| f.get("redact_emails"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let splits = load_and_verify_training_splits(
+        &spec.prepared_dir,
+        &blocked,
+        secret_policy,
+        redact_emails,
+    )?;
     let clean_manifest = sanitize_manifest_json(raw_manifest, splits.has_sft, splits.has_dpo);
 
     let raw_dir = spec.out_dir.join("raw");
@@ -1046,9 +1106,97 @@ fn open_regular_no_follow(path: &Path) -> io::Result<Option<File>> {
     Ok(Some(file))
 }
 
+fn safe_repo_model_id(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || is_filesystem_model_path(trimmed) {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn sanitize_adapter_json_metadata(
+    name: &str,
+    candidate: &Path,
+    src_file: &mut File,
+    fallback_base_model: &str,
+) -> Result<Vec<u8>, ExportError> {
+    let mut raw = String::new();
+    src_file
+        .read_to_string(&mut raw)
+        .map_err(|source| ExportError::Io {
+            path: candidate.display().to_string(),
+            source,
+        })?;
+    let mut obj: Map<String, Value> = serde_json::from_str(&raw)?;
+    if name == "adapter_config.json"
+        && let Some(val) = obj.get_mut("base_model_name_or_path")
+        && let Some(raw_base) = val.as_str()
+        && is_filesystem_model_path(raw_base)
+    {
+        let Some(safe_id) = safe_repo_model_id(fallback_base_model) else {
+            return Err(ExportError::Io {
+                path: candidate.display().to_string(),
+                source: io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "adapter_config.json `base_model_name_or_path` contains a host path with no safe model repository ID replacement",
+                ),
+            });
+        };
+        *val = Value::String(safe_id.to_string());
+    }
+    if name == "tokenizer_config.json"
+        && let Some(raw_path) = obj.get("name_or_path").and_then(Value::as_str)
+        && is_filesystem_model_path(raw_path)
+    {
+        if let Some(safe_id) = safe_repo_model_id(fallback_base_model) {
+            obj.insert(
+                "name_or_path".to_string(),
+                Value::String(safe_id.to_string()),
+            );
+        } else {
+            obj.remove("name_or_path");
+        }
+    }
+    let mut bytes = serde_json::to_vec_pretty(&obj)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+fn prepare_sanitized_adapter_json_files(
+    validated_adapter_src: Option<&Path>,
+    fallback_base_model: &str,
+) -> Result<std::collections::BTreeMap<&'static str, Vec<u8>>, ExportError> {
+    let mut sanitized = std::collections::BTreeMap::new();
+    let Some(ad_src) = validated_adapter_src else {
+        return Ok(sanitized);
+    };
+    for name in ["adapter_config.json", "tokenizer_config.json"] {
+        let candidate = ad_src.join(name);
+        if let Ok(meta) = fs::symlink_metadata(&candidate)
+            && meta.file_type().is_file()
+            && let Some(mut src_file) =
+                open_regular_no_follow(&candidate).map_err(|source| ExportError::Io {
+                    path: candidate.display().to_string(),
+                    source,
+                })?
+        {
+            let clean_bytes = sanitize_adapter_json_metadata(
+                name,
+                &candidate,
+                &mut src_file,
+                fallback_base_model,
+            )?;
+            sanitized.insert(name, clean_bytes);
+        }
+    }
+    Ok(sanitized)
+}
+
 fn copy_safe_adapter_files(
     out_dir: &Path,
     validated_adapter_src: Option<&Path>,
+    sanitized_json_files: &std::collections::BTreeMap<&'static str, Vec<u8>>,
 ) -> Result<Vec<&'static str>, ExportError> {
     let ad_dst = out_dir.join("adapter");
     let Some(ad_src) = validated_adapter_src else {
@@ -1062,6 +1210,25 @@ fn copy_safe_adapter_files(
         source,
     })?;
     for &name in SAFE_ADAPTER_FILES {
+        if let Some(clean_bytes) = sanitized_json_files.get(name) {
+            let dst_path = ad_dst.join(name);
+            let mut dst_file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&dst_path)
+                .map_err(|source| ExportError::Io {
+                    path: dst_path.display().to_string(),
+                    source,
+                })?;
+            dst_file
+                .write_all(clean_bytes)
+                .map_err(|source| ExportError::Io {
+                    path: dst_path.display().to_string(),
+                    source,
+                })?;
+            copied_adapter.push(name);
+            continue;
+        }
         let candidate = ad_src.join(name);
         // Check symlink_metadata first for platforms without O_NOFOLLOW (Windows),
         // then open with O_NOFOLLOW on Unix and verify the opened handle is a regular file.
@@ -1142,6 +1309,7 @@ fn render_adapter_load_block(spec: &ModelStageSpec, copied_adapter: &[&str]) -> 
     if !has_loadable_adapter {
         return String::new();
     }
+    let safe_base_model = sanitize_model_id(&spec.base_model);
     format!(
         r#"
 ## Loading the `SafeTensors` PEFT Adapter
@@ -1155,7 +1323,7 @@ model = PeftModel.from_pretrained(base, "{repo_id}", subfolder="adapter")
 tokenizer = AutoTokenizer.from_pretrained("{base_model}")
 ```
 "#,
-        base_model = spec.base_model,
+        base_model = safe_base_model,
         repo_id = spec.repo_id,
     )
 }
@@ -1271,12 +1439,39 @@ llama-server -m ./{gguf} -c 4096 -np 1 --port 9337
 
 Automated verdict: **`{decision}`**
 ",
-        base_model = spec.base_model,
+        base_model = sanitize_model_id(&spec.base_model),
         ds_repo = spec.dataset_repo_id,
         repo_id = spec.repo_id,
         source_url = spec.source_repo_url,
         gguf = spec.quant_gguf_name,
     )
+}
+
+fn write_staged_eval_reports(
+    out_dir: &Path,
+    clean_base: &EvalReport,
+    clean_tuned: &EvalReport,
+    clean_teacher: Option<&EvalReport>,
+) -> Result<(), ExportError> {
+    fs::create_dir_all(out_dir).map_err(|source| ExportError::Io {
+        path: out_dir.display().to_string(),
+        source,
+    })?;
+    fs::write(out_dir.join(".gitattributes"), HF_GITATTRIBUTES).map_err(|source| {
+        ExportError::Io {
+            path: out_dir.join(".gitattributes").display().to_string(),
+            source,
+        }
+    })?;
+    write_sanitized_eval_report(clean_base, &out_dir.join("eval-base.json"))?;
+    write_sanitized_eval_report(clean_tuned, &out_dir.join("eval-tuned.json"))?;
+    let teacher_dest = out_dir.join("eval-teacher.json");
+    if let Some(tr) = clean_teacher {
+        write_sanitized_eval_report(tr, &teacher_dest)?;
+    } else {
+        remove_file_if_exists(&teacher_dest)?;
+    }
+    Ok(())
 }
 
 /// Stage a sanitized Hugging Face Model card + `SafeTensors` adapter bundle locally.
@@ -1315,6 +1510,8 @@ pub fn stage_model_repo(spec: &ModelStageSpec) -> Result<PathBuf, ExportError> {
         .as_deref()
         .map(|ad| validate_adapter_dir_upfront(ad, &spec.out_dir))
         .transpose()?;
+    let sanitized_adapter_json =
+        prepare_sanitized_adapter_json_files(validated_adapter_src.as_deref(), &spec.base_model)?;
 
     let clean_base = sanitize_eval_report(&base);
     let clean_tuned = sanitize_eval_report(&tuned);
@@ -1348,31 +1545,23 @@ pub fn stage_model_repo(spec: &ModelStageSpec) -> Result<PathBuf, ExportError> {
         teacher_ref,
     );
 
-    fs::create_dir_all(&spec.out_dir).map_err(|source| ExportError::Io {
-        path: spec.out_dir.display().to_string(),
-        source,
-    })?;
-    fs::write(spec.out_dir.join(".gitattributes"), HF_GITATTRIBUTES).map_err(|source| {
-        ExportError::Io {
-            path: spec.out_dir.join(".gitattributes").display().to_string(),
-            source,
-        }
-    })?;
-    write_sanitized_eval_report(&clean_base, &spec.out_dir.join("eval-base.json"))?;
-    write_sanitized_eval_report(&clean_tuned, &spec.out_dir.join("eval-tuned.json"))?;
-    let teacher_dest = spec.out_dir.join("eval-teacher.json");
-    if let Some(tr) = &clean_teacher {
-        write_sanitized_eval_report(tr, &teacher_dest)?;
-    } else {
-        remove_file_if_exists(&teacher_dest)?;
-    }
+    write_staged_eval_reports(
+        &spec.out_dir,
+        &clean_base,
+        &clean_tuned,
+        clean_teacher.as_ref(),
+    )?;
 
     let telemetry_lines = stage_training_telemetry(
         &spec.out_dir,
         clean_run_config.as_ref(),
         clean_dpo_config.as_ref(),
     )?;
-    let copied_adapter = copy_safe_adapter_files(&spec.out_dir, validated_adapter_src.as_deref())?;
+    let copied_adapter = copy_safe_adapter_files(
+        &spec.out_dir,
+        validated_adapter_src.as_deref(),
+        &sanitized_adapter_json,
+    )?;
     let readme = render_model_card(
         spec,
         &clean_tuned,
