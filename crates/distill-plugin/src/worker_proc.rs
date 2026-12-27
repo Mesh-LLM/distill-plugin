@@ -1013,27 +1013,48 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn windows_job_object_tracks_and_kills_orphaned_grandchild() {
+        use tokio::io::AsyncWriteExt as _;
+
         let dir = tempfile::tempdir().expect("tempdir");
         let ready_file = dir.path().join("grandchild_ready.txt");
-        let script = format!(
-            "import pathlib, subprocess, sys\n\
-             grand = 'import pathlib, time; pathlib.Path(r\"{ready}\").write_text(\"ok\"); time.sleep(60)'\n\
-             child = f'import subprocess, sys; subprocess.Popen([sys.executable, \"-c\", {{grand!r}}])'\n\
-             p = subprocess.Popen([sys.executable, '-c', child])\n\
-             p.wait()\n",
-            ready = ready_file.display()
-        );
+        let grand_py = dir.path().join("grand.py");
+        let child_py = dir.path().join("child.py");
+        let parent_py = dir.path().join("parent.py");
+        std::fs::write(
+            &grand_py,
+            "import os, pathlib, time\npathlib.Path(os.environ['READY_FILE']).write_text('ok')\ntime.sleep(60)\n",
+        )
+        .expect("write grand.py");
+        std::fs::write(
+            &child_py,
+            "import subprocess, sys\nsubprocess.Popen([sys.executable, sys.argv[1]])\n",
+        )
+        .expect("write child.py");
+        std::fs::write(
+            &parent_py,
+            "import subprocess, sys\nsys.stdin.readline()\nsubprocess.run([sys.executable, sys.argv[1], sys.argv[2]], check=True)\n",
+        )
+        .expect("write parent.py");
+
         let mut child = Command::new("python")
-            .args(["-c", &script])
-            .stdin(Stdio::null())
+            .arg(&parent_py)
+            .arg(&child_py)
+            .arg(&grand_py)
+            .env("READY_FILE", &ready_file)
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn coordinator");
         let pid = child.id();
         let job = WorkerJobObject::attach_to_child(&child).expect("windows job object");
-        let _ = child.wait().await;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(b"go\n").await.expect("signal coordinator");
+            stdin.flush().await.expect("flush stdin");
+        }
+        let status = child.wait().await.expect("wait coordinator");
+        assert!(status.success(), "coordinator exited with {status}");
+        let deadline = Instant::now() + Duration::from_secs(10);
         while !ready_file.is_file() && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
