@@ -76,14 +76,9 @@ pub struct PluginArgs {
     #[arg(long, global = true)]
     pub no_preempt: bool,
 
-    /// Automatically resume `Preempted` jobs once local inference has stayed idle for this many seconds (`0` disables).
-    #[arg(
-        long,
-        global = true,
-        env = "MESH_DISTILL_AUTO_RESUME_IDLE_SECS",
-        default_value_t = 0
-    )]
-    pub auto_resume_idle_secs: u64,
+    /// Automatically resume `Preempted` jobs once local inference has stayed idle for this many seconds (`0` disables; `init-config` defaults to `90`).
+    #[arg(long, global = true, env = "MESH_DISTILL_AUTO_RESUME_IDLE_SECS")]
+    pub auto_resume_idle_secs: Option<u64>,
 
     /// Optional thermal ceiling in degrees Celsius (`40..=110`); defers training admission when GPU/SoC temperature meets or exceeds this limit.
     #[arg(
@@ -128,6 +123,19 @@ impl PluginArgs {
     pub fn resolved_jobs_dir(&self) -> PathBuf {
         resolve_jobs_dir(self.jobs_dir.as_deref())
     }
+
+    /// Resolve runtime idle-GPU auto-resume cooldown in seconds (`0` disables when unset).
+    #[must_use]
+    pub fn resolved_auto_resume_idle_secs(&self) -> u64 {
+        self.auto_resume_idle_secs.unwrap_or(0)
+    }
+
+    /// Resolve the `init-config` idle-GPU auto-resume cooldown in seconds (defaults to `90` when
+    /// neither `--auto-resume-idle-secs` nor `MESH_DISTILL_AUTO_RESUME_IDLE_SECS` was provided).
+    #[must_use]
+    pub fn resolved_init_config_auto_resume_idle_secs(&self) -> u64 {
+        self.auto_resume_idle_secs.unwrap_or(90)
+    }
 }
 
 /// Subcommands supported by `mesh-distill`.
@@ -147,11 +155,7 @@ pub enum Command {
     },
 
     /// Print a ready-to-paste `[[plugin]]` configuration block for `~/.mesh-llm/config.toml`.
-    InitConfig {
-        /// Idle-GPU auto-resume cooldown in seconds written to `[plugin.settings]`.
-        #[arg(long, default_value_t = 90)]
-        auto_resume_idle_secs: u64,
-    },
+    InitConfig,
 
     /// Create or update the managed isolated Python virtual environment for CUDA or MLX training workers.
     SetupWorker {

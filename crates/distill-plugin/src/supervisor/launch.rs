@@ -13,7 +13,7 @@ use crate::hw_probe::{probe_board_power_mw, probe_free_disk_mib, probe_max_temp_
 use crate::paths::resolve_effective_worker_python;
 use crate::worker_log::open_worker_log;
 use crate::worker_proc::{
-    is_recorded_worker_live, probe_worker_start_marker, reap_process_group,
+    WorkerJobObject, is_recorded_worker_live, probe_worker_start_marker, reap_process_group,
     resolve_worker_script_path,
 };
 
@@ -27,8 +27,16 @@ use super::{
 /// Prevents a non-reading worker from wedging admission indefinitely.
 const WORKER_STDIN_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+struct CleanupChild {
+    pid: Option<u32>,
+    start_marker: Option<String>,
+    job_object: Option<Arc<WorkerJobObject>>,
+    child: Child,
+}
+
 struct SpawnedWorker {
     pid: Option<u32>,
+    job_object: Option<Arc<WorkerJobObject>>,
     child: Child,
     stdin: Option<ChildStdin>,
     worker_log: Option<(PathBuf, u64)>,
@@ -130,9 +138,11 @@ impl TrainerSupervisor {
             source,
         })?;
         let pid = child.id();
+        let job_object = WorkerJobObject::attach_to_child(&child).map(Arc::new);
         let stdin = child.stdin.take();
         Ok(SpawnedWorker {
             pid,
+            job_object,
             child,
             stdin,
             worker_log,
@@ -181,7 +191,7 @@ impl TrainerSupervisor {
         job_id: JobId,
         claim_token: Option<String>,
         prev_phase: JobPhase,
-        child_opt: Option<(Option<u32>, Option<String>, Child)>,
+        child_opt: Option<CleanupChild>,
         detail: String,
     ) {
         let sup = self.clone();
@@ -194,13 +204,20 @@ impl TrainerSupervisor {
                 is_rollback: true,
             };
             let mut confirmed_exit = true;
-            if let Some((pid, start_marker, child)) = child_opt {
-                confirmed_exit = reap_process_group(pid, child).await;
+            if let Some(CleanupChild {
+                pid,
+                start_marker,
+                job_object,
+                child,
+            }) = child_opt
+            {
+                confirmed_exit = reap_process_group(pid, child, job_object.as_deref()).await;
                 if !confirmed_exit {
                     sup.record_unreaped_worker(
                         job_id.clone(),
                         pid,
                         start_marker,
+                        job_object,
                         Some(DeferredPostExit::Transition(rollback.clone())),
                     )
                     .await;
@@ -216,11 +233,25 @@ impl TrainerSupervisor {
 
     /// Admit and spawn an isolated GPU worker subprocess for `id` if the local GPU is idle.
     ///
+    /// Runs admission inside an owned task so dropping the returned future mid-startup (e.g. on
+    /// Ctrl-C `tokio::select!`) cannot leak the `admitting` reservation or orphan a spawned child.
+    ///
     /// # Errors
     ///
     /// Returns [`SupervisorError`] if local inference is active, another job is running, or worker spawn fails.
     pub async fn start_job(&self, id: &JobId) -> Result<JobRecord, SupervisorError> {
-        self.start_job_internal(id, None).await
+        let sup = self.clone();
+        let id_owned = id.clone();
+        tokio::spawn(async move { sup.start_job_internal(&id_owned, None).await })
+            .await
+            .map_err(|join_err| {
+                SupervisorError::Job(JobError::Io {
+                    path: id.to_string(),
+                    source: std::io::Error::other(format!(
+                        "admission task join failed: {join_err}"
+                    )),
+                })
+            })?
     }
 
     async fn enforce_resource_guardrails(
@@ -323,7 +354,9 @@ impl TrainerSupervisor {
             }
             return Ok(reconciled);
         }
+        self.abort_admitting_if_interrupted(id).await?;
         self.enforce_resource_guardrails(&store, id).await?;
+        self.abort_admitting_if_interrupted(id).await?;
 
         let (claimed, prev_phase) = self.claim_startable_job(&store, id).await?;
         let claim_token = claimed.claim_token.clone();
@@ -350,45 +383,43 @@ impl TrainerSupervisor {
         .await;
         let updated = match updated_res {
             Ok(Ok(u)) => u,
-            Ok(Err(JobError::NotStartable { id: jid, phase })) => {
+            other => {
                 drop(spawned.stdin);
-                self.cleanup_failed_launch(
-                    claimed.id,
-                    claim_token,
-                    prev_phase,
-                    Some((pid, start_marker, spawned.child)),
-                    format!("worker launch superseded by {phase}"),
-                )
-                .await;
-                return Err(SupervisorError::InvalidStartPhase { id: jid, phase });
-            }
-            Ok(Err(err)) => {
-                drop(spawned.stdin);
-                self.cleanup_failed_launch(
-                    claimed.id,
-                    claim_token,
-                    prev_phase,
-                    Some((pid, start_marker, spawned.child)),
-                    format!("worker registration failed: {err}"),
-                )
-                .await;
-                return Err(SupervisorError::Job(err));
-            }
-            Err(join_err) => {
-                drop(spawned.stdin);
-                let err = JobError::Io {
-                    path: claimed.id.to_string(),
-                    source: std::io::Error::other(join_err.to_string()),
+                let (detail, ret_err) = match other {
+                    Ok(Err(JobError::NotStartable { id: jid, phase })) => (
+                        format!("worker launch superseded by {phase}"),
+                        SupervisorError::InvalidStartPhase { id: jid, phase },
+                    ),
+                    Ok(Err(err)) => (
+                        format!("worker registration failed: {err}"),
+                        SupervisorError::Job(err),
+                    ),
+                    Err(join_err) => {
+                        let err = JobError::Io {
+                            path: claimed.id.to_string(),
+                            source: std::io::Error::other(join_err.to_string()),
+                        };
+                        (
+                            format!("worker registration join failed: {err}"),
+                            SupervisorError::Job(err),
+                        )
+                    }
+                    Ok(Ok(_)) => unreachable!(),
                 };
                 self.cleanup_failed_launch(
                     claimed.id,
                     claim_token,
                     prev_phase,
-                    Some((pid, start_marker, spawned.child)),
-                    format!("worker registration join failed: {err}"),
+                    Some(CleanupChild {
+                        pid,
+                        start_marker,
+                        job_object: spawned.job_object,
+                        child: spawned.child,
+                    }),
+                    detail,
                 )
                 .await;
-                return Err(SupervisorError::Job(err));
+                return Err(ret_err);
             }
         };
 
@@ -548,6 +579,28 @@ impl TrainerSupervisor {
                 }))
             }
         }
+    }
+
+    async fn abort_admitting_if_interrupted(&self, id: &JobId) -> Result<(), SupervisorError> {
+        let (shutting_down, cancel_admitting) = {
+            let guard = self.inner.lock().await;
+            (guard.shutting_down, guard.cancel_admitting)
+        };
+        if cancel_admitting {
+            self.clear_admitting().await;
+            return Err(SupervisorError::Job(JobError::InvalidTransition {
+                id: id.clone(),
+                from: JobPhase::Cancelled,
+                to: JobPhase::RunningSft,
+            }));
+        }
+        if shutting_down {
+            self.clear_admitting().await;
+            return Err(SupervisorError::Busy {
+                detail: "supervisor shutting down".to_string(),
+            });
+        }
+        Ok(())
     }
 
     async fn reserve_admission_slot(
@@ -725,13 +778,14 @@ impl TrainerSupervisor {
                 promoted_gguf: None,
                 is_rollback: true,
             };
-            if reap_process_group(worker.pid, worker.child).await {
+            if reap_process_group(worker.pid, worker.child, worker.job_object.as_deref()).await {
                 self.persist_pending(job_id.clone(), rollback).await;
             } else {
                 self.record_unreaped_worker(
                     worker.job_id,
                     worker.pid,
                     worker.start_marker,
+                    worker.job_object,
                     Some(DeferredPostExit::Transition(rollback)),
                 )
                 .await;
@@ -891,6 +945,7 @@ impl TrainerSupervisor {
         claim_token: Option<String>,
         start_marker: Option<String>,
         pid: Option<u32>,
+        job_object: Option<Arc<WorkerJobObject>>,
         child: Child,
         worker_log: Option<(PathBuf, u64)>,
         telemetry: Arc<std::sync::Mutex<LiveRunTelemetry>>,
@@ -899,9 +954,9 @@ impl TrainerSupervisor {
     ) -> (AdmitOutcome, Option<u64>) {
         let wall_secs = updated.spec.max_wall_secs.or(guard.max_wall_secs);
         let out = if guard.cancel_admitting {
-            AdmitOutcome::Cancelled(child)
+            AdmitOutcome::Cancelled(child, job_object)
         } else if guard.shutting_down {
-            AdmitOutcome::ShuttingDown(child)
+            AdmitOutcome::ShuttingDown(child, job_object)
         } else if guard.preempt_policy == PreemptPolicy::PreemptOnInference
             && (guard.saw_started_during_admit
                 || !guard.active_inferences.is_empty()
@@ -912,7 +967,7 @@ impl TrainerSupervisor {
             guard.saw_started_during_admit = false;
             guard.preemptions_total += 1;
             guard.finalizing.insert(job_id.clone());
-            AdmitOutcome::Preempted(guard.active_inferences.len().max(1), child)
+            AdmitOutcome::Preempted(guard.active_inferences.len().max(1), child, job_object)
         } else {
             guard.admitting = None;
             guard.cancel_admitting = false;
@@ -923,6 +978,7 @@ impl TrainerSupervisor {
                 spec: updated.spec.clone(),
                 pid,
                 start_marker,
+                job_object,
                 child,
                 worker_log,
                 telemetry,
@@ -944,6 +1000,7 @@ impl TrainerSupervisor {
     ) -> Result<JobRecord, SupervisorError> {
         let SpawnedWorker {
             pid,
+            job_object,
             mut child,
             stdin,
             worker_log,
@@ -960,6 +1017,7 @@ impl TrainerSupervisor {
                 claim_token.clone(),
                 start_marker.clone(),
                 pid,
+                job_object,
                 child,
                 worker_log,
                 telemetry.clone(),
@@ -984,10 +1042,10 @@ impl TrainerSupervisor {
                 )
                 .await
             }
-            AdmitOutcome::Cancelled(raced_child) => {
+            AdmitOutcome::Cancelled(raced_child, raced_job) => {
                 drop(stdin);
-                if !reap_process_group(pid, raced_child).await {
-                    self.record_unreaped_worker(job_id.clone(), pid, start_marker, None)
+                if !reap_process_group(pid, raced_child, raced_job.as_deref()).await {
+                    self.record_unreaped_worker(job_id.clone(), pid, start_marker, raced_job, None)
                         .await;
                 }
                 self.clear_admitting().await;
@@ -997,13 +1055,18 @@ impl TrainerSupervisor {
                     to: JobPhase::RunningSft,
                 }))
             }
-            AdmitOutcome::ShuttingDown(raced_child) => {
+            AdmitOutcome::ShuttingDown(raced_child, raced_job) => {
                 drop(stdin);
                 self.cleanup_failed_launch(
                     job_id,
                     claim_token,
                     prev_phase,
-                    Some((pid, start_marker, raced_child)),
+                    Some(CleanupChild {
+                        pid,
+                        start_marker,
+                        job_object: raced_job,
+                        child: raced_child,
+                    }),
                     "worker launch aborted during supervisor shutdown".to_string(),
                 )
                 .await;
@@ -1011,13 +1074,14 @@ impl TrainerSupervisor {
                     detail: "supervisor shutting down".to_string(),
                 })
             }
-            AdmitOutcome::Preempted(active_inferences, raced_child) => {
+            AdmitOutcome::Preempted(active_inferences, raced_child, raced_job) => {
                 drop(stdin);
                 self.reap_and_persist_raced_preemption(
                     job_id,
                     claim_token,
                     pid,
                     start_marker,
+                    raced_job,
                     raced_child,
                 )
                 .await;
@@ -1032,6 +1096,7 @@ impl TrainerSupervisor {
         claim_token: Option<String>,
         pid: Option<u32>,
         start_marker: Option<String>,
+        job_object: Option<Arc<WorkerJobObject>>,
         raced_child: Child,
     ) {
         let sup = self.clone();
@@ -1043,7 +1108,7 @@ impl TrainerSupervisor {
                 promoted_gguf: None,
                 is_rollback: false,
             };
-            let reaped = reap_process_group(pid, raced_child).await;
+            let reaped = reap_process_group(pid, raced_child, job_object.as_deref()).await;
             if reaped {
                 sup.persist_pending(job_id.clone(), preempt_tx).await;
             } else {
@@ -1051,6 +1116,7 @@ impl TrainerSupervisor {
                     job_id.clone(),
                     pid,
                     start_marker,
+                    job_object,
                     Some(DeferredPostExit::Transition(preempt_tx)),
                 )
                 .await;
@@ -1092,7 +1158,7 @@ impl TrainerSupervisor {
 
 enum AdmitOutcome {
     Published,
-    Cancelled(Child),
-    ShuttingDown(Child),
-    Preempted(usize, Child),
+    Cancelled(Child, Option<Arc<WorkerJobObject>>),
+    ShuttingDown(Child, Option<Arc<WorkerJobObject>>),
+    Preempted(usize, Child, Option<Arc<WorkerJobObject>>),
 }

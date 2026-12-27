@@ -605,7 +605,8 @@ pub async fn run_distill_async(
         });
     }
 
-    // Register Ctrl-C handling before start_job spawns the worker process group.
+    // Register Ctrl-C handling before start_job spawns the worker process group, and run
+    // start_job in an owned task so Ctrl-C during admission still lets shutdown settle cleanly.
     let (sig_tx, mut sig_rx) = tokio::sync::oneshot::channel::<()>();
     let sig_task = tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
@@ -614,21 +615,40 @@ pub async fn run_distill_async(
     });
     tokio::task::yield_now().await;
 
-    let _ = supervisor.start_job(&planned.id).await?;
-    let sup_for_settle = supervisor.clone();
-    let id_for_settle = planned.id.clone();
-    let mut settle_task =
-        tokio::spawn(async move { sup_for_settle.wait_until_settled(&id_for_settle).await });
-    let final_rec = tokio::select! {
-        settled = &mut settle_task => {
-            sig_task.abort();
-            settled.context("join distill settlement task")??
-        }
+    let sup_for_start = supervisor.clone();
+    let id_for_start = planned.id.clone();
+    let mut start_task = tokio::spawn(async move { sup_for_start.start_job(&id_for_start).await });
+    let started = tokio::select! {
+        biased;
         _ = &mut sig_rx => {
             let _ = supervisor.preempt_active("interrupted by Ctrl-C").await;
             supervisor.shutdown().await;
-            settle_task.await.context("join distill settlement after Ctrl-C")??
+            let _ = start_task.await;
+            false
         }
+        res = &mut start_task => {
+            res.context("join distill startup task")??;
+            true
+        }
+    };
+    let final_rec = if started {
+        let sup_for_settle = supervisor.clone();
+        let id_for_settle = planned.id.clone();
+        let mut settle_task =
+            tokio::spawn(async move { sup_for_settle.wait_until_settled(&id_for_settle).await });
+        tokio::select! {
+            settled = &mut settle_task => {
+                sig_task.abort();
+                settled.context("join distill settlement task")??
+            }
+            _ = &mut sig_rx => {
+                let _ = supervisor.preempt_active("interrupted by Ctrl-C").await;
+                supervisor.shutdown().await;
+                settle_task.await.context("join distill settlement after Ctrl-C")??
+            }
+        }
+    } else {
+        supervisor.wait_until_settled(&planned.id).await?
     };
 
     let bundle_verification = if final_rec.phase == JobPhase::Succeeded {

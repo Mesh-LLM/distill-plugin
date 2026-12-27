@@ -529,9 +529,10 @@ fn dispatch_command(cli: Cli) -> Result<()> {
     match cli.command {
         Some(Command::Manifest) => print_package_manifest(),
         Some(Command::Check { json }) => cmd_check(&plugin_args, json),
-        Some(Command::InitConfig {
-            auto_resume_idle_secs,
-        }) => cmd_init_config(&plugin_args, auto_resume_idle_secs),
+        Some(Command::InitConfig) => cmd_init_config(
+            &plugin_args,
+            plugin_args.resolved_init_config_auto_resume_idle_secs(),
+        ),
         Some(Command::SetupWorker {
             backend,
             venv_dir,
@@ -813,6 +814,32 @@ fn run_job_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: JobCmd) -> R
     }
 }
 
+async fn configure_standalone_supervisor(
+    sup: TrainerSupervisor,
+    plugin_args: &mesh_distill::cli::PluginArgs,
+) -> TrainerSupervisor {
+    sup.set_mesh_llm_bin(plugin_args.mesh_llm.clone());
+    if plugin_args.max_temp_celsius.is_some() {
+        sup.set_max_temp_celsius(plugin_args.max_temp_celsius).await;
+    }
+    if plugin_args.min_free_disk_gib.is_some() {
+        sup.set_min_free_disk_gib(plugin_args.min_free_disk_gib)
+            .await;
+    }
+    if plugin_args.max_power_mw.is_some() {
+        sup.set_max_power_mw(plugin_args.max_power_mw).await;
+    }
+    if plugin_args.max_wall_secs.is_some() {
+        sup.set_max_wall_secs(plugin_args.max_wall_secs).await;
+    }
+    let auto_resume = plugin_args.resolved_auto_resume_idle_secs();
+    if auto_resume > 0 {
+        sup.set_auto_resume_cooldown(Some(Duration::from_secs(auto_resume)))
+            .await;
+    }
+    sup
+}
+
 async fn build_standalone_supervisor(
     store: JobStore,
     plugin_args: &mesh_distill::cli::PluginArgs,
@@ -828,25 +855,24 @@ async fn build_standalone_supervisor(
         plugin_args.worker_script.clone(),
         policy,
     );
-    sup.set_mesh_llm_bin(plugin_args.mesh_llm.clone());
-    if plugin_args.max_temp_celsius.is_some() {
-        sup.set_max_temp_celsius(plugin_args.max_temp_celsius).await;
-    }
-    if plugin_args.min_free_disk_gib.is_some() {
-        sup.set_min_free_disk_gib(plugin_args.min_free_disk_gib)
-            .await;
-    }
-    if plugin_args.max_power_mw.is_some() {
-        sup.set_max_power_mw(plugin_args.max_power_mw).await;
-    }
-    if plugin_args.max_wall_secs.is_some() {
-        sup.set_max_wall_secs(plugin_args.max_wall_secs).await;
-    }
-    if plugin_args.auto_resume_idle_secs > 0 {
-        sup.set_auto_resume_cooldown(Some(Duration::from_secs(plugin_args.auto_resume_idle_secs)))
-            .await;
-    }
-    sup
+    configure_standalone_supervisor(sup, plugin_args).await
+}
+
+async fn build_standalone_supervisor_deferred(
+    plugin_args: &mesh_distill::cli::PluginArgs,
+) -> TrainerSupervisor {
+    let policy = if plugin_args.no_preempt {
+        PreemptPolicy::AllowConcurrent
+    } else {
+        PreemptPolicy::PreemptOnInference
+    };
+    let sup = TrainerSupervisor::new_deferred(
+        plugin_args.resolved_jobs_dir(),
+        plugin_args.worker_python.clone(),
+        plugin_args.worker_script.clone(),
+        policy,
+    );
+    configure_standalone_supervisor(sup, plugin_args).await
 }
 
 fn run_standalone_distill(
@@ -911,13 +937,12 @@ fn run_standalone_distill(
     let report = if opts.run_mode == DistillRunMode::DryRun {
         preview_distill_dry_run_for_worker(&opts, &plugin_args.worker_script)?
     } else {
-        let store = JobStore::open(plugin_args.resolved_jobs_dir()).context("open JobStore")?;
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
         rt.block_on(async move {
-            let sup = build_standalone_supervisor(store, plugin_args).await;
+            let sup = build_standalone_supervisor_deferred(plugin_args).await;
             run_distill_async(opts, sup, DistillExecMode::StartAndWait).await
         })?
     };
@@ -954,19 +979,25 @@ fn run_standalone_job(
     let store = store.clone();
     rt.block_on(async move {
         let sup = build_standalone_supervisor(store, plugin_args).await;
-        // Install the Ctrl-C handler before start_job spawns the worker process group so a
-        // SIGINT during startup cannot orphan the worker.
+        // Install the Ctrl-C handler before start_job spawns the worker process group, and run
+        // start_job inside an owned task so a SIGINT mid-admission still lets shutdown unwind
+        // the admission reservation and clean up any claim or child cleanly.
         let ctrl_c = tokio::signal::ctrl_c();
         tokio::pin!(ctrl_c);
+        let sup_for_start = sup.clone();
+        let id_for_start = id.clone();
+        let mut start_task =
+            tokio::spawn(async move { sup_for_start.start_job(&id_for_start).await });
         let started = tokio::select! {
             biased;
             sig = &mut ctrl_c => {
                 sig.context("listen for Ctrl-C during standalone job startup")?;
                 let _ = sup.preempt_active("interrupted by Ctrl-C").await;
                 sup.shutdown().await;
+                let _ = start_task.await;
                 None
             }
-            res = sup.start_job(&id) => Some(res?),
+            res = &mut start_task => Some(res.context("join standalone job startup task")??),
         };
         let final_rec = if started.is_some() {
             let sup_for_settle = sup.clone();

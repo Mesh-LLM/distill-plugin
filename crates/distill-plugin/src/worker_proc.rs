@@ -122,7 +122,7 @@ fn unix_pid_exists(pid: i32) -> bool {
 }
 
 #[cfg(unix)]
-fn unix_pgid_has_live_members(pgid: i32) -> bool {
+pub(crate) fn unix_pgid_has_live_members(pgid: i32) -> bool {
     if pgid <= 1 {
         return false;
     }
@@ -580,9 +580,237 @@ async fn wait_for_process_group_exit(pgid: i32, deadline: Instant) -> bool {
     }
 }
 
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct JobObjectBasicLimitInformation {
+    per_process_user_time_limit: i64,
+    per_job_user_time_limit: i64,
+    limit_flags: u32,
+    minimum_working_set_size: usize,
+    maximum_working_set_size: usize,
+    active_process_limit: u32,
+    affinity: usize,
+    priority_class: u32,
+    scheduling_class: u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct IoCounters {
+    read_operation_count: u64,
+    write_operation_count: u64,
+    other_operation_count: u64,
+    read_transfer_count: u64,
+    write_transfer_count: u64,
+    other_transfer_count: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct JobObjectExtendedLimitInformation {
+    basic_limit_information: JobObjectBasicLimitInformation,
+    io_info: IoCounters,
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory_used: usize,
+    peak_job_memory_used: usize,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct JobObjectBasicAccountingInformation {
+    total_user_time: i64,
+    total_kernel_time: i64,
+    this_period_total_user_time: i64,
+    this_period_total_kernel_time: i64,
+    total_page_fault_count: u32,
+    total_processes: u32,
+    active_processes: u32,
+    total_terminated_processes: u32,
+}
+
+/// OS process-tree containment handle (Windows Job Object with `KILL_ON_JOB_CLOSE`; zero-sized no-op on Unix).
+#[derive(Debug)]
+pub(crate) struct WorkerJobObject {
+    #[cfg(windows)]
+    handle: usize,
+}
+
+#[cfg(windows)]
+impl Drop for WorkerJobObject {
+    fn drop(&mut self) {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CloseHandle(object: usize) -> i32;
+        }
+        if self.handle != 0 {
+            // SAFETY: `self.handle` is a valid Job Object handle owned exclusively by this guard.
+            unsafe {
+                let _ = CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+impl WorkerJobObject {
+    /// Create a Windows Job Object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and assign
+    /// `child` to it so descendants (including orphaned grandchildren) remain tracked and killable
+    /// independently of parent PIDs. Returns `None` on non-Windows platforms.
+    #[cfg(windows)]
+    pub(crate) fn attach_to_child(child: &Child) -> Option<Self> {
+        match Self::try_attach_to_child(child) {
+            Ok(job) => job,
+            Err(err) => {
+                tracing::warn!(
+                    "failed attaching Windows Job Object to worker pid={:?}: {err}; falling back to PID-tree tracking",
+                    child.id()
+                );
+                None
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn try_attach_to_child(child: &Child) -> Result<Option<Self>, std::io::Error> {
+        const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateJobObjectW(
+                lp_job_attributes: *const std::ffi::c_void,
+                lp_name: *const u16,
+            ) -> usize;
+            fn SetInformationJobObject(
+                h_job: usize,
+                info_class: u32,
+                info: *const std::ffi::c_void,
+                info_len: u32,
+            ) -> i32;
+            fn AssignProcessToJobObject(h_job: usize, h_process: usize) -> i32;
+        }
+
+        let Some(raw_proc) = child.raw_handle() else {
+            return Ok(None);
+        };
+        // SAFETY: creating an unnamed Job Object with null security attributes is valid.
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let job = Self { handle };
+        let mut info = JobObjectExtendedLimitInformation::default();
+        info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let info_len = u32::try_from(std::mem::size_of::<JobObjectExtendedLimitInformation>())
+            .map_err(|_| std::io::Error::other("job info struct size overflow"))?;
+        // SAFETY: `job.handle` is valid and `info` is an initialized `JobObjectExtendedLimitInformation`.
+        let set_ok = unsafe {
+            SetInformationJobObject(
+                job.handle,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                (&raw const info).cast::<std::ffi::c_void>(),
+                info_len,
+            )
+        };
+        if set_ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `job.handle` and `raw_proc` are valid OS handles owned by the supervisor.
+        let assign_ok = unsafe { AssignProcessToJobObject(job.handle, raw_proc.addr()) };
+        if assign_ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Some(job))
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn attach_to_child(_child: &Child) -> Option<Self> {
+        None
+    }
+
+    /// Return `true` if any process (including orphaned grandchildren) is still alive in the Job Object.
+    #[cfg(windows)]
+    pub(crate) fn has_live_processes(&self) -> bool {
+        const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS: u32 = 1;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn QueryInformationJobObject(
+                h_job: usize,
+                info_class: u32,
+                info: *mut std::ffi::c_void,
+                info_len: u32,
+                ret_len: *mut u32,
+            ) -> i32;
+        }
+
+        let mut info = JobObjectBasicAccountingInformation::default();
+        let Ok(info_len) =
+            u32::try_from(std::mem::size_of::<JobObjectBasicAccountingInformation>())
+        else {
+            return true;
+        };
+        let mut ret_len = 0_u32;
+        // SAFETY: `self.handle` is a live Job Object and `info`/`ret_len` are valid stack locals.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.handle,
+                JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS,
+                (&raw mut info).cast::<std::ffi::c_void>(),
+                info_len,
+                &raw mut ret_len,
+            )
+        };
+        if ok == 0 {
+            return true;
+        }
+        info.active_processes > 0
+    }
+
+    /// Terminate every process currently assigned to this Job Object.
+    #[cfg(windows)]
+    pub(crate) fn terminate(&self, exit_code: u32) -> bool {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn TerminateJobObject(h_job: usize, exit_code: u32) -> i32;
+        }
+        // SAFETY: `self.handle` is a live Job Object owned by this guard.
+        unsafe { TerminateJobObject(self.handle, exit_code) != 0 }
+    }
+}
+
 /// Reap any remaining process-group descendants after the direct worker child has already been
 /// reaped (e.g., coordinator exited or crashed leaving child trainer subprocesses alive).
-pub(crate) async fn reap_exited_process_group(pid: Option<u32>) -> bool {
+pub(crate) async fn reap_exited_process_group(
+    pid: Option<u32>,
+    job_object: Option<&WorkerJobObject>,
+) -> bool {
+    #[cfg(windows)]
+    if let Some(job) = job_object {
+        if !job.has_live_processes() && pid.is_none_or(|p| !windows_has_live_child_processes(p)) {
+            return true;
+        }
+        let deadline = Instant::now() + REAP_TIMEOUT;
+        let terminated = job.terminate(1);
+        if let Some(raw_pid) = pid
+            && windows_has_live_child_processes(raw_pid)
+        {
+            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
+        }
+        while job.has_live_processes() || pid.is_some_and(windows_has_live_child_processes) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        return terminated || !job.has_live_processes();
+    }
+    #[cfg(not(windows))]
+    let _ = job_object;
     let Some(raw_pid) = pid else {
         return true;
     };
@@ -631,6 +859,7 @@ pub(crate) async fn reap_exited_process_group(pid: Option<u32>) -> bool {
 pub(crate) async fn reap_process_group_graceful(
     pid: Option<u32>,
     child: Child,
+    job_object: Option<&WorkerJobObject>,
     grace: Duration,
 ) -> bool {
     #[cfg(unix)]
@@ -653,15 +882,27 @@ pub(crate) async fn reap_process_group_graceful(
     }
     #[cfg(not(unix))]
     let _ = grace;
-    reap_process_group(pid, child).await
+    reap_process_group(pid, child, job_object).await
 }
 
 /// Force-kill and reap a worker process group, returning `true` only when termination of both the
 /// direct child and any process-group descendants is confirmed within `REAP_TIMEOUT`.
-pub(crate) async fn reap_process_group(pid: Option<u32>, mut child: Child) -> bool {
+pub(crate) async fn reap_process_group(
+    pid: Option<u32>,
+    mut child: Child,
+    job_object: Option<&WorkerJobObject>,
+) -> bool {
     let deadline = Instant::now() + REAP_TIMEOUT;
     #[cfg(windows)]
-    let tree_kill_confirmed = if let Some(raw_pid) = pid {
+    let tree_kill_confirmed = if let Some(job) = job_object {
+        let job_killed = job.terminate(1);
+        if let Some(raw_pid) = pid
+            && windows_has_live_child_processes(raw_pid)
+        {
+            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
+        }
+        job_killed || !job.has_live_processes()
+    } else if let Some(raw_pid) = pid {
         match run_taskkill_bounded_async(raw_pid, deadline).await {
             TaskkillOutcome::Succeeded => true,
             TaskkillOutcome::NotFound => !windows_has_live_child_processes(raw_pid),
@@ -670,6 +911,8 @@ pub(crate) async fn reap_process_group(pid: Option<u32>, mut child: Child) -> bo
     } else {
         true
     };
+    #[cfg(not(windows))]
+    let _ = job_object;
     #[cfg(all(not(unix), not(windows)))]
     let _ = pid;
     #[cfg(unix)]
@@ -706,6 +949,20 @@ pub(crate) async fn reap_process_group(pid: Option<u32>, mut child: Child) -> bo
     {
         if !tree_kill_confirmed {
             return false;
+        }
+        if let Some(job) = job_object {
+            while job.has_live_processes()
+                || pid.is_some_and(|raw_pid| {
+                    windows_process_status(raw_pid) != WindowsPidStatus::Exited
+                        || windows_has_live_child_processes(raw_pid)
+                })
+            {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            return true;
         }
         if let Some(raw_pid) = pid {
             while windows_process_status(raw_pid) != WindowsPidStatus::Exited
@@ -751,5 +1008,44 @@ mod tests {
         if marker.is_some() {
             assert!(!is_recorded_worker_live(Some(my_pid), Some("wrong-marker")));
         }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_job_object_tracks_and_kills_orphaned_grandchild() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ready_file = dir.path().join("grandchild_ready.txt");
+        let script = format!(
+            "import pathlib, subprocess, sys\n\
+             grand = 'import pathlib, time; pathlib.Path(r\"{ready}\").write_text(\"ok\"); time.sleep(60)'\n\
+             child = f'import subprocess, sys; subprocess.Popen([sys.executable, \"-c\", {{grand!r}}])'\n\
+             p = subprocess.Popen([sys.executable, '-c', child])\n\
+             p.wait()\n",
+            ready = ready_file.display()
+        );
+        let mut child = Command::new("python")
+            .args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn coordinator");
+        let pid = child.id();
+        let job = WorkerJobObject::attach_to_child(&child).expect("windows job object");
+        let _ = child.wait().await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready_file.is_file() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(ready_file.is_file(), "grandchild should have started");
+        assert!(
+            job.has_live_processes(),
+            "job object must detect live grandchild after parent and child exited"
+        );
+        assert!(reap_exited_process_group(pid, Some(&job)).await);
+        assert!(
+            !job.has_live_processes(),
+            "job object must have zero active processes after reap"
+        );
     }
 }
