@@ -8,7 +8,7 @@ use std::time::Duration;
 use distill_core::{JobError, JobId, JobPhase, JobRecord, JobSpec, JobStore};
 use tokio::process::Child;
 
-use crate::worker_proc::{reap_process_group, reap_process_group_graceful};
+use crate::worker_proc::{WorkerJobObject, reap_process_group, reap_process_group_graceful};
 
 use super::TrainerSupervisor;
 use super::telemetry::{has_resumable_checkpoint, merge_and_save_cumulative_telemetry};
@@ -50,6 +50,7 @@ impl TrainerSupervisor {
             claim_token: done.claim_token,
             pid: done.pid,
             start_marker: done.start_marker,
+            job_object: done.job_object,
             spec: done.spec,
             exit_status: finished_status,
             worker_log: done.worker_log,
@@ -383,6 +384,7 @@ impl TrainerSupervisor {
         let claim_token = worker.claim_token;
         let pid = worker.pid;
         let start_marker = worker.start_marker;
+        let job_object = worker.job_object;
         let child = worker.child;
         let output_dir = worker.spec.output_dir;
         let (claim_elapsed, claim_peak_temp, claim_peak_power) = worker
@@ -398,6 +400,7 @@ impl TrainerSupervisor {
                 claim_token,
                 pid,
                 start_marker,
+                job_object,
                 child,
                 output_dir,
                 (claim_elapsed, claim_peak_temp, claim_peak_power),
@@ -419,6 +422,7 @@ impl TrainerSupervisor {
         claim_token: Option<String>,
         pid: Option<u32>,
         start_marker: Option<String>,
+        job_object: Option<Arc<WorkerJobObject>>,
         child: Child,
         output_dir: PathBuf,
         telemetry: (f64, Option<u32>, Option<u64>),
@@ -426,9 +430,10 @@ impl TrainerSupervisor {
         wall_limit_secs: Option<u64>,
     ) -> JobId {
         let reaped = if wall_limit_secs.is_some() {
-            reap_process_group_graceful(pid, child, Duration::from_secs(5)).await
+            reap_process_group_graceful(pid, child, job_object.as_deref(), Duration::from_secs(5))
+                .await
         } else {
-            reap_process_group(pid, child).await
+            reap_process_group(pid, child, job_object.as_deref()).await
         };
         let jid_tel = job_id.clone();
         let (claim_elapsed, claim_peak_temp, claim_peak_power) = telemetry;
@@ -482,6 +487,7 @@ impl TrainerSupervisor {
                 job_id.clone(),
                 pid,
                 start_marker,
+                job_object,
                 Some(DeferredPostExit::Transition(preempt_tx)),
             )
             .await;
@@ -499,11 +505,17 @@ impl TrainerSupervisor {
         worker: RunningWorker,
     ) -> Result<(), SupervisorError> {
         drop(worker.watchdog);
-        if reap_process_group(worker.pid, worker.child).await {
+        if reap_process_group(worker.pid, worker.child, worker.job_object.as_deref()).await {
             return Ok(());
         }
-        self.record_unreaped_worker(worker.job_id, worker.pid, worker.start_marker, None)
-            .await;
+        self.record_unreaped_worker(
+            worker.job_id,
+            worker.pid,
+            worker.start_marker,
+            worker.job_object,
+            None,
+        )
+        .await;
         Err(SupervisorError::Busy {
             detail: format!("{id} (worker termination unconfirmed; GPU slot held)"),
         })

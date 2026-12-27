@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::process::Child;
 
+use crate::worker_proc::WorkerJobObject;
+
 use super::telemetry::{LiveRunTelemetry, PersistedRunTelemetry};
 
 pub(super) const INITIAL_SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
@@ -216,6 +218,7 @@ pub(super) struct RunningWorker {
     pub(super) spec: JobSpec,
     pub(super) pid: Option<u32>,
     pub(super) start_marker: Option<String>,
+    pub(super) job_object: Option<Arc<WorkerJobObject>>,
     pub(super) child: Child,
     pub(super) worker_log: Option<(PathBuf, u64)>,
     pub(super) telemetry: Arc<std::sync::Mutex<LiveRunTelemetry>>,
@@ -241,6 +244,7 @@ pub(super) struct UnreapedWorker {
     pub(super) job_id: JobId,
     pub(super) pid: Option<u32>,
     pub(super) start_marker: Option<String>,
+    pub(super) job_object: Option<Arc<WorkerJobObject>>,
     pub(super) deferred: Option<DeferredPostExit>,
 }
 
@@ -249,6 +253,7 @@ pub(super) struct ExitedWorker {
     pub(super) claim_token: Option<String>,
     pub(super) pid: Option<u32>,
     pub(super) start_marker: Option<String>,
+    pub(super) job_object: Option<Arc<WorkerJobObject>>,
     pub(super) spec: JobSpec,
     pub(super) exit_status: std::process::ExitStatus,
     pub(super) worker_log: Option<(PathBuf, u64)>,

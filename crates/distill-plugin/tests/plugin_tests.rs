@@ -112,7 +112,7 @@ fn manifest_declares_model_trainer_observation_status_and_operations() {
         worker_script: "workers/cuda-qlora/worker.py".into(),
         mesh_llm: "mesh-llm".to_string(),
         no_preempt: false,
-        auto_resume_idle_secs: 0,
+        auto_resume_idle_secs: None,
         max_temp_celsius: None,
         min_free_disk_gib: None,
         max_power_mw: None,

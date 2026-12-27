@@ -91,7 +91,7 @@ pub fn build_plugin(
 
     let init_caps = caps;
     let init_settings_sup = supervisor.clone();
-    let cli_auto_resume_idle_secs = args.auto_resume_idle_secs;
+    let cli_auto_resume_idle_secs = args.resolved_auto_resume_idle_secs();
     let on_init_sup = supervisor;
     let on_init_obs = obs_handle.clone();
 

@@ -607,10 +607,44 @@ fn terminate_ephemeral_child(child_lock: &Mutex<Child>) {
     let mut child = child_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if child.try_wait().ok().flatten().is_some() {
+    let leader_exited = child.try_wait().ok().flatten().is_some();
+    let pid = child.id();
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(pid)
+        && pgid > 1
+    {
+        let mut leader_exited = leader_exited;
+        if leader_exited && !crate::worker_proc::unix_pgid_has_live_members(pgid) {
+            return;
+        }
+        // SAFETY: child was spawned with `process_group(0)`, so `-pgid` signals its isolated group.
+        unsafe {
+            let _ = libc::kill(-pgid, libc::SIGTERM);
+        }
+        let grace_end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < grace_end {
+            if !leader_exited && child.try_wait().ok().flatten().is_some() {
+                leader_exited = true;
+            }
+            if leader_exited && !crate::worker_proc::unix_pgid_has_live_members(pgid) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: child was spawned with `process_group(0)`, so `-pgid` signals its isolated group.
+        unsafe {
+            let _ = libc::kill(-pgid, libc::SIGKILL);
+        }
+        if !leader_exited {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let kill_end = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < kill_end && crate::worker_proc::unix_pgid_has_live_members(pgid) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         return;
     }
-    let pid = child.id();
     #[cfg(windows)]
     {
         let _ = Command::new("taskkill")
@@ -620,28 +654,10 @@ fn terminate_ephemeral_child(child_lock: &Mutex<Child>) {
             .stderr(Stdio::null())
             .status();
     }
-    #[cfg(unix)]
-    if let Ok(pgid) = libc::pid_t::try_from(pid)
-        && pgid > 1
-    {
-        // SAFETY: child was spawned with `process_group(0)`, so `-pgid` signals its isolated group.
-        unsafe {
-            let _ = libc::kill(-pgid, libc::SIGTERM);
-        }
-        let grace_end = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < grace_end {
-            if child.try_wait().ok().flatten().is_some() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        // SAFETY: child was spawned with `process_group(0)`, so `-pgid` signals its isolated group.
-        unsafe {
-            let _ = libc::kill(-pgid, libc::SIGKILL);
-        }
+    if !leader_exited {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 struct EphemeralEvalServerGuard {
@@ -868,6 +884,22 @@ fn spawn_ephemeral_eval_server(
     Ok((guard, base_url, served_model_id))
 }
 
+fn check_ephemeral_interrupt(
+    preempt_flag: &AtomicBool,
+    stop_flag: &AtomicBool,
+) -> Option<PostTrainOutcome> {
+    if preempt_flag.load(Ordering::Relaxed) {
+        Some(PostTrainOutcome::Preempted {
+            detail: "preempted ephemeral GGUF evaluation server for incoming local inference"
+                .to_string(),
+        })
+    } else if stop_flag.load(Ordering::Relaxed) {
+        Some(PostTrainOutcome::Superseded)
+    } else {
+        None
+    }
+}
+
 fn wait_for_ephemeral_eval_ready(
     guard: &EphemeralEvalServerGuard,
     mesh_llm_bin: &str,
@@ -886,16 +918,13 @@ fn wait_for_ephemeral_eval_ready(
 
     let deadline = Instant::now() + AUTO_SERVE_READY_TIMEOUT;
     loop {
-        if preempt_flag.load(Ordering::Relaxed) {
-            return Err(PostTrainOutcome::Preempted {
-                detail: "preempted ephemeral GGUF evaluation server for incoming local inference"
-                    .to_string(),
-            });
-        }
-        if stop_flag.load(Ordering::Relaxed) {
-            return Err(PostTrainOutcome::Superseded);
+        if let Some(outcome) = check_ephemeral_interrupt(preempt_flag, stop_flag) {
+            return Err(outcome);
         }
         if let Ok(Some(status)) = guard.try_wait() {
+            if let Some(outcome) = check_ephemeral_interrupt(preempt_flag, stop_flag) {
+                return Err(outcome);
+            }
             return Err(PostTrainOutcome::Failed {
                 detail: format!(
                     "ephemeral `{mesh_llm_bin} serve` exited early with {status} (see {})",
@@ -918,6 +947,9 @@ fn wait_for_ephemeral_eval_ready(
             return Ok(model_id.to_string());
         }
         if Instant::now() >= deadline {
+            if let Some(outcome) = check_ephemeral_interrupt(preempt_flag, stop_flag) {
+                return Err(outcome);
+            }
             return Err(PostTrainOutcome::Failed {
                 detail: format!(
                     "timed out waiting for ephemeral `{mesh_llm_bin} serve` on {models_url} (see {})",
@@ -1632,4 +1664,66 @@ where
         preempt_flag,
         &on_progress,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_ephemeral_interrupt_prioritizes_preemption_over_superseded() {
+        let preempt = AtomicBool::new(false);
+        let stop = AtomicBool::new(false);
+        assert!(check_ephemeral_interrupt(&preempt, &stop).is_none());
+
+        stop.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            check_ephemeral_interrupt(&preempt, &stop),
+            Some(PostTrainOutcome::Superseded)
+        ));
+
+        preempt.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            check_ephemeral_interrupt(&preempt, &stop),
+            Some(PostTrainOutcome::Preempted { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminate_ephemeral_child_kills_sigterm_ignoring_descendant_after_leader_exits() {
+        use std::os::unix::process::CommandExt as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ready = dir.path().join("child_ready");
+        let script = format!("trap '' TERM; touch '{}'; sleep 60 &", ready.display());
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+        let child = cmd.spawn().expect("spawn sh leader");
+        let pgid = libc::pid_t::try_from(child.id()).expect("valid pgid");
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !ready.is_file() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ready.is_file(), "background descendant should have started");
+
+        // Wait briefly so the leader `sh` exits while `sleep 60` (ignoring SIGTERM) remains in the process group.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            crate::worker_proc::unix_pgid_has_live_members(pgid),
+            "descendant should still be alive in process group before cleanup"
+        );
+
+        let lock = Mutex::new(child);
+        terminate_ephemeral_child(&lock);
+        assert!(
+            !crate::worker_proc::unix_pgid_has_live_members(pgid),
+            "terminate_ephemeral_child must SIGKILL remaining process-group descendants even after leader exits"
+        );
+    }
 }

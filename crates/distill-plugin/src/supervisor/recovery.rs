@@ -10,7 +10,7 @@ use distill_core::{JobError, JobId, JobPhase, JobRecord};
 
 use crate::worker_log::read_worker_error_tail;
 use crate::worker_proc::{
-    TerminationOutcome, reap_exited_process_group, terminate_recorded_worker_group,
+    TerminationOutcome, WorkerJobObject, reap_exited_process_group, terminate_recorded_worker_group,
 };
 
 use super::{
@@ -29,7 +29,7 @@ impl TrainerSupervisor {
         let Some(ref unreaped) = guard.unreaped_worker else {
             return false;
         };
-        if unreaped.deferred.is_none() && unreaped.pid.is_none() {
+        if unreaped.deferred.is_none() && unreaped.pid.is_none() && unreaped.job_object.is_none() {
             guard.unreaped_worker = None;
             return false;
         }
@@ -41,6 +41,7 @@ impl TrainerSupervisor {
         job_id: JobId,
         pid: Option<u32>,
         start_marker: Option<String>,
+        job_object: Option<Arc<WorkerJobObject>>,
         deferred: Option<DeferredPostExit>,
     ) {
         let spawn_reaper = {
@@ -49,6 +50,7 @@ impl TrainerSupervisor {
                 job_id,
                 pid,
                 start_marker,
+                job_object,
                 deferred,
             });
             if guard.recovery_loops.unreaped_reaper {
@@ -96,18 +98,22 @@ impl TrainerSupervisor {
         let Some(unreaped) = snapshot else {
             return;
         };
-        let exited = match unreaped.pid {
-            None => true,
-            Some(pid) => {
-                let marker = unreaped.start_marker.clone();
-                tokio::task::spawn_blocking(move || {
-                    matches!(
-                        terminate_recorded_worker_group(pid, marker.as_deref()),
-                        Ok(TerminationOutcome::Terminated | TerminationOutcome::AlreadyExited)
-                    )
-                })
-                .await
-                .unwrap_or(false)
+        let exited = if unreaped.job_object.is_some() {
+            reap_exited_process_group(unreaped.pid, unreaped.job_object.as_deref()).await
+        } else {
+            match unreaped.pid {
+                None => true,
+                Some(pid) => {
+                    let marker = unreaped.start_marker.clone();
+                    tokio::task::spawn_blocking(move || {
+                        matches!(
+                            terminate_recorded_worker_group(pid, marker.as_deref()),
+                            Ok(TerminationOutcome::Terminated | TerminationOutcome::AlreadyExited)
+                        )
+                    })
+                    .await
+                    .unwrap_or(false)
+                }
             }
         };
         if !exited {
@@ -423,13 +429,14 @@ impl TrainerSupervisor {
             claim_token,
             pid,
             start_marker,
+            job_object,
             spec,
             exit_status,
             worker_log,
             telemetry,
             post_train_ctrl,
         } = exited;
-        let group_exited = reap_exited_process_group(pid).await;
+        let group_exited = reap_exited_process_group(pid, job_object.as_deref()).await;
         let cumulative =
             Self::persist_claim_telemetry(spec.output_dir.clone(), job_id.clone(), &telemetry)
                 .await;
@@ -454,8 +461,14 @@ impl TrainerSupervisor {
                     is_rollback: false,
                 })
             };
-            self.record_unreaped_worker(job_id.clone(), pid, start_marker, Some(deferred))
-                .await;
+            self.record_unreaped_worker(
+                job_id.clone(),
+                pid,
+                start_marker,
+                job_object,
+                Some(deferred),
+            )
+            .await;
             self.clear_finalizing(&job_id).await;
             return;
         }
