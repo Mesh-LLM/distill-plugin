@@ -1,0 +1,353 @@
+//! Strongly-typed job identifiers, errors, phases, recipes, and post-train pipeline specs.
+
+use std::fmt;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use uuid::Uuid;
+
+/// Strongly-typed identifier for a distillation/training job.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct JobId(String);
+
+impl JobId {
+    /// Generate a fresh random job identifier (`job-<uuid>`).
+    #[must_use]
+    pub fn generate() -> Self {
+        Self(format!("job-{}", Uuid::new_v4()))
+    }
+
+    /// Parse and validate a non-empty safe filename job identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JobError::InvalidId`] if the ID is empty or contains path separators.
+    pub fn try_new(raw: impl Into<String>) -> Result<Self, JobError> {
+        let s = raw.into();
+        if s.trim().is_empty()
+            || s.contains('/')
+            || s.contains('\\')
+            || s.contains("..")
+            || !s
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(JobError::InvalidId(s));
+        }
+        Ok(Self(s))
+    }
+
+    /// Borrow the underlying string slice.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Consume the identifier and return the owned inner [`String`].
+    #[must_use]
+    pub fn into_inner(self) -> String {
+        self.0
+    }
+}
+
+impl AsRef<str> for JobId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<JobId> for String {
+    fn from(id: JobId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for JobId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for JobId {
+    type Err = JobError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::try_new(s)
+    }
+}
+
+impl TryFrom<String> for JobId {
+    type Error = JobError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+impl TryFrom<&str> for JobId {
+    type Error = JobError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::try_new(value)
+    }
+}
+
+/// Errors produced by [`super::JobStore`] and job state transitions.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum JobError {
+    /// Job identifier was empty or contained unsafe path characters.
+    #[error("invalid job id {0:?}")]
+    InvalidId(String),
+    /// No job record existed on disk for the given [`JobId`].
+    #[error("job {0} not found")]
+    NotFound(JobId),
+    /// Attempted to move a job out of a terminal [`JobPhase`].
+    #[error("invalid state transition for {id}: {from} -> {to}")]
+    InvalidTransition {
+        /// Target job ID.
+        id: JobId,
+        /// Current persisted phase.
+        from: JobPhase,
+        /// Requested destination phase.
+        to: JobPhase,
+    },
+    /// Attempted to claim a job for execution from a non-startable phase (e.g. already `RunningSft` or terminal).
+    #[error("job {id} cannot be claimed for execution from phase {phase}")]
+    NotStartable {
+        /// Target job ID.
+        id: JobId,
+        /// Current persisted phase.
+        phase: JobPhase,
+    },
+    /// Job specification contained invalid or non-finite hyperparameters.
+    #[error("invalid job specification: {0}")]
+    InvalidSpec(String),
+    /// Persisted job record ID did not match its filename.
+    #[error("job record ID mismatch in {path}: expected {expected}, found {found}")]
+    MismatchedId {
+        /// Path of the mismatched JSON record.
+        path: String,
+        /// Expected [`JobId`].
+        expected: JobId,
+        /// Deserialized [`JobId`] inside the file.
+        found: JobId,
+    },
+    /// Filesystem read, write, sync, or rename error before the destination record changed.
+    #[error("job store I/O failed on {path}: {source}")]
+    Io {
+        /// Path that failed I/O.
+        path: String,
+        /// Underlying OS error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Atomic rename committed the new record on disk, but syncing the containing directory failed.
+    #[error("job record committed at {path}, but directory sync failed: {source}")]
+    SyncAfterCommit {
+        /// Directory path whose `sync_all` failed after rename.
+        path: String,
+        /// Underlying OS error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Malformed job JSON record at a known path.
+    #[error("malformed job record {path}: {source}")]
+    RecordJson {
+        /// Path of the malformed JSON record.
+        path: String,
+        /// Underlying JSON parser error.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// Unserializable job JSON payload.
+    #[error("job JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl JobError {
+    /// Whether the underlying `fs::rename` already made the updated record visible on disk.
+    #[must_use]
+    pub const fn is_committed(&self) -> bool {
+        matches!(self, Self::SyncAfterCommit { .. })
+    }
+}
+
+/// Lifecycle phases of a bounded local fine-tuning job (`#1923`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobPhase {
+    /// Persisted and awaiting idle-GPU admission.
+    Planned,
+    /// Stage 1 `QLoRA` SFT worker subprocess is actively running.
+    RunningSft,
+    /// Stage 2 `#3298` worker-draft DPO subprocess is actively running.
+    RunningDpo,
+    /// Converting and quantizing fused `SafeTensors` into GGUF.
+    ExportingGguf,
+    /// Grading candidate GGUF against held-out `eval` and `control` splits.
+    EvaluatingGate,
+    /// Passed Go/No-Go gate (or training completed cleanly).
+    Succeeded,
+    /// Reaped mid-run to yield VRAM to incoming local inference; eligible to resume.
+    Preempted,
+    /// Explicitly cancelled by the operator.
+    Cancelled,
+    /// Completed training/export but failed the `#2575` Go/No-Go gate.
+    RejectedByGate,
+    /// Worker subprocess or export pipeline exited with an error.
+    Failed,
+}
+
+impl JobPhase {
+    /// Canonical `snake_case` phase name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::RunningSft => "running_sft",
+            Self::RunningDpo => "running_dpo",
+            Self::ExportingGguf => "exporting_gguf",
+            Self::EvaluatingGate => "evaluating_gate",
+            Self::Succeeded => "succeeded",
+            Self::Preempted => "preempted",
+            Self::Cancelled => "cancelled",
+            Self::RejectedByGate => "rejected_by_gate",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Whether the job has reached a terminal state (unless resumed from `Preempted`).
+    #[must_use]
+    pub const fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Succeeded | Self::Cancelled | Self::RejectedByGate | Self::Failed
+        )
+    }
+
+    /// Whether a GPU subprocess may actively hold VRAM in this phase.
+    #[must_use]
+    pub const fn is_running(self) -> bool {
+        matches!(
+            self,
+            Self::RunningSft | Self::RunningDpo | Self::ExportingGguf | Self::EvaluatingGate
+        )
+    }
+}
+
+impl fmt::Display for JobPhase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// `llama.cpp` converter and quantizer paths for [`PostTrainQuantizeSpec`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LlamaCppExportSpec {
+    /// Python executable running `convert_hf_to_gguf.py`.
+    pub python_bin: PathBuf,
+    /// Path to `convert_hf_to_gguf.py`.
+    pub convert_script: PathBuf,
+    /// Path to `llama-quantize`.
+    pub quantize_bin: PathBuf,
+}
+
+/// Post-training GGUF conversion and quantization settings (`JobPhase::ExportingGguf`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostTrainQuantizeSpec {
+    /// Optional binary name or path for `skippy-quantize` (defaults to `"skippy-quantize"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skippy_quantize_bin: Option<PathBuf>,
+    /// Optional `llama.cpp` backend override (`convert_hf_to_gguf.py` + `llama-quantize`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llama_cpp: Option<LlamaCppExportSpec>,
+}
+
+/// Post-export `#2575` Go/No-Go evaluation and atomic slot promotion settings (`JobPhase::EvaluatingGate`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostTrainPromoteSpec {
+    /// Base model evaluation report JSON (`eval-base.json`).
+    pub base_report_path: PathBuf,
+    /// Pre-computed tuned evaluation report JSON (used when `eval_base_url` is omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuned_report_path: Option<PathBuf>,
+    /// Optional live `OpenAI`-compatible `/v1` endpoint URL serving the newly quantized GGUF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_base_url: Option<String>,
+    /// Spawn a temporary local `mesh-llm serve --local-model-only --gguf <candidate>` server on an
+    /// ephemeral loopback port for hands-free `#2575` gate evaluation (mutually exclusive with
+    /// `eval_base_url` and `tuned_report_path`).
+    #[serde(default)]
+    pub auto_serve: bool,
+    /// Optional `mesh-llm` binary override for `auto_serve` (CLI-only; ignored over plugin IPC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh_llm_bin: Option<PathBuf>,
+    /// Benchmark `tasks.jsonl` path required when grading `eval_base_url` or `auto_serve`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks_path: Option<PathBuf>,
+    /// Optional model identifier sent in live evaluation requests (defaults to `base_model`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_model: Option<String>,
+    /// Optional context window size (`--ctx-size`) for `auto_serve` evaluation (default: `max_seq_len` clamped to `2048..=4096`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eval_ctx_size: Option<u32>,
+    /// Destination promotion slot directory receiving `active.json`.
+    pub slot_dir: PathBuf,
+}
+
+/// Optional automated post-training `ExportingGguf` -> `EvaluatingGate` -> `Promoted` pipeline.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostTrainPipeline {
+    /// Convert and quantize `output_dir/export/fused-safetensors` into a verified GGUF file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantize: Option<PostTrainQuantizeSpec>,
+    /// Evaluate or compare against `base_report_path` and promote into `slot_dir` on `GO`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promote: Option<PostTrainPromoteSpec>,
+}
+
+/// Typed training recipe declared in [`super::JobSpec`] (`#1923`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrainRecipe {
+    /// Supervised `LoRA`/`QLoRA` fine-tuning (`train_sft_path` only).
+    #[default]
+    SftLora,
+    /// Two-stage `LoRA`/`QLoRA` SFT followed by `#3298` DPO preference refinement.
+    SftDpoLora,
+}
+
+impl TrainRecipe {
+    /// Canonical kebab-case recipe name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SftLora => "sft-lora",
+            Self::SftDpoLora => "sft-dpo-lora",
+        }
+    }
+}
+
+impl fmt::Display for TrainRecipe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for TrainRecipe {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "sft-lora" | "sft_lora" => Ok(Self::SftLora),
+            "sft-dpo-lora" | "sft_dpo_lora" => Ok(Self::SftDpoLora),
+            other => Err(format!(
+                "invalid recipe {other:?} (expected 'sft-lora' or 'sft-dpo-lora')"
+            )),
+        }
+    }
+}
