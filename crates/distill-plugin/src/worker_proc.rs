@@ -796,16 +796,22 @@ pub(crate) async fn reap_exited_process_group(
         }
         let deadline = Instant::now() + REAP_TIMEOUT;
         let terminated = job.terminate(1);
-        if let Some(raw_pid) = pid
-            && windows_has_live_child_processes(raw_pid)
-        {
-            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
-        }
-        while job.has_live_processes() || pid.is_some_and(windows_has_live_child_processes) {
+        while job.has_live_processes() {
             if Instant::now() >= deadline {
                 return false;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        if let Some(raw_pid) = pid
+            && windows_has_live_child_processes(raw_pid)
+        {
+            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
+            while windows_has_live_child_processes(raw_pid) {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
         return terminated || !job.has_live_processes();
     }
@@ -896,11 +902,6 @@ pub(crate) async fn reap_process_group(
     #[cfg(windows)]
     let tree_kill_confirmed = if let Some(job) = job_object {
         let job_killed = job.terminate(1);
-        if let Some(raw_pid) = pid
-            && windows_has_live_child_processes(raw_pid)
-        {
-            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
-        }
         job_killed || !job.has_live_processes()
     } else if let Some(raw_pid) = pid {
         match run_taskkill_bounded_async(raw_pid, deadline).await {
@@ -954,13 +955,23 @@ pub(crate) async fn reap_process_group(
             while job.has_live_processes()
                 || pid.is_some_and(|raw_pid| {
                     windows_process_status(raw_pid) != WindowsPidStatus::Exited
-                        || windows_has_live_child_processes(raw_pid)
                 })
             {
                 if Instant::now() >= deadline {
                     return false;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            if let Some(raw_pid) = pid
+                && windows_has_live_child_processes(raw_pid)
+            {
+                let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
+                while windows_has_live_child_processes(raw_pid) {
+                    if Instant::now() >= deadline {
+                        return false;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
             }
             return true;
         }
