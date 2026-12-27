@@ -285,10 +285,35 @@ fn verify_candidate_on_models_endpoint(
 
 /// Evaluate all tasks matching `opts.splits` against `opts.base_url` and return an [`EvalReport`].
 ///
+/// When `opts.model_gguf` is provided, verifies via `GET {base_url}/models` and per-response
+/// metadata that the endpoint is actually serving that candidate GGUF before stamping
+/// `model_sha256` onto the report.
+///
 /// # Errors
 ///
-/// Returns [`EvalClientError`] if the URL is invalid, tasks cannot be loaded, or an HTTP call fails.
+/// Returns [`EvalClientError`] if the URL is invalid, candidate identity verification fails,
+/// tasks cannot be loaded, or an HTTP call fails.
 pub fn evaluate_endpoint(opts: &GradeEndpointOptions<'_>) -> Result<EvalReport, EvalClientError> {
+    if let Some(gguf_path) = opts.model_gguf {
+        let expected_sha =
+            distill_core::sha256_file(gguf_path).map_err(|source| EvalClientError::Io {
+                path: gguf_path.display().to_string(),
+                source,
+            })?;
+        let candidate_stem = gguf_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(opts.model);
+        let cancel = AtomicBool::new(false);
+        return evaluate_verified_candidate_endpoint(
+            opts,
+            candidate_stem,
+            gguf_path,
+            &expected_sha,
+            &cancel,
+        );
+    }
     evaluate_endpoint_internal(opts, None, None, None)
 }
 

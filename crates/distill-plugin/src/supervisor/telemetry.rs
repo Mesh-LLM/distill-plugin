@@ -15,17 +15,25 @@ pub(super) struct PersistedRunTelemetry {
     pub(super) peak_power_mw: Option<u64>,
 }
 
+fn per_job_telemetry_path(output_dir: &Path, job_id: &JobId) -> std::path::PathBuf {
+    output_dir.join(format!(".run-telemetry-{}.json", job_id.as_str()))
+}
+
+fn read_telemetry_file(path: &Path, job_id: &JobId) -> Option<PersistedRunTelemetry> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()) {
+        return None;
+    }
+    let raw = std::fs::read_to_string(path).ok()?;
+    let parsed: PersistedRunTelemetry = serde_json::from_str(&raw).ok()?;
+    (parsed.job_id == job_id.as_str()).then_some(parsed)
+}
+
 pub(super) fn load_cumulative_telemetry(
     output_dir: &Path,
     job_id: &JobId,
 ) -> Option<PersistedRunTelemetry> {
-    let path = output_dir.join(".run-telemetry.json");
-    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
-        return None;
-    }
-    let raw = std::fs::read_to_string(&path).ok()?;
-    let parsed: PersistedRunTelemetry = serde_json::from_str(&raw).ok()?;
-    (parsed.job_id == job_id.as_str()).then_some(parsed)
+    read_telemetry_file(&per_job_telemetry_path(output_dir, job_id), job_id)
+        .or_else(|| read_telemetry_file(&output_dir.join(".run-telemetry.json"), job_id))
 }
 
 pub(super) fn merge_and_save_cumulative_telemetry(
@@ -34,7 +42,7 @@ pub(super) fn merge_and_save_cumulative_telemetry(
     claim_elapsed_secs: f64,
     claim_peak_temp: Option<u32>,
     claim_peak_power: Option<u64>,
-) -> PersistedRunTelemetry {
+) -> Result<PersistedRunTelemetry, (PersistedRunTelemetry, std::io::Error)> {
     let prev = load_cumulative_telemetry(output_dir, job_id).unwrap_or(PersistedRunTelemetry {
         job_id: job_id.to_string(),
         elapsed_secs: 0.0,
@@ -58,9 +66,10 @@ pub(super) fn merge_and_save_cumulative_telemetry(
             (a, b) => a.or(b),
         },
     };
-    if std::fs::create_dir_all(output_dir).is_ok()
-        && let Ok(bytes) = serde_json::to_vec_pretty(&merged)
-    {
+    let save_res = (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(output_dir)?;
+        let bytes = serde_json::to_vec_pretty(&merged)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let tmp = output_dir.join(format!(".run-telemetry.{}.tmp", uuid::Uuid::new_v4()));
         let mut opts = std::fs::OpenOptions::new();
         opts.create_new(true).write(true);
@@ -69,16 +78,28 @@ pub(super) fn merge_and_save_cumulative_telemetry(
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        if let Ok(mut f) = opts.open(&tmp) {
+        let write_sync = (|| -> std::io::Result<()> {
             use std::io::Write;
-            if f.write_all(&bytes).is_ok() && f.sync_all().is_ok() {
-                let _ = std::fs::rename(&tmp, output_dir.join(".run-telemetry.json"));
-            } else {
-                let _ = std::fs::remove_file(&tmp);
-            }
+            let mut f = opts.open(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            Ok(())
+        })();
+        if let Err(err) = write_sync {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
         }
+        let dest = per_job_telemetry_path(output_dir, job_id);
+        if let Err(err) = std::fs::rename(&tmp, &dest) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
+        }
+        Ok(())
+    })();
+    match save_res {
+        Ok(()) => Ok(merged),
+        Err(err) => Err((merged, err)),
     }
-    merged
 }
 
 pub(super) fn has_resumable_checkpoint(output_dir: &Path) -> bool {

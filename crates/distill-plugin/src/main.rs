@@ -42,6 +42,7 @@ use mesh_distill::post_train::{PostTrainOptions, build_post_train_pipeline, prom
 use mesh_distill::setup_worker::{SetupWorkerOptions, execute_setup_worker};
 use mesh_distill::supervisor::{PreemptPolicy, TrainerSupervisor, terminate_recorded_worker_group};
 use mesh_distill::worker_log::read_job_logs;
+use mesh_distill::worker_proc::is_recorded_worker_live;
 
 fn load_report(path: &Path) -> Result<EvalReport> {
     let raw = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
@@ -751,11 +752,25 @@ fn run_job_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: JobCmd) -> R
                         format!("failed terminating worker group {pgid} for job {id}")
                     })?;
                 }
-                store.transition(
-                    &id,
-                    JobPhase::Cancelled,
-                    Some("cancelled via CLI".to_string()),
-                )?
+                let live_external_owner = pending.owner_pid.is_some_and(|owner| {
+                    owner != std::process::id()
+                        && is_recorded_worker_live(
+                            Some(owner),
+                            pending.owner_start_marker.as_deref(),
+                        )
+                });
+                if live_external_owner {
+                    // Leave cancel_requested = true intact so the live owning supervisor
+                    // (e.g. running post-training GGUF conversion or finalizing the worker)
+                    // stops cleanly and records terminal Cancelled itself.
+                    pending
+                } else {
+                    store.transition(
+                        &id,
+                        JobPhase::Cancelled,
+                        Some("cancelled via CLI".to_string()),
+                    )?
+                }
             };
             println!("{}", serde_json::to_string_pretty(&rec)?);
             Ok(())
@@ -939,19 +954,38 @@ fn run_standalone_job(
     let store = store.clone();
     rt.block_on(async move {
         let sup = build_standalone_supervisor(store, plugin_args).await;
-        let _ = sup.start_job(&id).await?;
-        let sup_for_settle = sup.clone();
-        let id_for_settle = id.clone();
-        let mut settle_task =
-            tokio::spawn(async move { sup_for_settle.wait_until_settled(&id_for_settle).await });
-        let final_rec = tokio::select! {
-            settled = &mut settle_task => settled.context("join settlement task")??,
-            sig = tokio::signal::ctrl_c() => {
-                sig.context("listen for Ctrl-C during standalone job run")?;
+        // Install the Ctrl-C handler before start_job spawns the worker process group so a
+        // SIGINT during startup cannot orphan the worker.
+        let ctrl_c = tokio::signal::ctrl_c();
+        tokio::pin!(ctrl_c);
+        let started = tokio::select! {
+            biased;
+            sig = &mut ctrl_c => {
+                sig.context("listen for Ctrl-C during standalone job startup")?;
                 let _ = sup.preempt_active("interrupted by Ctrl-C").await;
                 sup.shutdown().await;
-                settle_task.await.context("join settlement task after Ctrl-C")??
+                None
             }
+            res = sup.start_job(&id) => Some(res?),
+        };
+        let final_rec = if started.is_some() {
+            let sup_for_settle = sup.clone();
+            let id_for_settle = id.clone();
+            let mut settle_task =
+                tokio::spawn(
+                    async move { sup_for_settle.wait_until_settled(&id_for_settle).await },
+                );
+            tokio::select! {
+                settled = &mut settle_task => settled.context("join settlement task")??,
+                sig = &mut ctrl_c => {
+                    sig.context("listen for Ctrl-C during standalone job run")?;
+                    let _ = sup.preempt_active("interrupted by Ctrl-C").await;
+                    sup.shutdown().await;
+                    settle_task.await.context("join settlement task after Ctrl-C")??
+                }
+            }
+        } else {
+            sup.wait_until_settled(&id).await?
         };
         println!("{}", serde_json::to_string_pretty(&final_rec)?);
         if final_rec.phase != JobPhase::Succeeded {

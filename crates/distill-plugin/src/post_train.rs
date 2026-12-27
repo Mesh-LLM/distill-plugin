@@ -570,10 +570,13 @@ fn open_ephemeral_server_log(log_path: &Path) -> Result<(fs::File, fs::File), Po
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(meta) = fs::symlink_metadata(log_path)
-        && meta.file_type().is_symlink()
+        && !meta.file_type().is_file()
     {
         return Err(PostTrainOutcome::Failed {
-            detail: format!("refusing symlinked eval server log {}", log_path.display()),
+            detail: format!(
+                "refusing non-regular eval server log {}",
+                log_path.display()
+            ),
         });
     }
     let mut log_opts = fs::OpenOptions::new();
@@ -581,7 +584,9 @@ fn open_ephemeral_server_log(log_path: &Path) -> Result<(fs::File, fs::File), Po
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        log_opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        log_opts
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let log_file = log_opts
         .open(log_path)
@@ -591,6 +596,22 @@ fn open_ephemeral_server_log(log_path: &Path) -> Result<(fs::File, fs::File), Po
                 log_path.display()
             ),
         })?;
+    let opened_meta = log_file
+        .metadata()
+        .map_err(|err| PostTrainOutcome::Failed {
+            detail: format!(
+                "failed inspecting eval server log {}: {err}",
+                log_path.display()
+            ),
+        })?;
+    if !opened_meta.file_type().is_file() {
+        return Err(PostTrainOutcome::Failed {
+            detail: format!(
+                "refusing non-regular opened eval server log {}",
+                log_path.display()
+            ),
+        });
+    }
     let stderr_file = log_file
         .try_clone()
         .map_err(|err| PostTrainOutcome::Failed {

@@ -182,6 +182,10 @@ impl TrainerSupervisor {
                 guard.unreaped_worker = None;
                 guard.finalizing.insert(job_id.clone());
                 if let Some(ref ctrl) = cont.post_train_ctrl {
+                    if guard.shutting_down {
+                        ctrl.cancel_flag
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
                     guard
                         .post_train_cancels
                         .insert(job_id.clone(), ctrl.clone());
@@ -375,15 +379,24 @@ impl TrainerSupervisor {
     ) -> PersistedRunTelemetry {
         let (claim_elapsed, claim_peak_temp, claim_peak_power) =
             telemetry.lock().map_or((0.0, None, None), |t| t.snapshot());
+        let jid_for_log = job_id.clone();
         let jid_fallback = job_id.to_string();
         tokio::task::spawn_blocking(move || {
-            merge_and_save_cumulative_telemetry(
+            match merge_and_save_cumulative_telemetry(
                 &output_dir,
                 &job_id,
                 claim_elapsed,
                 claim_peak_temp,
                 claim_peak_power,
-            )
+            ) {
+                Ok(merged) => merged,
+                Err((merged, err)) => {
+                    tracing::error!(
+                        "failed persisting cumulative telemetry for {jid_for_log}: {err}"
+                    );
+                    merged
+                }
+            }
         })
         .await
         .unwrap_or(PersistedRunTelemetry {

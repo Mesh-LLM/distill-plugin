@@ -432,19 +432,26 @@ impl TrainerSupervisor {
         };
         let jid_tel = job_id.clone();
         let (claim_elapsed, claim_peak_temp, claim_peak_power) = telemetry;
-        let has_ckpt = tokio::task::spawn_blocking(move || {
-            merge_and_save_cumulative_telemetry(
+        let (has_ckpt, tel_err) = tokio::task::spawn_blocking(move || {
+            let save_err = merge_and_save_cumulative_telemetry(
                 &output_dir,
                 &jid_tel,
                 claim_elapsed,
                 claim_peak_temp,
                 claim_peak_power,
-            );
-            has_resumable_checkpoint(&output_dir)
+            )
+            .err()
+            .map(|(_, err)| err.to_string());
+            (has_resumable_checkpoint(&output_dir), save_err)
         })
         .await
-        .unwrap_or(false);
-        let final_detail = if let Some(limit) = wall_limit_secs {
+        .unwrap_or((false, Some("telemetry task join failed".to_string())));
+        if let Some(ref err) = tel_err {
+            tracing::error!(
+                "failed persisting cumulative telemetry during preemption for {job_id}: {err}"
+            );
+        }
+        let mut final_detail = if let Some(limit) = wall_limit_secs {
             if has_ckpt {
                 format!("wall-time budget ({limit}s) reached; checkpoint available for resume")
             } else {
@@ -455,6 +462,10 @@ impl TrainerSupervisor {
         } else {
             reason_owned
         };
+        if let Some(ref err) = tel_err {
+            use std::fmt::Write as _;
+            let _ = write!(final_detail, " (telemetry persistence failed: {err})");
+        }
         let preempt_tx = PendingTransition {
             claim_token,
             phase: JobPhase::Preempted,
@@ -641,5 +652,16 @@ impl TrainerSupervisor {
             notified.await;
         }
         self.drain_unreaped_for_shutdown().await;
+        // Re-wait for any deferred post-training continuation started while draining unreaped workers.
+        loop {
+            let notified = self.finalizing_notify.notified();
+            {
+                let guard = self.inner.lock().await;
+                if guard.finalizing.is_empty() && guard.running.is_none() {
+                    break;
+                }
+            }
+            notified.await;
+        }
     }
 }
