@@ -271,6 +271,221 @@ class ActivePythonTrainerTests(unittest.TestCase):
         )
         self.assertEqual(train_dpo._dpo_max_prompt_kwarg(_NewDpoConfig), {})
 
+    def test_train_lora_rejects_invalid_message_contents_and_non_assistant_final(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = [
+                (
+                    "two_users.jsonl",
+                    '{"messages":[{"role":"user","content":"a"},{"role":"user","content":"b"}]}\n',
+                ),
+                (
+                    "non_dict_msg.jsonl",
+                    '{"messages":["not-a-dict",{"role":"assistant","content":"ok"}]}\n',
+                ),
+                (
+                    "non_str_content.jsonl",
+                    '{"messages":[{"role":"user","content":123},{"role":"assistant","content":"ok"}]}\n',
+                ),
+                (
+                    "empty_final_assistant.jsonl",
+                    '{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"   "}]}\n',
+                ),
+            ]
+            for name, payload in cases:
+                p = root / name
+                p.write_text(payload, encoding="utf-8")
+                with self.assertRaises(ValueError, msg=name):
+                    train_lora._count_jsonl_rows(p)
+                with self.assertRaises(ValueError, msg=f"dry-run {name}"):
+                    train_lora.main(
+                        [
+                            "--train-file",
+                            str(p),
+                            "--output-dir",
+                            str(root / "out"),
+                            "--dry-run",
+                        ]
+                    )
+
+    def test_dpo_adapter_kwargs_and_frozen_reference_adapter_loading(self) -> None:
+        class _AdapterDpoConfig:
+            def __init__(
+                self,
+                model_adapter_name: str | None = None,
+                ref_adapter_name: str | None = None,
+            ) -> None:
+                self.model_adapter_name = model_adapter_name
+                self.ref_adapter_name = ref_adapter_name
+
+        self.assertEqual(
+            train_dpo._dpo_adapter_kwargs(_AdapterDpoConfig),
+            {"model_adapter_name": "default", "ref_adapter_name": "reference"},
+        )
+
+        class _FakePeftModel:
+            def __init__(self) -> None:
+                self.loaded: list[tuple[str, str, bool]] = []
+                self.active: str | None = "default"
+                self.peft_config: dict[str, object] = {"default": object()}
+
+            @classmethod
+            def from_pretrained(
+                cls, _base: object, path: str, *, is_trainable: bool = False
+            ) -> _FakePeftModel:
+                inst = cls()
+                inst.loaded.append((path, "default", is_trainable))
+                return inst
+
+            def load_adapter(
+                self, path: str, *, adapter_name: str, is_trainable: bool = False
+            ) -> None:
+                self.loaded.append((path, adapter_name, is_trainable))
+                self.peft_config[adapter_name] = object()
+
+            def set_adapter(self, adapter_name: str) -> None:
+                self.active = adapter_name
+
+        class _FakeAutoModel:
+            @classmethod
+            def from_pretrained(cls, *_args: object, **_kwargs: object) -> object:
+                class _Base:
+                    class config:
+                        use_cache = True
+
+                return _Base()
+
+        class _FakeTok:
+            pad_token: str | None = None
+            eos_token = "</s>"  # noqa: S105
+
+            @classmethod
+            def from_pretrained(cls, *_args: object, **_kwargs: object) -> _FakeTok:
+                return cls()
+
+        class _FakeTorch:
+            bfloat16 = "bf16"
+            float16 = "fp16"
+
+            class cuda:
+                @staticmethod
+                def is_available() -> bool:
+                    return False
+
+        fake_peft = type("peft", (), {"PeftModel": _FakePeftModel})
+        fake_transformers = type(
+            "transformers",
+            (),
+            {
+                "AutoModelForCausalLM": _FakeAutoModel,
+                "AutoTokenizer": _FakeTok,
+                "BitsAndBytesConfig": lambda **_kw: _kw,
+            },
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(sys.modules, {"peft": fake_peft, "transformers": fake_transformers}),
+        ):
+            sft_dir = Path(tmp) / "sft-adapter"
+            model, _tok, _dtype = train_dpo._load_dpo_model_and_tokenizer(
+                base_model="Qwen/Qwen3-4B",
+                model_revision=None,
+                sft_adapter_dir=sft_dir,
+                torch_mod=_FakeTorch,
+            )
+            self.assertEqual(
+                model.loaded,
+                [
+                    (str(sft_dir), "default", True),
+                    (str(sft_dir), "reference", False),
+                ],
+            )
+            self.assertEqual(model.active, "default")
+
+    def test_fuse_rejects_overlapping_adapter_and_work_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            adapter_dir = root / "adapter"
+            adapter_dir.mkdir()
+            for work_dir in (adapter_dir, adapter_dir / "export", root):
+                with self.assertRaisesRegex(ValueError, "must not overlap"):
+                    fuse_and_export.build_export_plan(
+                        base_model="Qwen/Qwen3-4B",
+                        model_revision=None,
+                        adapter_dir=adapter_dir,
+                        work_dir=work_dir,
+                    )
+
+    def test_materialize_tied_lm_head_handles_sharded_checkpoints(self) -> None:
+        class _FakeTensor:
+            def __init__(self, data: list[int], elem_size: int = 2) -> None:
+                self.data = list(data)
+                self._elem_size = elem_size
+
+            def clone(self) -> _FakeTensor:
+                return _FakeTensor(self.data, self._elem_size)
+
+            def numel(self) -> int:
+                return len(self.data)
+
+            def element_size(self) -> int:
+                return self._elem_size
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fused_dir = Path(tmp) / "fused"
+            fused_dir.mkdir()
+            shard1 = fused_dir / "model-00001-of-00002.safetensors"
+            shard1.write_text("placeholder", encoding="utf-8")
+            index_path = fused_dir / "model.safetensors.index.json"
+            index_path.write_text(
+                json.dumps(
+                    {
+                        "metadata": {"total_size": 100},
+                        "weight_map": {
+                            "model.embed_tokens.weight": shard1.name,
+                            "model.layers.0.weight": "model-00002-of-00002.safetensors",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            saved: dict[str, dict[str, _FakeTensor]] = {}
+
+            def _fake_load_file(path: str) -> dict[str, _FakeTensor]:
+                self.assertEqual(Path(path), shard1)
+                return {"model.embed_tokens.weight": _FakeTensor([1, 2, 3, 4], elem_size=2)}
+
+            def _fake_save_file(
+                tensors: dict[str, _FakeTensor], path: str, **_kwargs: object
+            ) -> None:
+                saved[path] = dict(tensors)
+                Path(path).write_text("updated-shard", encoding="utf-8")
+
+            fake_st = type("safetensors", (), {"safe_open": mock.MagicMock()})
+            fake_st_torch = type(
+                "safetensors.torch",
+                (),
+                {
+                    "load_file": staticmethod(_fake_load_file),
+                    "save_file": staticmethod(_fake_save_file),
+                },
+            )
+            with mock.patch.dict(
+                sys.modules, {"safetensors": fake_st, "safetensors.torch": fake_st_torch}
+            ):
+                fuse_and_export._materialize_tied_lm_head(fused_dir, tie_word_embeddings=True)
+
+            self.assertEqual(len(saved), 1)
+            written_tensors = next(iter(saved.values()))
+            self.assertIn("lm_head.weight", written_tensors)
+            self.assertEqual(written_tensors["lm_head.weight"].data, [1, 2, 3, 4])
+            self.assertEqual(shard1.read_text(encoding="utf-8"), "updated-shard")
+
+            updated_index = json.loads(index_path.read_text(encoding="utf-8"))
+            self.assertEqual(updated_index["weight_map"]["lm_head.weight"], shard1.name)
+            self.assertEqual(updated_index["metadata"]["total_size"], 108)
+
 
 if __name__ == "__main__":
     unittest.main()

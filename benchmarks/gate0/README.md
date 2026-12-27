@@ -76,7 +76,9 @@ ruff format --check src tests
 pyright src tests
 mypy --strict src
 
-# 1. Start mesh-llm with #3298 opt-in MoA turn capture
+# 1. Enable the MoA plugin in ~/.mesh-llm/config.toml (MoA is off by default in mesh-llm v0.81.0+),
+#    then start mesh-llm with #3298 opt-in MoA turn capture
+#    (e.g. configure `[[plugin]]` for the MoA plugin so `--model auto` routes through the MoA committee)
 MESH_MOA_CAPTURE_PATH=data/raw/moa-turns.jsonl \
   mesh-llm client --headless --auto --port 9337
 
@@ -126,16 +128,84 @@ PYTHONPATH=src python3 -m mesh_moa_distill.fuse_and_export \
   --work-dir artifacts/v41-export \
   --quant-type Q4_K_M
 
-# 7. Evaluate Base vs. Tuned vs. MoA Teacher through real mesh-llm serve & print Go/No-Go verdict
-mesh-distill grade \
-  --base-url http://127.0.0.1:9338/v1 \
-  --model Qwen3-4B-v41-dpo \
-  --tasks prompts/fleet_sql_tasks.jsonl \
-  --splits eval,control \
-  --out results/v41-tuned-dpo.json
+# 7. Grade Base, Live MoA Teacher, and Tuned GGUF on held-out eval + control splits, then compare
+(
+  set -euo pipefail
+  SERVER_PID=""
+  cleanup() {
+    if [ -n "${SERVER_PID}" ] && kill -0 "${SERVER_PID}" 2>/dev/null; then
+      kill "${SERVER_PID}" 2>/dev/null || true
+      wait "${SERVER_PID}" 2>/dev/null || true
+    fi
+  }
+  trap cleanup EXIT
 
-mesh-distill compare results/base-4b.json results/v41-tuned-dpo.json \
-  --teacher results/teacher-moa.json
+  wait_for_server() {
+    local pid="$1" url="$2" deadline=$((SECONDS + 120))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        echo "error: server (pid $pid) exited before becoming ready on $url" >&2
+        return 1
+      fi
+      if curl -sf "$url" >/dev/null 2>&1; then
+        return 0
+      fi
+      sleep 1
+    done
+    echo "error: timed out waiting for server on $url" >&2
+    return 1
+  }
+
+  rm -f results/teacher-moa.json results/base-4b.json results/v41-tuned-dpo.json
+
+  # 7a. Grade the live MoA teacher through the Step 1 MoA-enabled endpoint on port 9337
+  mesh-distill grade \
+    --base-url http://127.0.0.1:9337/v1 \
+    --model auto \
+    --tasks prompts/fleet_sql_tasks.jsonl \
+    --splits eval,control \
+    --out results/teacher-moa.json
+
+  # 7b. Serve and grade the unmodified Base Qwen3-4B GGUF on port 9339
+  mesh-llm serve \
+    --local-model-only \
+    --model Qwen/Qwen3-4B \
+    --ctx-size 4096 \
+    --parallel 1 \
+    --port 9339 &
+  SERVER_PID=$!
+  wait_for_server "$SERVER_PID" http://127.0.0.1:9339/v1/models
+  mesh-distill grade \
+    --base-url http://127.0.0.1:9339/v1 \
+    --model Qwen3-4B \
+    --tasks prompts/fleet_sql_tasks.jsonl \
+    --splits eval,control \
+    --out results/base-4b.json
+  cleanup
+  SERVER_PID=""
+
+  # 7c. Serve and grade the exported tuned Q4_K_M GGUF on port 9338
+  mesh-llm serve \
+    --local-model-only \
+    --model artifacts/v41-export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf \
+    --ctx-size 4096 \
+    --parallel 1 \
+    --port 9338 &
+  SERVER_PID=$!
+  wait_for_server "$SERVER_PID" http://127.0.0.1:9338/v1/models
+  mesh-distill grade \
+    --base-url http://127.0.0.1:9338/v1 \
+    --model Qwen3-4B-v41-dpo \
+    --tasks prompts/fleet_sql_tasks.jsonl \
+    --splits eval,control \
+    --out results/v41-tuned-dpo.json
+  cleanup
+  SERVER_PID=""
+
+  # 7d. Print pre-registered Go/No-Go verdict
+  mesh-distill compare results/base-4b.json results/v41-tuned-dpo.json \
+    --teacher results/teacher-moa.json
+)
 ```
 
 ## License

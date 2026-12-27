@@ -171,7 +171,8 @@ INSERT INTO deployments VALUES
   (15,202,22,'v2.3',1741020000,1),
   (16,202,23,'v2.3',1740800000,1),
   (17,201,20,'v1.8',1740500000,0),
-  (18,200,25,'v4.0',1740600000,1);
+  (18,200,25,'v4.0',1740600000,1),
+  (19,201,20,'v1.9-canary',1741012000,1);
 INSERT INTO incidents VALUES
   (10,200,20,'sev1',1741305600,1741306500,0),
   (11,200,22,'sev2',1741309200,1741312800,0),
@@ -207,7 +208,8 @@ INSERT INTO nodes VALUES
   (30,1,'orin-1','Orin',8,'ready',NULL),
   (31,1,'orin-2','Orin',8,'degraded',NULL),
   (32,2,'nuc-1','iGPU',64,'ready',NULL),
-  (33,3,'dead-1','A100',80,'ready',NULL);
+  (33,3,'dead-1','A100',80,'ready',NULL),
+  (34,1,'orin-3','Orin',8,'ready',NULL);
 INSERT INTO services VALUES
   (300,'moa-gw','core',1,250),
   (301,'capture','core',2,500),
@@ -221,7 +223,8 @@ INSERT INTO incidents VALUES
   (30,300,30,'sev2',1742083200,1742084100,0),
   (31,300,31,'sev1',1742086800,1742090400,0),
   (32,301,32,'sev3',1742090400,NULL,1),
-  (33,300,33,'sev1',1742094000,NULL,0);
+  (33,300,33,'sev1',1742094000,NULL,0),
+  (34,301,30,'sev2',1742085000,1742085900,0);
 INSERT INTO maint_windows VALUES
   (30,31,1742083200,1742086800,'reboot');
 INSERT INTO metrics_hourly VALUES
@@ -426,8 +429,8 @@ def _build_train_tasks() -> list[dict[str, Any]]:
             f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, strftime('%Y-%m-%d', MAX(d.deployed_epoch), 'unixepoch') FROM services s JOIN active_deps d ON d.service_id = s.id GROUP BY s.id, s.name ORDER BY s.name ASC",
         ),
         (
-            "Return `[service_name, hostname, version]` for all active deployments of criticality-1 services on active nodes, ordered by `service_name ASC, hostname ASC`.",
-            f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, n.hostname, d.version FROM active_deps d JOIN services s ON s.id = d.service_id JOIN nodes n ON n.id = d.node_id WHERE s.criticality = 1 ORDER BY s.name ASC, n.hostname ASC",
+            "Return `[service_name, hostname, version]` for all active deployments of criticality-1 services on active nodes, ordered by `service_name ASC, hostname ASC, version ASC`.",
+            f"WITH {ACTIVE_DEPS_CTE} SELECT s.name, n.hostname, d.version FROM active_deps d JOIN services s ON s.id = d.service_id JOIN nodes n ON n.id = d.node_id WHERE s.criticality = 1 ORDER BY s.name ASC, n.hostname ASC, d.version ASC",
         ),
         (
             "Return `[cluster_name, active_service_count]` counting distinct services with active deployments in each active cluster (`0` if none), ordered by `active_service_count DESC, cluster_name ASC`.",
@@ -439,7 +442,7 @@ def _build_train_tasks() -> list[dict[str, Any]]:
         ),
         (
             "Return `[service_name]` of criticality-1 services that have fewer than 2 active deployments on active `prod` nodes (redundancy risk), ordered by `service_name ASC`.",
-            "WITH prod_deps AS (SELECT d.service_id, d.node_id FROM deployments d JOIN nodes n ON n.id = d.node_id JOIN clusters c ON c.id = n.cluster_id WHERE d.active = 1 AND c.archived_at IS NULL AND n.decommissioned_at IS NULL AND c.tier = 'prod') SELECT s.name FROM services s LEFT JOIN prod_deps p ON p.service_id = s.id WHERE s.criticality = 1 GROUP BY s.id, s.name HAVING COUNT(DISTINCT p.node_id) < 2 ORDER BY s.name ASC",
+            "WITH prod_deps AS (SELECT d.service_id, d.node_id FROM deployments d JOIN nodes n ON n.id = d.node_id JOIN clusters c ON c.id = n.cluster_id WHERE d.active = 1 AND c.archived_at IS NULL AND n.decommissioned_at IS NULL AND c.tier = 'prod') SELECT s.name FROM services s LEFT JOIN prod_deps p ON p.service_id = s.id WHERE s.criticality = 1 GROUP BY s.id, s.name HAVING COUNT(p.node_id) < 2 ORDER BY s.name ASC",
         ),
         (
             "Return `[service_name, total_vram_gb]` summing `vram_gb` of distinct active nodes running each service (`0` if none) for every service, ordered by `total_vram_gb DESC, service_name ASC`.",

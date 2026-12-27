@@ -293,17 +293,41 @@ jobs:
           test "$tag_sha" = "$GITHUB_SHA"
 
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" \
-              --repo "$GITHUB_REPOSITORY" \
-              --clobber \
-              artifacts/*.tar.gz \
-              artifacts/*.zip \
-              artifacts/SHA256SUMS
+            existing_assets=$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            # Preserve already-published assets when identical (allowing partial-upload or
+            # cleanup retries), reject any differing asset rather than clobbering, and upload
+            # only missing files.
+            check_dir=$(mktemp -d)
+            trap 'rm -rf "$check_dir"' EXIT
+            to_upload=()
+            for artifact in artifacts/*.tar.gz artifacts/*.zip artifacts/SHA256SUMS; do
+              name=$(basename "$artifact")
+              if printf '%s\n' "$existing_assets" | grep -Fxq -- "$name"; then
+                gh release download "$TAG_NAME" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --pattern "$name" \
+                  --dir "$check_dir" \
+                  --clobber
+                if ! cmp -s "$artifact" "${check_dir}/${name}"; then
+                  echo "::error::Release '$TAG_NAME' already contains published asset '$name' with different content; cut a new version tag instead of overwriting published assets"
+                  exit 1
+                fi
+                echo "Preserving identical already-published asset: $name"
+              else
+                to_upload+=("$artifact")
+              fi
+            done
+            if [ "${#to_upload[@]}" -gt 0 ]; then
+              gh release upload "$TAG_NAME" \
+                --repo "$GITHUB_REPOSITORY" \
+                "${to_upload[@]}"
+            fi
             # Retire legacy per-archive .sha256 sidecars from older releases so SHA256SUMS is authoritative.
+            stale_assets=$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".sha256"))')
             while IFS= read -r stale; do
               [ -n "$stale" ] || continue
               gh release delete-asset "$TAG_NAME" "$stale" --repo "$GITHUB_REPOSITORY" --yes
-            done < <(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".sha256"))')
+            done <<< "$stale_assets"
           else
             gh release create "$TAG_NAME" \
               --repo "$GITHUB_REPOSITORY" \

@@ -108,6 +108,8 @@ def _load_dpo_model_and_tokenizer(
     )
     base.config.use_cache = False
     model = PeftModel.from_pretrained(base, str(sft_adapter_dir), is_trainable=True)
+    model.load_adapter(str(sft_adapter_dir), adapter_name="reference", is_trainable=False)
+    model.set_adapter("default")
     return model, tokenizer, compute_dtype
 
 
@@ -155,6 +157,20 @@ def _dpo_max_prompt_kwarg(dpo_config_cls: Any) -> dict[str, Any]:
     return {"max_prompt_length": None} if "max_prompt_length" in params else {}
 
 
+def _dpo_adapter_kwargs(dpo_config_cls: Any) -> dict[str, Any]:
+    """Configure policy/reference adapter names so TRL uses the frozen SFT adapter as reference."""
+    try:
+        params = inspect.signature(dpo_config_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return {}
+    kwargs: dict[str, Any] = {}
+    if "model_adapter_name" in params:
+        kwargs["model_adapter_name"] = "default"
+    if "ref_adapter_name" in params:
+        kwargs["ref_adapter_name"] = "reference"
+    return kwargs
+
+
 def run_dpo_training(
     *,
     base_model: str,
@@ -197,6 +213,7 @@ def run_dpo_training(
         gradient_accumulation_steps=grad_accum,
         max_length=max_seq_len,
         **_dpo_max_prompt_kwarg(DPOConfig),
+        **_dpo_adapter_kwargs(DPOConfig),
         gradient_checkpointing=True,
         optim="paged_adamw_8bit",
         lr_scheduler_type="cosine",
@@ -236,6 +253,11 @@ def run_dpo_training(
     tokens_per_sec = compute_tokens_per_sec(trained_tokens, elapsed)
 
     def _save_adapter(tmp_dir: Path) -> None:
+        model.set_adapter("default")
+        if hasattr(model, "delete_adapter"):
+            peft_cfg = getattr(model, "peft_config", None)
+            if isinstance(peft_cfg, dict) and "reference" in peft_cfg:
+                model.delete_adapter("reference")
         trainer.save_model(str(tmp_dir))
         tokenizer.save_pretrained(str(tmp_dir))
 
