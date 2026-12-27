@@ -9,14 +9,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use crate::dataset::lock_output_dir;
 use crate::manifest::PrepareManifest;
 use crate::redact::{
-    SecretPolicy, messages_have_secrets, redact_messages, redact_text, text_has_secrets,
+    SecretPolicy, messages_have_secrets, redact_json_value, redact_messages, redact_text,
+    text_has_secrets, value_has_secrets,
 };
 use crate::schema::{
     ChatMessage, ParseJsonOutcome, SchemaError, Task, TaskSpec, contains_blocked_prompt,
-    index_tasks_by_prompt, load_tasks, normalize_outer_thinking, normalize_prompt,
-    parse_strict_json_object, strip_outer_thinking, try_index_tasks_by_prompt,
+    index_tasks_by_prompt, json_value_contains_blocked_prompt, load_tasks,
+    normalize_outer_thinking, normalize_prompt, parse_strict_json_object, strip_outer_thinking,
+    try_index_tasks_by_prompt,
 };
 
 /// Errors produced during `#3298` capture dataset preparation.
@@ -538,6 +541,20 @@ fn build_clean_prompt_messages(
     rec: &Map<String, Value>,
     blocked_prompts: &BTreeSet<String>,
 ) -> Option<Vec<ChatMessage>> {
+    if raw_messages
+        .iter()
+        .any(|m| json_value_contains_blocked_prompt(m, blocked_prompts))
+    {
+        return None;
+    }
+    for key in ["tools", "tool_choice", "response_format"] {
+        if let Some(val) = rec.get(key)
+            && !val.is_null()
+            && json_value_contains_blocked_prompt(val, blocked_prompts)
+        {
+            return None;
+        }
+    }
     let mut messages = parse_prompt_messages(raw_messages);
     if let Some(block) = build_request_contract_block(rec) {
         if let Some(first) = messages.first_mut()
@@ -644,6 +661,66 @@ fn extract_synthesized_turn_envelope<'a>(
     })
 }
 
+fn provenance_metadata_has_secrets(meta: &PreparedProvenanceRow, check_emails: bool) -> bool {
+    meta.task_id
+        .as_deref()
+        .is_some_and(|s| text_has_secrets(s, check_emails))
+        || meta
+            .split
+            .as_deref()
+            .is_some_and(|s| text_has_secrets(s, check_emails))
+        || text_has_secrets(&meta.selected_source, check_emails)
+        || meta
+            .draft_models
+            .iter()
+            .flatten()
+            .any(|m| text_has_secrets(m, check_emails))
+        || meta
+            .ts
+            .as_ref()
+            .is_some_and(|v| value_has_secrets(v, check_emails))
+        || meta
+            .turn_kind
+            .as_ref()
+            .is_some_and(|v| value_has_secrets(v, check_emails))
+        || meta
+            .elapsed_ms
+            .as_ref()
+            .is_some_and(|v| value_has_secrets(v, check_emails))
+}
+
+fn redact_string_in_place(target: &mut String, redact_emails: bool) -> usize {
+    let (scrubbed, hits) = redact_text(target, redact_emails);
+    if hits > 0 {
+        *target = scrubbed;
+    }
+    hits
+}
+
+fn redact_provenance_metadata(meta: &mut PreparedProvenanceRow, redact_emails: bool) -> usize {
+    let mut hits = 0_usize;
+    if let Some(task_id) = meta.task_id.as_mut() {
+        hits += redact_string_in_place(task_id, redact_emails);
+    }
+    if let Some(split) = meta.split.as_mut() {
+        hits += redact_string_in_place(split, redact_emails);
+    }
+    hits += redact_string_in_place(&mut meta.selected_source, redact_emails);
+    for model in meta.draft_models.iter_mut().flatten() {
+        hits += redact_string_in_place(model, redact_emails);
+    }
+    if let Some(ts) = meta.ts.as_mut() {
+        hits += redact_json_value(ts, redact_emails);
+    }
+    if let Some(turn_kind) = meta.turn_kind.as_mut() {
+        hits += redact_json_value(turn_kind, redact_emails);
+    }
+    if let Some(elapsed_ms) = meta.elapsed_ms.as_mut() {
+        hits += redact_json_value(elapsed_ms, redact_emails);
+    }
+    hits
+}
+
 impl PrepAccumulator {
     fn new() -> Self {
         Self {
@@ -669,12 +746,16 @@ impl PrepAccumulator {
             SecretPolicy::Off => {}
             SecretPolicy::Drop => {
                 let sft_secret = messages_have_secrets(&new_sft.messages, options.redact_emails);
+                let meta_secret = messages_have_secrets(&new_meta.messages, options.redact_emails)
+                    || provenance_metadata_has_secrets(&new_meta, options.redact_emails);
                 let dpo_secret = dpo_pair.as_ref().is_some_and(|d| {
-                    messages_have_secrets(&d.prompt_messages, options.redact_emails)
+                    text_has_secrets(&d.task_id, options.redact_emails)
+                        || messages_have_secrets(&d.prompt_messages, options.redact_emails)
                         || text_has_secrets(&d.chosen, options.redact_emails)
                         || text_has_secrets(&d.rejected, options.redact_emails)
+                        || text_has_secrets(&d.rejected_model, options.redact_emails)
                 });
-                if sft_secret || dpo_secret {
+                if sft_secret || meta_secret || dpo_secret {
                     stats.skipped_secret_turns += 1;
                     return;
                 }
@@ -682,18 +763,13 @@ impl PrepAccumulator {
             SecretPolicy::Redact => {
                 let mut hits = redact_messages(&mut new_sft.messages, options.redact_emails);
                 let _ = redact_messages(&mut new_meta.messages, options.redact_emails);
+                hits += redact_provenance_metadata(&mut new_meta, options.redact_emails);
                 if let Some(dpo) = dpo_pair.as_mut() {
+                    hits += redact_string_in_place(&mut dpo.task_id, options.redact_emails);
                     hits += redact_messages(&mut dpo.prompt_messages, options.redact_emails);
-                    let (chosen, c_hits) = redact_text(&dpo.chosen, options.redact_emails);
-                    if c_hits > 0 {
-                        dpo.chosen = chosen;
-                        hits += c_hits;
-                    }
-                    let (rejected, r_hits) = redact_text(&dpo.rejected, options.redact_emails);
-                    if r_hits > 0 {
-                        dpo.rejected = rejected;
-                        hits += r_hits;
-                    }
+                    hits += redact_string_in_place(&mut dpo.chosen, options.redact_emails);
+                    hits += redact_string_in_place(&mut dpo.rejected, options.redact_emails);
+                    hits += redact_string_in_place(&mut dpo.rejected_model, options.redact_emails);
                 }
                 if dpo_pair.as_ref().is_some_and(|d| d.chosen == d.rejected) {
                     dpo_pair = None;
@@ -778,7 +854,13 @@ impl PrepAccumulator {
                 }
             };
 
-        if contains_blocked_prompt(&final_content, blocked_prompts) {
+        if contains_blocked_prompt(&final_content, blocked_prompts)
+            || (selected_source == "final"
+                && json_value_contains_blocked_prompt(
+                    &Value::Object(final_obj.clone()),
+                    blocked_prompts,
+                ))
+        {
             stats.skipped_eval_or_control_leak += 1;
             return;
         }
@@ -836,12 +918,9 @@ fn has_blocked_message(
     blocked_prompts: &BTreeSet<String>,
 ) -> bool {
     contains_blocked_prompt(user_prompt, blocked_prompts)
-        || raw_messages.iter().any(|m| {
-            m.as_object()
-                .and_then(|o| o.get("content"))
-                .and_then(Value::as_str)
-                .is_some_and(|c| contains_blocked_prompt(c, blocked_prompts))
-        })
+        || raw_messages
+            .iter()
+            .any(|m| json_value_contains_blocked_prompt(m, blocked_prompts))
 }
 
 fn filter_clean_dpo_pair(
@@ -1009,6 +1088,7 @@ fn write_prepared_outputs(
         path: out_dir.display().to_string(),
         source,
     })?;
+    let _dir_lock = lock_output_dir(out_dir)?;
     // Remove any previous manifest before overwriting dataset files so an interrupted
     // in-place run cannot leave stale redaction metadata paired with newly written rows.
     let manifest_path = out_dir.join("manifest.json");
@@ -1337,7 +1417,13 @@ impl PrepAccumulator {
             return;
         };
 
-        if contains_blocked_prompt(&final_content, blocked_prompts) {
+        if contains_blocked_prompt(&final_content, blocked_prompts)
+            || (selected_source == "final"
+                && json_value_contains_blocked_prompt(
+                    &Value::Object(final_obj.clone()),
+                    blocked_prompts,
+                ))
+        {
             stats.skipped_eval_or_control_leak += 1;
             return;
         }

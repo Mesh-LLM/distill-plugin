@@ -203,7 +203,12 @@ fn validate_schema_syntax<'a>(
         Regex::new(pat)
             .map_err(|e| SchemaFail::EvalError(format!("invalid regex pattern `{pat}`: {e}")))?;
     }
-    if let Some(ref_str) = schema_obj.get("$ref").and_then(Value::as_str) {
+    if let Some(ref_val) = schema_obj.get("$ref") {
+        let Some(ref_str) = ref_val.as_str() else {
+            return Err(SchemaFail::EvalError(
+                "invalid `$ref` keyword in JSON Schema".to_string(),
+            ));
+        };
         let target = resolve_local_ref(ref_str, root)?;
         if active_refs.insert(ref_str) {
             let res = validate_schema_syntax(target, root, depth + 1, active_refs, budget);
@@ -211,7 +216,74 @@ fn validate_schema_syntax<'a>(
             res?;
         }
     }
+    validate_schema_assertions_syntax(schema_obj)?;
     validate_schema_children_syntax(schema_obj, root, depth, active_refs, budget)
+}
+
+fn validate_non_negative_usize_keyword(
+    schema_obj: &Map<String, Value>,
+    key: &str,
+) -> Result<(), SchemaFail> {
+    if let Some(val) = schema_obj.get(key) {
+        let valid = as_exact_i128(val)
+            .and_then(|i| usize::try_from(i).ok())
+            .is_some();
+        if !valid {
+            return Err(SchemaFail::EvalError(format!(
+                "invalid `{key}` keyword in JSON Schema: expected non-negative integer"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_schema_assertions_syntax(schema_obj: &Map<String, Value>) -> Result<(), SchemaFail> {
+    if let Some(enum_val) = schema_obj.get("enum")
+        && !enum_val.is_array()
+    {
+        return Err(SchemaFail::EvalError(
+            "invalid `enum` keyword in JSON Schema: expected array".to_string(),
+        ));
+    }
+    if let Some(req_val) = schema_obj.get("required") {
+        let Some(arr) = req_val.as_array() else {
+            return Err(SchemaFail::EvalError(
+                "invalid `required` keyword in JSON Schema: expected array of strings".to_string(),
+            ));
+        };
+        if arr.iter().any(|item| !item.is_string()) {
+            return Err(SchemaFail::EvalError(
+                "invalid `required` keyword in JSON Schema: expected array of strings".to_string(),
+            ));
+        }
+    }
+    for num_key in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"] {
+        if let Some(val) = schema_obj.get(num_key)
+            && !val.is_number()
+        {
+            return Err(SchemaFail::EvalError(format!(
+                "invalid `{num_key}` keyword in JSON Schema: expected number"
+            )));
+        }
+    }
+    for size_key in [
+        "minLength",
+        "maxLength",
+        "minProperties",
+        "maxProperties",
+        "minItems",
+        "maxItems",
+    ] {
+        validate_non_negative_usize_keyword(schema_obj, size_key)?;
+    }
+    if let Some(uniq) = schema_obj.get("uniqueItems")
+        && !uniq.is_boolean()
+    {
+        return Err(SchemaFail::EvalError(
+            "invalid `uniqueItems` keyword in JSON Schema: expected boolean".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_schema_children_syntax<'a>(
@@ -221,9 +293,16 @@ fn validate_schema_children_syntax<'a>(
     active_refs: &mut BTreeSet<&'a str>,
     budget: &mut EvalBudget,
 ) -> Result<(), SchemaFail> {
-    if let Some(props) = schema_obj.get("properties").and_then(Value::as_object) {
-        for sub in props.values() {
-            validate_schema_syntax(sub, root, depth + 1, active_refs, budget)?;
+    for map_key in ["properties", "$defs", "definitions"] {
+        if let Some(map_val) = schema_obj.get(map_key) {
+            let Some(map) = map_val.as_object() else {
+                return Err(SchemaFail::EvalError(format!(
+                    "invalid `{map_key}` keyword in JSON Schema: expected object"
+                )));
+            };
+            for sub in map.values() {
+                validate_schema_syntax(sub, root, depth + 1, active_refs, budget)?;
+            }
         }
     }
     for key in ["additionalProperties", "additionalItems", "not"] {
@@ -242,7 +321,17 @@ fn validate_schema_children_syntax<'a>(
         }
     }
     for comb in ["prefixItems", "allOf", "anyOf", "oneOf"] {
-        if let Some(arr) = schema_obj.get(comb).and_then(Value::as_array) {
+        if let Some(comb_val) = schema_obj.get(comb) {
+            let Some(arr) = comb_val.as_array() else {
+                return Err(SchemaFail::EvalError(format!(
+                    "invalid `{comb}` keyword in JSON Schema: expected non-empty array"
+                )));
+            };
+            if arr.is_empty() {
+                return Err(SchemaFail::EvalError(format!(
+                    "invalid `{comb}` keyword in JSON Schema: expected non-empty array"
+                )));
+            }
             for sub in arr {
                 validate_schema_syntax(sub, root, depth + 1, active_refs, budget)?;
             }
@@ -1123,11 +1212,22 @@ pub fn grade_open_traffic_candidate(spec: &OpenTrafficTurnSpec, raw_text: &str) 
         return GradeVerdict::default();
     }
 
+    let has_explicit_tool_tag = cleaned.contains("<tool_call>") || cleaned.contains("</tool_call>");
+    if spec.tools.is_empty()
+        && matches!(spec.tool_choice, ToolChoicePolicy::Auto)
+        && !has_explicit_tool_tag
+        && let Some(schema) = &spec.response_schema
+    {
+        let schema_verdict = grade_json_schema_candidate(schema, &cleaned);
+        if schema_verdict.strict_pass {
+            return schema_verdict;
+        }
+    }
+
     let allow_unsolicited_shorthand = spec.response_schema.is_none() && !spec.require_json_object;
     let tool_policy_active = !spec.tools.is_empty()
         || !matches!(spec.tool_choice, ToolChoicePolicy::Auto)
-        || cleaned.contains("<tool_call>")
-        || cleaned.contains("</tool_call>")
+        || has_explicit_tool_tag
         || has_json_tool_call_envelope(&cleaned, allow_unsolicited_shorthand);
 
     if tool_policy_active && let Some(verdict) = grade_tool_candidate(spec, &cleaned) {

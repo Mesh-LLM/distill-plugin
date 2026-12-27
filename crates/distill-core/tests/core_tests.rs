@@ -897,14 +897,21 @@ fn prepare_blocks_holdout_prompt_in_selected_completion_and_dpo_drafts() {
             r#"{"synthesized":true,"refined":false,"ts":1700000001,"#,
             r#""messages":[{"role":"user","content":"Safe prompt one"}],"#,
             r#""final":{"content":"Look at Held-out secret eval prompt here"},"#,
-            r#""drafts":[{"model":"m1","content":"bad"},{"model":"m2","content":"bad2"}]}"#,
+            r#""drafts":[{"model":"m1","text":"bad"},{"model":"m2","text":"bad2"}]}"#,
         ),
         // Turn 2: clean prompt and completion, but rejected draft echoes held-out prompt -> SFT kept, DPO dropped.
         concat!(
             r#"{"synthesized":true,"refined":false,"ts":1700000002,"#,
             r#""messages":[{"role":"user","content":"Safe prompt two"}],"#,
             r#""final":{"content":"Clean answer two"},"#,
-            r#""drafts":[{"model":"m1","content":"Held-out secret eval prompt leaked in draft"},{"model":"m2","content":"Clean answer two"}]}"#,
+            r#""drafts":[{"model":"m1","text":"Held-out secret eval prompt leaked in draft"},{"model":"m2","text":"Clean answer two"}]}"#,
+        ),
+        // Turn 3: clean prompt, completion, and rejected draft -> SFT kept, 1 DPO pair produced.
+        concat!(
+            r#"{"synthesized":true,"refined":false,"ts":1700000003,"#,
+            r#""messages":[{"role":"user","content":"Safe prompt three"}],"#,
+            r#""final":{"content":"Clean answer three"},"#,
+            r#""drafts":[{"model":"m1","text":"Clean wrong draft"},{"model":"m2","text":"Clean answer three"}]}"#,
         ),
     ];
     fs::write(&cap, format!("{}\n", lines.join("\n"))).unwrap();
@@ -923,7 +930,7 @@ fn prepare_blocks_holdout_prompt_in_selected_completion_and_dpo_drafts() {
         &out,
         &opts,
         |_, text| {
-            let pass = !text.contains("leaked");
+            let pass = !text.contains("leaked") && !text.contains("wrong");
             GradeVerdict {
                 score: if pass { 100 } else { 20 },
                 strict_pass: pass,
@@ -933,8 +940,8 @@ fn prepare_blocks_holdout_prompt_in_selected_completion_and_dpo_drafts() {
     )
     .unwrap();
     assert_eq!(man.stats.skipped_eval_or_control_leak, 1);
-    assert_eq!(man.stats.kept_examples, 1);
-    assert_eq!(man.stats.kept_dpo_pairs, 0);
+    assert_eq!(man.stats.kept_examples, 2);
+    assert_eq!(man.stats.kept_dpo_pairs, 1);
 }
 
 #[test]
@@ -1171,4 +1178,200 @@ fn open_capture_preserves_empty_tool_message_and_blocks_contract_holdout_leak() 
     assert_eq!(msgs.len(), 5);
     assert_eq!(msgs[2]["role"], "tool");
     assert_eq!(msgs[2]["content"], "");
+}
+
+#[test]
+fn prepare_applies_secret_policy_to_emitted_metadata_fields() {
+    let dir = tempdir().expect("tempdir");
+    let cap = dir.path().join("turns.jsonl");
+    let token = "hf_abcdefghijklmnopqrstuvwxyz1234";
+    let line = serde_json::json!({
+        "synthesized": true,
+        "refined": false,
+        "ts": format!("ts-{token}"),
+        "turn_kind": format!("kind-{token}"),
+        "elapsed_ms": format!("ms-{token}"),
+        "messages": [{"role": "user", "content": "Clean question"}],
+        "drafts": [
+            {"model": token, "text": "bad draft"},
+            {"model": "clean-model", "text": "good answer"}
+        ],
+        "final": {"role": "assistant", "content": "good answer"}
+    });
+    fs::write(&cap, format!("{line}\n")).expect("write cap");
+
+    // Drop policy drops turns with secrets in metadata fields.
+    let drop_out = dir.path().join("drop-out");
+    let drop_opts = PrepareOptions {
+        min_drafts: 2,
+        verification: VerificationMode::RequireScore { min_score: 100 },
+        draft_recovery: DraftRecovery::Disabled,
+        secret_policy: distill_core::SecretPolicy::Drop,
+        redact_emails: false,
+    };
+    let drop_man = distill_core::prepare_open_traffic_dataset(
+        &[&cap],
+        None,
+        &drop_out,
+        &drop_opts,
+        |_, text| GradeVerdict {
+            score: if text == "good answer" { 100 } else { 20 },
+            strict_pass: text == "good answer",
+            ..GradeVerdict::default()
+        },
+    )
+    .expect("prepare drop");
+    assert_eq!(drop_man.stats.kept_examples, 0);
+    assert_eq!(drop_man.stats.skipped_secret_turns, 1);
+
+    // Redact policy scrubs every metadata field including draft_models, rejected_model, ts, turn_kind, elapsed_ms.
+    let redact_out = dir.path().join("redact-out");
+    let redact_opts = PrepareOptions {
+        secret_policy: distill_core::SecretPolicy::Redact,
+        ..drop_opts
+    };
+    let redact_man = distill_core::prepare_open_traffic_dataset(
+        &[&cap],
+        None,
+        &redact_out,
+        &redact_opts,
+        |_, text| GradeVerdict {
+            score: if text == "good answer" { 100 } else { 20 },
+            strict_pass: text == "good answer",
+            ..GradeVerdict::default()
+        },
+    )
+    .expect("prepare redact");
+    assert_eq!(redact_man.stats.kept_examples, 1);
+    assert_eq!(redact_man.stats.kept_dpo_pairs, 1);
+    assert_eq!(redact_man.stats.redacted_turns, 1);
+
+    let prov = fs::read_to_string(redact_out.join("train_provenance.jsonl")).expect("read prov");
+    let dpo = fs::read_to_string(redact_out.join("train_dpo.jsonl")).expect("read dpo");
+    assert!(!prov.contains(token), "provenance leaked secret: {prov}");
+    assert!(!dpo.contains(token), "dpo leaked secret: {dpo}");
+    assert!(prov.contains("[REDACTED_SECRET]"));
+    assert!(dpo.contains("[REDACTED_SECRET]"));
+}
+
+#[test]
+fn prepare_blocks_holdout_prompt_with_escaped_newline_in_tool_arguments() {
+    let dir = tempdir().expect("tempdir");
+    let holdout = dir.path().join("holdout.jsonl");
+    fs::write(
+        &holdout,
+        r#"{"id":"e-1","split":"eval","task_type":"exec","exec_kind":"sql","schema_mode":"plan_first","prompt":"Count active nodes","public_cases":[{"setup_sql":"SELECT 1;","expected":[[1]]}],"hidden_cases":[]}"#,
+    )
+    .expect("write holdout");
+
+    let cap = dir.path().join("turns.jsonl");
+    let turn_final_tool = serde_json::json!({
+        "synthesized": true,
+        "refined": false,
+        "ts": 1_700_000_201,
+        "messages": [{"role": "user", "content": "Run a safe lookup"}],
+        "drafts": [
+            {"model": "m1", "text": "ok"},
+            {"model": "m2", "text": "ok"}
+        ],
+        "final": {
+            "role": "assistant",
+            "tool_calls": [{
+                "type": "function",
+                "function": {
+                    "name": "query",
+                    "arguments": "{\"prompt\":\"Count active\\nnodes\"}"
+                }
+            }]
+        }
+    });
+    fs::write(&cap, format!("{turn_final_tool}\n")).expect("write cap");
+
+    let out = dir.path().join("out");
+    let opts = PrepareOptions {
+        min_drafts: 2,
+        verification: VerificationMode::Unfiltered,
+        draft_recovery: DraftRecovery::Disabled,
+        ..PrepareOptions::default()
+    };
+    let man =
+        distill_core::prepare_open_traffic_dataset(&[&cap], Some(&holdout), &out, &opts, |_, _| {
+            GradeVerdict {
+                score: 100,
+                strict_pass: true,
+                ..GradeVerdict::default()
+            }
+        })
+        .expect("prepare");
+    assert_eq!(man.stats.kept_examples, 0);
+    assert_eq!(man.stats.skipped_eval_or_control_leak, 1);
+}
+
+#[test]
+fn dataset_ingest_redacts_json_string_tool_args_and_preserves_empty_tool_results() {
+    let dir = tempdir().expect("tempdir");
+    let train_in = dir.path().join("tools.jsonl");
+    let secret_pw = "SuperSecretPass99";
+    let row_secret_args = serde_json::json!({
+        "messages": [
+            {"role": "user", "content": "Authenticate"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{
+                    "type": "function",
+                    "function": {
+                        "name": "login",
+                        "arguments": format!("{{\"password\":\"{secret_pw}\"}}")
+                    }
+                }]
+            },
+            {"role": "tool", "content": ""},
+            {"role": "assistant", "content": "Done"}
+        ]
+    });
+    fs::write(&train_in, format!("{row_secret_args}\n")).expect("write tools");
+
+    // Redact policy must scrub decoded JSON-string password AND preserve empty tool result.
+    let redact_out = dir.path().join("redact");
+    let redact_man = distill_core::normalize_consented_dataset(
+        &[&train_in],
+        &redact_out,
+        &distill_core::IngestOptions {
+            format: distill_core::DatasetFormat::Auto,
+            secret_policy: distill_core::SecretPolicy::Redact,
+            redact_emails: false,
+            val_path: None,
+            test_path: None,
+        },
+    )
+    .expect("ingest redact");
+    assert_eq!(redact_man.kept_examples, 1);
+    assert_eq!(redact_man.redacted_turns, 1);
+    let sft = fs::read_to_string(redact_out.join("train_sft.jsonl")).expect("read sft");
+    assert!(!sft.contains(secret_pw), "secret leaked into SFT: {sft}");
+    assert!(
+        sft.contains("[REDACTED_SECRET]"),
+        "missing redaction marker: {sft}"
+    );
+    let parsed: serde_json::Value = serde_json::from_str(sft.trim()).expect("parse row");
+    assert_eq!(parsed["messages"][2]["role"], "tool");
+    assert_eq!(parsed["messages"][2]["content"], "");
+
+    // Drop policy must drop the row with JSON-string password argument.
+    let drop_out = dir.path().join("drop");
+    let drop_man = distill_core::normalize_consented_dataset(
+        &[&train_in],
+        &drop_out,
+        &distill_core::IngestOptions {
+            format: distill_core::DatasetFormat::Tools,
+            secret_policy: distill_core::SecretPolicy::Drop,
+            redact_emails: false,
+            val_path: None,
+            test_path: None,
+        },
+    )
+    .expect("ingest drop");
+    assert_eq!(drop_man.kept_examples, 0);
+    assert_eq!(drop_man.skipped_secret_turns, 1);
 }

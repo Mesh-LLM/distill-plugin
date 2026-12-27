@@ -2,9 +2,11 @@
 
 use std::fs;
 
-use distill_core::{DraftRecovery, PrepareOptions, VerificationMode, prepare_open_traffic_dataset};
+use distill_core::{
+    DraftRecovery, PrepareOptions, SchemaEvalStatus, VerificationMode, prepare_open_traffic_dataset,
+};
 use distill_verify::{
-    ToolChoicePolicy, extract_tool_calls_from_text, format_openai_tool_calls,
+    OpenTrafficTurnSpec, ToolChoicePolicy, extract_tool_calls_from_text, format_openai_tool_calls,
     grade_open_traffic_candidate, infer_open_traffic_spec, validate_json_schema,
 };
 use serde_json::{Value, json};
@@ -661,4 +663,85 @@ fn open_traffic_reports_schema_error_preserves_json_think_strings_and_gates_unso
     );
     assert_eq!(json_tc_v.score, 70);
     assert!(!json_tc_v.strict_pass);
+}
+
+#[test]
+fn schema_prevalidation_rejects_malformed_assertions_and_unreferenced_defs() {
+    let malformed_schemas = [
+        json!({"type": "object", "required": "x"}),
+        json!({"type": "object", "required": [123]}),
+        json!({"enum": "not-an-array"}),
+        json!({"minimum": "5"}),
+        json!({"minLength": -1}),
+        json!({"maxItems": 1.5}),
+        json!({"uniqueItems": "yes"}),
+        json!({"$ref": 42}),
+        json!({"properties": ["not-a-map"]}),
+        json!({"allOf": []}),
+        json!({"anyOf": {"type": "string"}}),
+        json!({"$defs": {"unused": {"type": "int"}}}),
+        json!({"definitions": {"unused": {"type": "int"}}}),
+        json!({"$defs": "not-an-object"}),
+    ];
+    for schema in malformed_schemas {
+        let spec = OpenTrafficTurnSpec {
+            response_schema: Some(schema.clone()),
+            ..OpenTrafficTurnSpec::default()
+        };
+        let verdict = grade_open_traffic_candidate(&spec, "{}");
+        assert_eq!(
+            verdict.schema_eval_status,
+            SchemaEvalStatus::SchemaError,
+            "schema should fail prevalidation as SchemaError: {schema}"
+        );
+        assert!(!verdict.strict_pass);
+        assert_eq!(verdict.score, 40);
+    }
+
+    // Valid schema continues to pass.
+    let valid_spec = OpenTrafficTurnSpec {
+        response_schema: Some(json!({"type": "object", "required": ["x"]})),
+        ..OpenTrafficTurnSpec::default()
+    };
+    let ok = grade_open_traffic_candidate(&valid_spec, r#"{"x": 1}"#);
+    assert_eq!(ok.schema_eval_status, SchemaEvalStatus::Evaluated);
+    assert_eq!(ok.score, 100);
+}
+
+#[test]
+fn explicit_response_schema_with_tool_calls_property_scores_100_when_no_tools_declared() {
+    let spec = OpenTrafficTurnSpec {
+        response_schema: Some(json!({
+            "type": "object",
+            "required": ["tool_calls"],
+            "properties": {
+                "tool_calls": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["name"],
+                        "properties": { "name": { "type": "string" } },
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "additionalProperties": false
+        })),
+        ..OpenTrafficTurnSpec::default()
+    };
+    let non_empty = grade_open_traffic_candidate(&spec, r#"{"tool_calls":[{"name":"summary"}]}"#);
+    assert_eq!(non_empty.score, 100);
+    assert!(non_empty.strict_pass);
+
+    let empty = grade_open_traffic_candidate(&spec, r#"{"tool_calls":[]}"#);
+    assert_eq!(empty.score, 100);
+    assert!(empty.strict_pass);
+
+    // Explicit <tool_call> tags are still rejected when no tools are declared.
+    let explicit_tag = grade_open_traffic_candidate(
+        &spec,
+        "<tool_call>\n{\"name\":\"summary\",\"arguments\":{}}\n</tool_call>",
+    );
+    assert!(!explicit_tag.strict_pass);
+    assert_eq!(explicit_tag.score, 70);
 }

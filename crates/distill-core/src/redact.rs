@@ -210,6 +210,142 @@ pub fn messages_have_secrets(messages: &[ChatMessage], check_emails: bool) -> bo
         .any(|m| text_has_secrets(&m.content, check_emails))
 }
 
+const MAX_JSON_REDACT_DEPTH: usize = 8;
+
+fn json_string_maybe_container(s: &str) -> bool {
+    let trimmed = s.trim();
+    (trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']'))
+}
+
+fn kv_pair_has_secret(key: &str, val: &str, check_emails: bool) -> bool {
+    let Ok(serialized) = serde_json::to_string(&serde_json::json!({ key: val })) else {
+        return false;
+    };
+    text_has_secrets(&serialized, check_emails)
+}
+
+fn redact_kv_pair_value(key: &str, val: &str, redact_emails: bool) -> Option<(String, usize)> {
+    let serialized = serde_json::to_string(&serde_json::json!({ key: val })).ok()?;
+    let (scrubbed, hits) = redact_text(&serialized, redact_emails);
+    if hits == 0 {
+        return None;
+    }
+    if let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(&scrubbed)
+        && let Some(Value::String(new_val)) = map.remove(key)
+    {
+        return Some((new_val, hits));
+    }
+    Some(("[REDACTED_SECRET]".to_string(), hits))
+}
+
+fn value_has_secrets_inner(value: &Value, check_emails: bool, depth: usize) -> bool {
+    match value {
+        Value::String(s) => {
+            if text_has_secrets(s, check_emails) {
+                return true;
+            }
+            if depth < MAX_JSON_REDACT_DEPTH
+                && json_string_maybe_container(s)
+                && let Ok(nested) = serde_json::from_str::<Value>(s.trim())
+            {
+                return value_has_secrets_inner(&nested, check_emails, depth + 1);
+            }
+            false
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .any(|item| value_has_secrets_inner(item, check_emails, depth + 1)),
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            text_has_secrets(k, check_emails)
+                || v.as_str()
+                    .is_some_and(|s| kv_pair_has_secret(k, s, check_emails))
+                || value_has_secrets_inner(v, check_emails, depth + 1)
+        }),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Return `true` if any string, object key, key-value credential pair, or nested JSON-encoded
+/// string inside `value` matches a secret (or email) rule.
+#[must_use]
+pub fn value_has_secrets(value: &Value, check_emails: bool) -> bool {
+    value_has_secrets_inner(value, check_emails, 0)
+}
+
+fn redact_json_value_inner(value: &mut Value, redact_emails: bool, depth: usize) -> usize {
+    match value {
+        Value::String(s) => {
+            let mut hits = 0_usize;
+            if depth < MAX_JSON_REDACT_DEPTH
+                && json_string_maybe_container(s)
+                && let Ok(mut nested) = serde_json::from_str::<Value>(s.trim())
+            {
+                let nested_hits = redact_json_value_inner(&mut nested, redact_emails, depth + 1);
+                if nested_hits > 0
+                    && let Ok(reserialized) = serde_json::to_string(&nested)
+                {
+                    *s = reserialized;
+                    hits += nested_hits;
+                }
+            }
+            let (scrubbed, direct_hits) = redact_text(s, redact_emails);
+            if direct_hits > 0 {
+                *s = scrubbed;
+                hits += direct_hits;
+            }
+            hits
+        }
+        Value::Array(arr) => arr
+            .iter_mut()
+            .map(|item| redact_json_value_inner(item, redact_emails, depth + 1))
+            .sum(),
+        Value::Object(map) => {
+            let mut total = 0_usize;
+            let entries: Vec<(String, Value)> = std::mem::take(map).into_iter().collect();
+            for (k, mut v) in entries {
+                let (clean_key, key_hits) = redact_text(&k, redact_emails);
+                total += key_hits;
+                if let Value::String(ref mut sv) = v {
+                    if depth < MAX_JSON_REDACT_DEPTH
+                        && json_string_maybe_container(sv)
+                        && let Ok(mut nested) = serde_json::from_str::<Value>(sv.trim())
+                    {
+                        let nested_hits =
+                            redact_json_value_inner(&mut nested, redact_emails, depth + 1);
+                        if nested_hits > 0
+                            && let Ok(reserialized) = serde_json::to_string(&nested)
+                        {
+                            *sv = reserialized;
+                            total += nested_hits;
+                        }
+                    }
+                    if let Some((new_val, kv_hits)) = redact_kv_pair_value(&k, sv, redact_emails) {
+                        *sv = new_val;
+                        total += kv_hits;
+                    }
+                    let (scrubbed, direct_hits) = redact_text(sv, redact_emails);
+                    if direct_hits > 0 {
+                        *sv = scrubbed;
+                        total += direct_hits;
+                    }
+                } else {
+                    total += redact_json_value_inner(&mut v, redact_emails, depth + 1);
+                }
+                map.insert(clean_key, v);
+            }
+            total
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+    }
+}
+
+/// Recursively scrub secrets (and optionally emails) across all string values, object keys,
+/// key-value credential fields, and JSON-encoded string payloads within `value`.
+pub fn redact_json_value(value: &mut Value, redact_emails: bool) -> usize {
+    redact_json_value_inner(value, redact_emails, 0)
+}
+
 /// Summary produced by [`inspect_capture_file`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureInspection {
@@ -250,17 +386,6 @@ pub struct CapturePruneSummary {
     pub lines_removed_secrets: usize,
     /// Whether this invocation ran in `--dry-run` mode without modifying disk.
     pub dry_run: bool,
-}
-
-fn value_has_secrets(val: &Value, check_emails: bool) -> bool {
-    match val {
-        Value::String(s) => text_has_secrets(s, check_emails),
-        Value::Array(items) => items
-            .iter()
-            .any(|item| value_has_secrets(item, check_emails)),
-        Value::Object(map) => map.values().any(|v| value_has_secrets(v, check_emails)),
-        Value::Null | Value::Bool(_) | Value::Number(_) => false,
-    }
 }
 
 fn open_regular_capture_file(

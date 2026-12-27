@@ -230,7 +230,7 @@ fn stage_dataset_repo_sanitizes_host_paths_and_blocks_prompt_leaks() {
         &base_rep,
         serde_json::to_string(&json!({
             "model": "Qwen3-4B-Base",
-            "summary": {"eval": {"count": 1, "strict_pass_pct": 0.0}, "control": {"count": 1, "strict_pass_pct": 100.0}},
+            "summary": {"eval": {"count": 1, "strict_pass": 0, "strict_pass_pct": 0.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
             "results": [{"task_id": "e-1", "split": "eval", "score": 20, "style_score": 20, "reasoning_score": 0, "strict_pass": false, "grounding_violation": false, "should_escalate": true, "elapsed_ms": 10.0, "checks": {}, "reasons": []}]
         }))
         .unwrap(),
@@ -296,7 +296,7 @@ fn stage_model_repo_scrubs_urls_and_excludes_pickle_files() {
             "model": "/home/secret/models/Qwen3-4B-Base.gguf",
             "base_url": "http://192.168.1.50:9338/v1",
             "tasks_file": r"C:\secret\tasks.jsonl",
-            "summary": {"eval": {"count": 1, "strict_pass_pct": 0.0, "mean_reasoning_score": 0.0}, "control": {"count": 1, "strict_pass_pct": 100.0}},
+            "summary": {"eval": {"count": 1, "strict_pass": 0, "strict_pass_pct": 0.0, "mean_reasoning_score": 0.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
             "results": []
         }))
         .unwrap(),
@@ -308,7 +308,7 @@ fn stage_model_repo_scrubs_urls_and_excludes_pickle_files() {
             "model": "Qwen3-4B-Distill",
             "base_url": "http://127.0.0.1:9338/v1?token=secret-query#frag",
             "tasks_file": "/secret/tasks.jsonl",
-            "summary": {"eval": {"count": 1, "strict_pass_pct": 100.0, "mean_reasoning_score": 60.0}, "control": {"count": 1, "strict_pass_pct": 100.0}},
+            "summary": {"eval": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0, "mean_reasoning_score": 60.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
             "results": []
         }))
         .unwrap(),
@@ -425,7 +425,7 @@ fn assert_overlapping_adapter_and_cohort_guards(root: &Path, model_out: &Path) {
         serde_json::to_string(&json!({
             "model": "Qwen3-4B-Distill",
             "tasks_sha256": "deadbeef",
-            "summary": {"eval": {"count": 2, "strict_pass_pct": 100.0}, "control": {"count": 1, "strict_pass_pct": 100.0}},
+            "summary": {"eval": {"count": 2, "strict_pass": 2, "strict_pass_pct": 100.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
             "results": []
         }))
         .expect("serialize mismatched tuned report"),
@@ -1118,4 +1118,226 @@ fn hf_model_staging_sanitizes_configs_reasons_cards_and_validates_artefacts_upfr
     assert!(!clean_cfg.contains("/home/secret/checkpoints"));
     assert!(!clean_cfg.contains("resume_from_checkpoint"));
     assert!(clean_cfg.contains("Qwen/Qwen3-4B"));
+}
+
+#[test]
+fn stage_model_repo_sanitizes_base_model_card_and_adapter_config_paths() {
+    let dir = tempdir().expect("tempdir");
+    let base_rep = dir.path().join("base.json");
+    let tuned_rep = dir.path().join("tuned.json");
+    fs::write(
+        &base_rep,
+        serde_json::to_string(&json!({
+            "model": "Qwen3-4B-Base",
+            "summary": {"eval": {"count": 1, "strict_pass": 0, "strict_pass_pct": 0.0, "mean_reasoning_score": 0.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
+            "results": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        &tuned_rep,
+        serde_json::to_string(&json!({
+            "model": "Qwen3-4B-Distill",
+            "summary": {"eval": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0, "mean_reasoning_score": 60.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
+            "results": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // 1) Local path in adapter_config.json is replaced when spec.base_model is a valid repo ID.
+    let adapter_in = dir.path().join("adapter_in");
+    fs::create_dir_all(&adapter_in).unwrap();
+    fs::write(adapter_in.join("adapter_model.safetensors"), b"safe").unwrap();
+    fs::write(
+        adapter_in.join("adapter_config.json"),
+        r#"{"base_model_name_or_path":"/home/alice/private-model","r":16}"#,
+    )
+    .unwrap();
+
+    let model_out = dir.path().join("model-sanitized");
+    stage_model_repo(&ModelStageSpec {
+        base_report: base_rep.clone(),
+        tuned_report: tuned_rep.clone(),
+        teacher_report: None,
+        run_config_path: None,
+        dpo_config_path: None,
+        adapter_dir: Some(adapter_in.clone()),
+        quant_gguf_name: "m.gguf".to_string(),
+        quant_gguf_sha256: None,
+        quant_gguf_bytes: None,
+        export_method: None,
+        out_dir: model_out.clone(),
+        repo_id: "example/test-model".to_string(),
+        base_model: "Qwen/Qwen3-4B".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
+        source_repo_url: "https://example.invalid/repo".to_string(),
+    })
+    .unwrap();
+    let staged_adapter_cfg =
+        fs::read_to_string(model_out.join("adapter/adapter_config.json")).unwrap();
+    assert!(!staged_adapter_cfg.contains("/home/alice"));
+    assert!(staged_adapter_cfg.contains("Qwen/Qwen3-4B"));
+
+    // 2) Local path in adapter_config.json with local-path spec.base_model is rejected.
+    let err = stage_model_repo(&ModelStageSpec {
+        base_report: base_rep,
+        tuned_report: tuned_rep,
+        teacher_report: None,
+        run_config_path: None,
+        dpo_config_path: None,
+        adapter_dir: Some(adapter_in),
+        quant_gguf_name: "m.gguf".to_string(),
+        quant_gguf_sha256: None,
+        quant_gguf_bytes: None,
+        export_method: None,
+        out_dir: dir.path().join("model-rejected"),
+        repo_id: "example/test-model".to_string(),
+        base_model: "/home/alice/private-model".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
+        source_repo_url: "https://example.invalid/repo".to_string(),
+    });
+    assert!(
+        err.is_err(),
+        "must reject host path without safe repo ID replacement"
+    );
+}
+
+#[test]
+fn stage_model_repo_sanitizes_local_base_model_in_readme_and_adapter_snippet() {
+    let dir = tempdir().expect("tempdir");
+    let base_rep = dir.path().join("base.json");
+    let tuned_rep = dir.path().join("tuned.json");
+    fs::write(
+        &base_rep,
+        serde_json::to_string(&json!({
+            "model": "Qwen3-4B-Base",
+            "summary": {"eval": {"count": 1, "strict_pass": 0, "strict_pass_pct": 0.0, "mean_reasoning_score": 0.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
+            "results": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        &tuned_rep,
+        serde_json::to_string(&json!({
+            "model": "Qwen3-4B-Distill",
+            "summary": {"eval": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0, "mean_reasoning_score": 60.0}, "control": {"count": 1, "strict_pass": 1, "strict_pass_pct": 100.0}},
+            "results": []
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let clean_adapter = dir.path().join("adapter_clean");
+    fs::create_dir_all(&clean_adapter).unwrap();
+    fs::write(clean_adapter.join("adapter_model.safetensors"), b"safe").unwrap();
+    fs::write(
+        clean_adapter.join("adapter_config.json"),
+        r#"{"base_model_name_or_path":"Qwen/Qwen3-4B","r":16}"#,
+    )
+    .unwrap();
+    let card_out = dir.path().join("model-card-sanitized");
+    stage_model_repo(&ModelStageSpec {
+        base_report: base_rep,
+        tuned_report: tuned_rep,
+        teacher_report: None,
+        run_config_path: None,
+        dpo_config_path: None,
+        adapter_dir: Some(clean_adapter),
+        quant_gguf_name: "m.gguf".to_string(),
+        quant_gguf_sha256: None,
+        quant_gguf_bytes: None,
+        export_method: None,
+        out_dir: card_out.clone(),
+        repo_id: "example/test-model".to_string(),
+        base_model: "/home/alice/private-model".to_string(),
+        dataset_repo_id: "example/test-ds".to_string(),
+        base_edge_repo_id: None,
+        quantized_by: None,
+        source_repo_url: "https://example.invalid/repo".to_string(),
+    })
+    .unwrap();
+    let readme = fs::read_to_string(card_out.join("README.md")).unwrap();
+    assert!(
+        !readme.contains("/home/alice"),
+        "README leaked local path: {readme}"
+    );
+    assert!(readme.contains("base_model: private-model"));
+}
+
+#[test]
+fn stage_dataset_repo_blocks_decoded_tool_arg_holdout_and_redacts_provenance_metadata() {
+    let dir = tempdir().expect("tempdir");
+    let tasks_path = dir.path().join("tasks.jsonl");
+    fs::write(
+        &tasks_path,
+        r#"{"id":"e-1","split":"eval","task_type":"exec","exec_kind":"sql","schema_mode":"plan_first","prompt":"Count active nodes","public_cases":[{"setup_sql":"SELECT 1;","expected":[[1]]}],"hidden_cases":[]}"#,
+    )
+    .unwrap();
+
+    let prep = dir.path().join("prep");
+    fs::create_dir_all(&prep).unwrap();
+    fs::write(
+        prep.join("manifest.json"),
+        r#"{"secret_policy":"redact","filters":{"redact_emails":false},"capture_files":[],"stats":{}}"#,
+    )
+    .unwrap();
+    let secret = "hf_abcdefghijklmnopqrstuvwxyz1234";
+    fs::write(
+        prep.join("train_provenance.jsonl"),
+        format!(
+            r#"{{"draft_models":["{secret}"],"messages":[{{"role":"user","content":"Safe"}},{{"role":"assistant","content":"Ok"}}]}}"#
+        ),
+    )
+    .unwrap();
+    fs::write(
+        prep.join("train_sft.jsonl"),
+        r#"{"messages":[{"role":"user","content":"Safe"},{"role":"assistant","content":"Ok"}]}"#,
+    )
+    .unwrap();
+
+    let out = dir.path().join("ds-out");
+    stage_dataset_repo(&DatasetStageSpec {
+        prepared_dir: prep.clone(),
+        tasks_path: tasks_path.clone(),
+        eval_reports: Vec::new(),
+        out_dir: out.clone(),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
+        source_repo_url: "https://example.invalid/repo".to_string(),
+        domain_summary: None,
+        capture_note: None,
+    })
+    .unwrap();
+    let staged_prov = fs::read_to_string(out.join("raw/train_captured.jsonl")).unwrap();
+    assert!(
+        !staged_prov.contains(secret),
+        "staged provenance leaked secret: {staged_prov}"
+    );
+    assert!(staged_prov.contains("[REDACTED_SECRET]"));
+
+    // Now place a rendered tool call whose JSON argument contains an escaped newline splitting the held-out prompt.
+    fs::write(
+        prep.join("train_sft.jsonl"),
+        r#"{"messages":[{"role":"user","content":"Safe"},{"role":"assistant","content":"<tool_call>\n{\"name\":\"q\",\"arguments\":{\"sql\":\"Count active\\nnodes\"}}\n</tool_call>"}]}"#,
+    )
+    .unwrap();
+    let leak_res = stage_dataset_repo(&DatasetStageSpec {
+        prepared_dir: prep,
+        tasks_path,
+        eval_reports: Vec::new(),
+        out_dir: dir.path().join("ds-leak"),
+        repo_id: "example/test-ds".to_string(),
+        model_repo_id: None,
+        source_repo_url: "https://example.invalid/repo".to_string(),
+        domain_summary: None,
+        capture_note: None,
+    });
+    assert!(matches!(leak_res, Err(ExportError::PromptLeak { .. })));
 }

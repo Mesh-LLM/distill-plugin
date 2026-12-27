@@ -142,6 +142,7 @@ fn go_no_go_rejects_style_only_gain_and_accepts_real_reasoning_gain() {
         "eval".to_string(),
         SplitSummary {
             count: 50,
+            strict_pass: 1,
             strict_pass_pct: 2.0,
             mean_style_score: 20.0,
             mean_reasoning_score: 7.6,
@@ -154,12 +155,14 @@ fn go_no_go_rejects_style_only_gain_and_accepts_real_reasoning_gain() {
         "control".to_string(),
         SplitSummary {
             count: 10,
+            strict_pass: 10,
             strict_pass_pct: 100.0,
             ..SplitSummary::default()
         },
     );
 
     let mut style_only = base.clone();
+    style_only.get_mut("eval").unwrap().strict_pass = 10;
     style_only.get_mut("eval").unwrap().strict_pass_pct = 20.0;
     style_only.get_mut("eval").unwrap().mean_style_score = 40.0;
     style_only.get_mut("eval").unwrap().mean_reasoning_score = 10.0; // +2.4 < +8.0
@@ -167,6 +170,7 @@ fn go_no_go_rejects_style_only_gain_and_accepts_real_reasoning_gain() {
     assert_eq!(v1.decision, Decision::NoGo);
 
     let mut real_gain = base.clone();
+    real_gain.get_mut("eval").unwrap().strict_pass = 18;
     real_gain.get_mut("eval").unwrap().strict_pass_pct = 36.0;
     real_gain.get_mut("eval").unwrap().mean_style_score = 40.0;
     real_gain.get_mut("eval").unwrap().mean_reasoning_score = 29.6;
@@ -1407,4 +1411,111 @@ fn summary_only_slice_exploits_and_non_finite_thresholds_fail_closed() {
         serde_json::from_str(&serde_json::to_string(&bad_v).expect("serialize"))
             .expect("round-trip deserialize");
     assert_eq!(roundtrip.decision, Decision::NoGo);
+}
+
+#[test]
+fn unsliced_summary_validates_strict_pass_counts_and_uses_exact_deltas() {
+    // 1) Forged unsliced control summary (strict_pass=1/10 with strict_pass_pct=100.0) fails closed.
+    let base_forged = BTreeMap::from([
+        (
+            "eval".to_string(),
+            SplitSummary {
+                count: 50,
+                strict_pass: 1,
+                strict_pass_pct: 2.0,
+                mean_reasoning_score: 7.6,
+                ..SplitSummary::default()
+            },
+        ),
+        (
+            "control".to_string(),
+            SplitSummary {
+                count: 10,
+                strict_pass: 10,
+                strict_pass_pct: 100.0,
+                ..SplitSummary::default()
+            },
+        ),
+    ]);
+    let mut tuned_forged = base_forged.clone();
+    tuned_forged.get_mut("eval").unwrap().strict_pass = 20;
+    tuned_forged.get_mut("eval").unwrap().strict_pass_pct = 40.0;
+    tuned_forged.get_mut("eval").unwrap().mean_reasoning_score = 30.0;
+    tuned_forged.get_mut("control").unwrap().strict_pass = 1; // disagrees with 100.0%
+    assert_eq!(
+        evaluate_go_no_go(&base_forged, &tuned_forged, GateThresholds::default()).decision,
+        Decision::NoGo
+    );
+
+    // 2) Eval boundary: 0/107 -> 16/107 rounds to 15.0% (+15.0 pp displayed), but exact gain is 14.953 pp < 15.0 pp.
+    let base_eval_edge = BTreeMap::from([
+        (
+            "eval".to_string(),
+            SplitSummary {
+                count: 107,
+                strict_pass: 0,
+                strict_pass_pct: 0.0,
+                mean_reasoning_score: 10.0,
+                ..SplitSummary::default()
+            },
+        ),
+        (
+            "control".to_string(),
+            SplitSummary {
+                count: 10,
+                strict_pass: 10,
+                strict_pass_pct: 100.0,
+                ..SplitSummary::default()
+            },
+        ),
+    ]);
+    let mut tuned_eval_edge = base_eval_edge.clone();
+    tuned_eval_edge.get_mut("eval").unwrap().strict_pass = 16;
+    tuned_eval_edge.get_mut("eval").unwrap().strict_pass_pct = 15.0;
+    tuned_eval_edge
+        .get_mut("eval")
+        .unwrap()
+        .mean_reasoning_score = 25.0;
+    let eval_verdict =
+        evaluate_go_no_go(&base_eval_edge, &tuned_eval_edge, GateThresholds::default());
+    assert_eq!(eval_verdict.eval_strict_pass_pp_delta, 15.0);
+    assert_eq!(eval_verdict.gates.strict_pass_gain, GateStatus::Fail);
+    assert_eq!(eval_verdict.decision, Decision::NoGo);
+
+    // 3) Control boundary: 2001/2001 -> 2000/2001 both display 100.0% (0.0 pp displayed), but exact delta is -0.05 pp < 0.0 pp.
+    let base_ctrl_edge = BTreeMap::from([
+        (
+            "eval".to_string(),
+            SplitSummary {
+                count: 50,
+                strict_pass: 0,
+                strict_pass_pct: 0.0,
+                mean_reasoning_score: 10.0,
+                ..SplitSummary::default()
+            },
+        ),
+        (
+            "control".to_string(),
+            SplitSummary {
+                count: 2001,
+                strict_pass: 2001,
+                strict_pass_pct: 100.0,
+                ..SplitSummary::default()
+            },
+        ),
+    ]);
+    let mut tuned_ctrl_edge = base_ctrl_edge.clone();
+    tuned_ctrl_edge.get_mut("eval").unwrap().strict_pass = 20;
+    tuned_ctrl_edge.get_mut("eval").unwrap().strict_pass_pct = 40.0;
+    tuned_ctrl_edge
+        .get_mut("eval")
+        .unwrap()
+        .mean_reasoning_score = 30.0;
+    tuned_ctrl_edge.get_mut("control").unwrap().strict_pass = 2000;
+    tuned_ctrl_edge.get_mut("control").unwrap().strict_pass_pct = 100.0;
+    let ctrl_verdict =
+        evaluate_go_no_go(&base_ctrl_edge, &tuned_ctrl_edge, GateThresholds::default());
+    assert_eq!(ctrl_verdict.control_strict_pass_pp_delta, 0.0);
+    assert_eq!(ctrl_verdict.gates.no_control_regression, GateStatus::Fail);
+    assert_eq!(ctrl_verdict.decision, Decision::NoGo);
 }
