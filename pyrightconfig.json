@@ -1,0 +1,9 @@
+{
+  "pythonVersion": "3.11",
+  "extraPaths": ["benchmarks/gate0/src"],
+  "typeCheckingMode": "standard",
+  "reportUnusedImport": "error",
+  "reportUnusedVariable": "error",
+  "reportUnnecessaryCast": "error",
+  "reportMatchNotExhaustive": "error"
+}
