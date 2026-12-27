@@ -599,12 +599,12 @@ struct JobObjectBasicLimitInformation {
 #[repr(C)]
 #[derive(Default)]
 struct IoCounters {
-    read_operation_count: u64,
-    write_operation_count: u64,
-    other_operation_count: u64,
-    read_transfer_count: u64,
-    write_transfer_count: u64,
-    other_transfer_count: u64,
+    read_ops: u64,
+    write_ops: u64,
+    other_ops: u64,
+    read_bytes: u64,
+    write_bytes: u64,
+    other_bytes: u64,
 }
 
 #[cfg(windows)]

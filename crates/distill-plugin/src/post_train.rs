@@ -607,12 +607,13 @@ fn terminate_ephemeral_child(child_lock: &Mutex<Child>) {
     let mut child = child_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut leader_exited = child.try_wait().ok().flatten().is_some();
+    let leader_exited = child.try_wait().ok().flatten().is_some();
     let pid = child.id();
     #[cfg(unix)]
     if let Ok(pgid) = libc::pid_t::try_from(pid)
         && pgid > 1
     {
+        let mut leader_exited = leader_exited;
         if leader_exited && !crate::worker_proc::unix_pgid_has_live_members(pgid) {
             return;
         }
