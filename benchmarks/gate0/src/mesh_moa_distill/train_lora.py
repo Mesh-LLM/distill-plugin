@@ -191,6 +191,34 @@ def _count_jsonl_rows(path: Path) -> int:
                 raise ValueError(
                     f"invalid SFT row at {path}:{lineno}: expected object with >=2 messages"
                 )
+            messages: list[object] = row["messages"]
+            last_role = ""
+            last_content = ""
+            for idx, msg in enumerate(messages):
+                if not isinstance(msg, dict):
+                    raise ValueError(
+                        f"invalid SFT message at {path}:{lineno} index {idx}: expected object"
+                    )
+                role = msg.get("role")
+                content = msg.get("content")
+                if not isinstance(role, str) or not role.strip():
+                    raise ValueError(
+                        f"invalid SFT message at {path}:{lineno} index {idx}: missing non-empty role"
+                    )
+                if not isinstance(content, str):
+                    raise ValueError(
+                        f"invalid SFT message at {path}:{lineno} index {idx}: content must be a string"
+                    )
+                last_role = role.strip()
+                last_content = content
+            if last_role != "assistant":
+                raise ValueError(
+                    f"invalid SFT row at {path}:{lineno}: final message must have role 'assistant'"
+                )
+            if not last_content.strip():
+                raise ValueError(
+                    f"invalid SFT row at {path}:{lineno}: final assistant message must be non-empty"
+                )
             count += 1
     return count
 

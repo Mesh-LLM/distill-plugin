@@ -126,14 +126,50 @@ PYTHONPATH=src python3 -m mesh_moa_distill.fuse_and_export \
   --work-dir artifacts/v41-export \
   --quant-type Q4_K_M
 
-# 7. Evaluate Base vs. Tuned vs. MoA Teacher through real mesh-llm serve & print Go/No-Go verdict
+# 7. Grade Base, Live MoA Teacher, and Tuned GGUF on held-out eval + control splits, then compare
+# 7a. Grade the live MoA teacher through the Step 1 endpoint on port 9337
+mesh-distill grade \
+  --base-url http://127.0.0.1:9337/v1 \
+  --model auto \
+  --tasks prompts/fleet_sql_tasks.jsonl \
+  --splits eval,control \
+  --out results/teacher-moa.json
+
+# 7b. Serve and grade the unmodified Base Qwen3-4B GGUF on port 9339
+mesh-llm serve \
+  --local-model-only \
+  --model Qwen/Qwen3-4B \
+  --ctx-size 4096 \
+  --parallel 1 \
+  --port 9339 &
+BASE_PID=$!
+until curl -sf http://127.0.0.1:9339/v1/models >/dev/null; do sleep 1; done
+mesh-distill grade \
+  --base-url http://127.0.0.1:9339/v1 \
+  --model Qwen3-4B \
+  --tasks prompts/fleet_sql_tasks.jsonl \
+  --splits eval,control \
+  --out results/base-4b.json
+kill "$BASE_PID" && wait "$BASE_PID" 2>/dev/null || true
+
+# 7c. Serve and grade the exported tuned Q4_K_M GGUF on port 9338
+mesh-llm serve \
+  --local-model-only \
+  --model artifacts/v41-export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf \
+  --ctx-size 4096 \
+  --parallel 1 \
+  --port 9338 &
+TUNED_PID=$!
+until curl -sf http://127.0.0.1:9338/v1/models >/dev/null; do sleep 1; done
 mesh-distill grade \
   --base-url http://127.0.0.1:9338/v1 \
   --model Qwen3-4B-v41-dpo \
   --tasks prompts/fleet_sql_tasks.jsonl \
   --splits eval,control \
   --out results/v41-tuned-dpo.json
+kill "$TUNED_PID" && wait "$TUNED_PID" 2>/dev/null || true
 
+# 7d. Print pre-registered Go/No-Go verdict
 mesh-distill compare results/base-4b.json results/v41-tuned-dpo.json \
   --teacher results/teacher-moa.json
 ```

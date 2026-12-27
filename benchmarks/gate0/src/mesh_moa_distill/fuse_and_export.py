@@ -29,6 +29,17 @@ def hash_directory(root: Path) -> dict[str, str]:
     return digests
 
 
+def _validate_disjoint_dirs(adapter_dir: Path, work_dir: Path) -> None:
+    resolved_adapter = adapter_dir.resolve()
+    resolved_work = work_dir.resolve()
+    if (
+        resolved_work == resolved_adapter
+        or resolved_adapter in resolved_work.parents
+        or resolved_work in resolved_adapter.parents
+    ):
+        raise ValueError(f"work_dir ({work_dir}) and adapter_dir ({adapter_dir}) must not overlap")
+
+
 def build_export_plan(
     *,
     base_model: str,
@@ -39,6 +50,7 @@ def build_export_plan(
     skippy_quantize_bin: str = "skippy-quantize",
     model_slug: str | None = None,
 ) -> dict[str, Any]:
+    _validate_disjoint_dirs(adapter_dir, work_dir)
     slug = model_slug or base_model.split("/")[-1]
     fused_dir = work_dir / "fused-safetensors"
     bf16_gguf = work_dir / "gguf" / f"{slug}-MoA-Distill-BF16.gguf"
@@ -96,6 +108,66 @@ def _reject_symlinked_inputs(root: Path) -> None:
             raise ValueError(f"refusing symlinked checkpoint input: {item}")
 
 
+def _materialize_tied_lm_head(fused_dir: Path, *, tie_word_embeddings: bool) -> None:
+    # no-link: permanent compatibility behaviour — transformers intentionally omits tied
+    # lm_head.weight from safetensors, which makes llama-quantize quantize the shared embedding to
+    # Q4_K instead of Q6_K for output.weight; materialize it to preserve exact tensor parity with
+    # base Qwen3 checkpoints.
+    single_shard = fused_dir / "model.safetensors"
+    index_path = fused_dir / "model.safetensors.index.json"
+    if single_shard.is_file():
+        index_path.unlink(missing_ok=True)
+    if not tie_word_embeddings:
+        return
+
+    from safetensors import safe_open  # pyright: ignore[reportMissingImports]
+    from safetensors.torch import (  # pyright: ignore[reportMissingImports]
+        load_file,
+        save_file,
+    )
+
+    if single_shard.is_file():
+        with safe_open(str(single_shard), framework="pt", device="cpu") as sf:
+            existing_keys = set(sf.keys())
+        if "model.embed_tokens.weight" in existing_keys and "lm_head.weight" not in existing_keys:
+            tensors = load_file(str(single_shard))
+            tensors["lm_head.weight"] = tensors["model.embed_tokens.weight"].clone()
+            tmp_shard = fused_dir / ".model.safetensors.tmp"
+            save_file(tensors, str(tmp_shard), metadata={"format": "pt"})
+            tmp_shard.replace(single_shard)
+        return
+
+    if not index_path.is_file() or index_path.is_symlink():
+        return
+    index_data = json.loads(index_path.read_text(encoding="utf-8"))
+    weight_map = index_data.get("weight_map")
+    if not isinstance(weight_map, dict):
+        return
+    if "lm_head.weight" in weight_map or "model.embed_tokens.weight" not in weight_map:
+        return
+    embed_shard_name = weight_map["model.embed_tokens.weight"]
+    if not isinstance(embed_shard_name, str) or Path(embed_shard_name).name != embed_shard_name:
+        raise ValueError(f"invalid safetensors shard name in index: {embed_shard_name!r}")
+    embed_shard = fused_dir / embed_shard_name
+    if embed_shard.is_symlink() or not embed_shard.is_file():
+        raise FileNotFoundError(f"missing embedding shard referenced by index: {embed_shard}")
+
+    tensors = load_file(str(embed_shard))
+    if "model.embed_tokens.weight" not in tensors or "lm_head.weight" in tensors:
+        return
+    lm_head = tensors["model.embed_tokens.weight"].clone()
+    tensors["lm_head.weight"] = lm_head
+    tmp_shard = fused_dir / f".{embed_shard_name}.tmp"
+    save_file(tensors, str(tmp_shard), metadata={"format": "pt"})
+    tmp_shard.replace(embed_shard)
+
+    weight_map["lm_head.weight"] = embed_shard_name
+    metadata = index_data.get("metadata")
+    if isinstance(metadata, dict) and isinstance(metadata.get("total_size"), int):
+        metadata["total_size"] += int(lm_head.numel()) * int(lm_head.element_size())
+    write_json_atomic_fsync(index_path, index_data)
+
+
 def fuse_lora_to_safetensors(
     *,
     base_model: str,
@@ -132,28 +204,10 @@ def fuse_lora_to_safetensors(
     merged.save_pretrained(str(fused_dir), safe_serialization=True, max_shard_size="16GB")
     tokenizer.save_pretrained(str(fused_dir))
 
-    # no-link: permanent compatibility behaviour — transformers intentionally omits tied
-    # lm_head.weight from safetensors, which makes llama-quantize quantize the shared embedding to
-    # Q4_K instead of Q6_K for output.weight; materialize it to preserve exact tensor parity with
-    # base Qwen3 checkpoints.
-    single_shard = fused_dir / "model.safetensors"
-    if single_shard.is_file():
-        (fused_dir / "model.safetensors.index.json").unlink(missing_ok=True)
-    if single_shard.is_file() and getattr(merged.config, "tie_word_embeddings", False):
-        from safetensors import safe_open  # pyright: ignore[reportMissingImports]
-        from safetensors.torch import (  # pyright: ignore[reportMissingImports]
-            load_file,
-            save_file,
-        )
-
-        with safe_open(str(single_shard), framework="pt", device="cpu") as sf:
-            existing_keys = set(sf.keys())
-        if "model.embed_tokens.weight" in existing_keys and "lm_head.weight" not in existing_keys:
-            tensors = load_file(str(single_shard))
-            tensors["lm_head.weight"] = tensors["model.embed_tokens.weight"].clone()
-            tmp_shard = fused_dir / ".model.safetensors.tmp"
-            save_file(tensors, str(tmp_shard), metadata={"format": "pt"})
-            tmp_shard.replace(single_shard)
+    _materialize_tied_lm_head(
+        fused_dir,
+        tie_word_embeddings=bool(getattr(merged.config, "tie_word_embeddings", False)),
+    )
 
 
 def run_export(plan: dict[str, Any], *, run_quantize: bool = True) -> dict[str, Any]:
@@ -161,6 +215,8 @@ def run_export(plan: dict[str, Any], *, run_quantize: bool = True) -> dict[str, 
     bf16_gguf = Path(plan["bf16_gguf"])
     quant_gguf = Path(plan["quant_gguf"])
     adapter_dir = Path(plan["adapter_dir"])
+    manifest_dir = fused_dir.parent
+    _validate_disjoint_dirs(adapter_dir, manifest_dir)
 
     fuse_lora_to_safetensors(
         base_model=plan["base_model"],
