@@ -191,6 +191,15 @@ impl TrainerSupervisor {
         self.schedule_auto_resume_if_idle().await;
     }
 
+    /// Seed the CLI/env default auto-resume cooldown without scheduling a timer yet
+    /// (used inside plugin `Initialize` before host settings are applied).
+    pub(crate) async fn set_default_auto_resume_cooldown(&self, cooldown: Option<Duration>) {
+        let effective = cooldown.filter(|d| !d.is_zero());
+        let mut guard = self.inner.lock().await;
+        guard.auto_resume_cooldown = effective;
+        guard.auto_resume_generation = guard.auto_resume_generation.wrapping_add(1);
+    }
+
     /// Configure automatic idle-GPU resumption of `Preempted` jobs (`None` or zero disables).
     pub async fn set_auto_resume_cooldown(&self, cooldown: Option<Duration>) {
         let effective = cooldown.filter(|d| !d.is_zero());

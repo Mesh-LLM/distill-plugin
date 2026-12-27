@@ -1246,6 +1246,53 @@ fn accept_with_deadline(
     }
 }
 
+fn spawn_mock_eval_server(
+    gguf_sha: String,
+    gguf_for_mutate: PathBuf,
+) -> (u16, std::thread::JoinHandle<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock eval server");
+    listener
+        .set_nonblocking(true)
+        .expect("set nonblocking on mock eval server");
+    let port = listener.local_addr().expect("mock server addr").port();
+    let handle = std::thread::spawn(move || {
+        use std::io::Write;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        // Req 0/1: verified ok, Req 2/3: mutates GGUF mid-eval, Req 4: wrong model_sha256.
+        for req_idx in 0..5 {
+            let Some(mut stream) = accept_with_deadline(&listener, deadline) else {
+                return;
+            };
+            read_full_http_request(&mut stream);
+            let body = match req_idx {
+                0 | 2 => format!(
+                    r#"{{"data":[{{"id":"Qwen3-4B-Mock","model_sha256":"{gguf_sha}"}}]}}"#
+                ),
+                1 => {
+                    r#"{"model":"Qwen3-4B-Mock","choices":[{"message":{"role":"assistant","content":"Dublin is the capital."}}]}"#
+                        .to_string()
+                }
+                3 => {
+                    fs::write(&gguf_for_mutate, b"mutated-mid-eval").expect("mutate gguf");
+                    r#"{"model":"Qwen3-4B-Mock","choices":[{"message":{"role":"assistant","content":"Dublin is the capital."}}]}"#
+                        .to_string()
+                }
+                _ => {
+                    r#"{"data":[{"id":"Qwen3-4B-Mock","model_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]}"#
+                        .to_string()
+                }
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+    (port, handle)
+}
+
 #[test]
 fn eval_client_grades_local_http_endpoint_and_blocks_cleartext_remote_api_keys() {
     let dir = tempdir().unwrap();
@@ -1273,31 +1320,8 @@ fn eval_client_grades_local_http_endpoint_and_blocks_cleartext_remote_api_keys()
 
     let gguf_path = dir.path().join("cand.gguf");
     write_minimal_cli_gguf(&gguf_path);
-    let gguf_for_mutate = gguf_path.clone();
-
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        use std::io::Write;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        for req_idx in 0..2 {
-            let Some(mut stream) = accept_with_deadline(&listener, deadline) else {
-                return;
-            };
-            read_full_http_request(&mut stream);
-            if req_idx == 1 {
-                fs::write(&gguf_for_mutate, b"mutated-mid-eval").unwrap();
-            }
-            let body = r#"{"model":"Qwen3-4B-Mock","choices":[{"message":{"role":"assistant","content":"Dublin is the capital."}}]}"#;
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
+    let gguf_sha = distill_core::sha256_file(&gguf_path).unwrap();
+    let (port, server) = spawn_mock_eval_server(gguf_sha, gguf_path.clone());
 
     let base_url = format!("http://127.0.0.1:{port}/v1");
     let report = evaluate_endpoint(&GradeEndpointOptions {
@@ -1324,10 +1348,25 @@ fn eval_client_grades_local_http_endpoint_and_blocks_cleartext_remote_api_keys()
         timeout_secs: 5,
         api_key: None,
     });
-    server.join().unwrap();
     assert!(matches!(
         mutated,
         Err(EvalClientError::ModelChangedDuringEval { .. })
+    ));
+
+    let wrong_model = evaluate_endpoint(&GradeEndpointOptions {
+        base_url: &base_url,
+        model: "Qwen3-4B",
+        model_gguf: Some(&gguf_path),
+        tasks_path: &tasks_path,
+        splits: &[],
+        max_tokens: 64,
+        timeout_secs: 5,
+        api_key: None,
+    });
+    server.join().unwrap();
+    assert!(matches!(
+        wrong_model,
+        Err(EvalClientError::EndpointIdentityMismatch { .. })
     ));
 
     assert_eq!(report.model, "Qwen3-4B-Mock");

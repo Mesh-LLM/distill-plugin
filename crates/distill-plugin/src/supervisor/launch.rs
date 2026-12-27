@@ -747,9 +747,13 @@ impl TrainerSupervisor {
                 },
             };
         }
-        let (is_shutting_down, is_cancelling) = {
+        let (is_shutting_down, is_cancelling, active_inferences) = {
             let guard = self.inner.lock().await;
-            (guard.shutting_down, guard.cancelling.contains_key(&job_id))
+            (
+                guard.shutting_down,
+                guard.cancelling.contains_key(&job_id),
+                guard.active_inferences.len(),
+            )
         };
         if is_shutting_down {
             return SupervisorError::Busy {
@@ -763,8 +767,28 @@ impl TrainerSupervisor {
                 to: JobPhase::RunningSft,
             });
         }
-        SupervisorError::AdmissionDenied {
-            active_inferences: 1,
+        if active_inferences > 0 {
+            return SupervisorError::AdmissionDenied { active_inferences };
+        }
+        if let Ok(store) = self.open_store()
+            && let Ok(latest) = store.load(&job_id)
+        {
+            if latest.phase == JobPhase::Cancelled {
+                return SupervisorError::Job(JobError::InvalidTransition {
+                    id: job_id,
+                    from: JobPhase::Cancelled,
+                    to: JobPhase::RunningSft,
+                });
+            }
+            return SupervisorError::Busy {
+                detail: format!(
+                    "worker exited during envelope delivery (phase: {:?})",
+                    latest.phase
+                ),
+            };
+        }
+        SupervisorError::Busy {
+            detail: "worker exited before envelope delivery completed".to_string(),
         }
     }
 
@@ -800,19 +824,41 @@ impl TrainerSupervisor {
                 )
                 .await);
         }
-        let still_running = {
+        let (still_running, is_cancelling, active_inferences) = {
             let guard = self.inner.lock().await;
-            guard
-                .running
-                .as_ref()
-                .is_some_and(|w| w.job_id == job_id && w.claim_token == claim_token)
+            (
+                guard
+                    .running
+                    .as_ref()
+                    .is_some_and(|w| w.job_id == job_id && w.claim_token == claim_token),
+                guard.cancelling.contains_key(&job_id),
+                guard.active_inferences.len(),
+            )
         };
         if !still_running {
-            return Err(SupervisorError::Job(JobError::InvalidTransition {
-                id: job_id,
-                from: JobPhase::Cancelled,
-                to: JobPhase::RunningSft,
-            }));
+            if is_cancelling {
+                return Err(SupervisorError::Job(JobError::InvalidTransition {
+                    id: job_id,
+                    from: JobPhase::Cancelled,
+                    to: JobPhase::RunningSft,
+                }));
+            }
+            if let Ok(store) = self.open_store()
+                && let Ok(latest) = store.load(&job_id)
+            {
+                if latest.phase == JobPhase::Cancelled {
+                    return Err(SupervisorError::Job(JobError::InvalidTransition {
+                        id: job_id,
+                        from: JobPhase::Cancelled,
+                        to: JobPhase::RunningSft,
+                    }));
+                }
+                return Ok(latest);
+            }
+            if active_inferences > 0 {
+                return Err(SupervisorError::AdmissionDenied { active_inferences });
+            }
+            return Ok(updated);
         }
         let prior_elapsed = super::load_cumulative_telemetry(&updated.spec.output_dir, &job_id)
             .map_or(0.0, |t| t.elapsed_secs);

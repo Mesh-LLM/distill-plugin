@@ -91,6 +91,7 @@ pub fn build_plugin(
 
     let init_caps = caps;
     let init_settings_sup = supervisor.clone();
+    let cli_auto_resume_idle_secs = args.auto_resume_idle_secs;
     let on_init_sup = supervisor;
     let on_init_obs = obs_handle.clone();
 
@@ -106,15 +107,22 @@ pub fn build_plugin(
                         request.host_protocol_version
                     )));
                 }
-                init_settings_sup
-                    .apply_settings_json(&request.settings_json)
-                    .await
-                    .map_err(PluginError::startup_disabled)?;
                 let has = |c: &str| request.host_capabilities.iter().any(|hc| hc == c);
                 let supports_obs = has(host_capabilities::LOCAL_INFERENCE_OBSERVATION);
                 if supports_obs {
                     init_settings_sup.require_live_observation().await;
                 }
+                if cli_auto_resume_idle_secs > 0 {
+                    init_settings_sup
+                        .set_default_auto_resume_cooldown(Some(Duration::from_secs(
+                            cli_auto_resume_idle_secs,
+                        )))
+                        .await;
+                }
+                init_settings_sup
+                    .apply_settings_json(&request.settings_json)
+                    .await
+                    .map_err(PluginError::startup_disabled)?;
                 let mut guard = init_caps.lock().await;
                 guard.inference_observation = supports_obs;
                 guard.plugin_status = has(host_capabilities::PLUGIN_STATUS);
@@ -179,11 +187,6 @@ pub async fn run_mesh_plugin(args: PluginArgs) -> Result<()> {
     }
     if args.max_wall_secs.is_some() {
         supervisor.set_max_wall_secs(args.max_wall_secs).await;
-    }
-    if args.auto_resume_idle_secs > 0 {
-        supervisor
-            .set_auto_resume_cooldown(Some(Duration::from_secs(args.auto_resume_idle_secs)))
-            .await;
     }
     let obs_handle = ObservationHandle::default();
     let plugin = build_plugin(&args, supervisor.clone(), &obs_handle);
