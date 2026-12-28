@@ -190,6 +190,7 @@ def fuse_lora_to_safetensors(
         base_model,
         revision=model_revision,
         device_map="cpu",
+        use_safetensors=True,
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, dtype),
     )
     peft_model = PeftModel.from_pretrained(base, str(adapter_dir))
