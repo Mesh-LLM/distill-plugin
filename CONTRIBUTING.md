@@ -46,20 +46,19 @@ PYTHONPATH=benchmarks/gate0/src python -m unittest discover -s benchmarks/gate0/
 
 ## CI / GitHub Actions
 
-Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [`.github/workflows/fleet-lint.yaml`](.github/workflows/fleet-lint.yaml):
+Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 | Job | What it checks | Local command |
 | --- | --- | --- |
 | `Rust` (Linux x86_64/ARM64, macOS ARM64, Windows x64/ARM64) | `fmt`, `clippy -D warnings`, `test`, `build`, plus `cargo-deny`, `check-versions`, `check-loc`, `cargo doc -D warnings`, and `verify-suite` on Linux | `cargo xtask preflight && cargo test --workspace --locked && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked` |
 | `Python` | `ruff check`, `ruff format --check`, `pyright`, `mypy`, `unittest` | See Python commands above |
-| `fleet-lint` | `gitleaks`, external closing-keyword gate, `actionlint`/`zizmor`, `markdownlint`, `yamllint`, `ruff`, `osv-scanner`, `dependabot-coverage` | Runs automatically in CI |
 
 ## Code and schema conventions
 
 - **Workspace lints ([`Cargo.toml`](Cargo.toml)):** `clippy::pedantic`, `missing_docs`, `unreachable_pub`, `unwrap_used`, `undocumented_unsafe_blocks`, and `allow_attributes` are enforced with `-D warnings` in CI. Avoid `.unwrap()` outside tests, use `#[expect(..., reason = "...")]` instead of `#[allow(...)]`, and document every `unsafe` block with a `// SAFETY:` comment.
 - **File size cap:** Tracked Rust and Python source files under `crates/`, `xtask/`, `workers/`, and `benchmarks/gate0/{src,tests}/` must stay at or below 2,000 lines (`cargo xtask check-loc`).
 - **Report backward compatibility:** Keep serialized evaluation report types (`EvalReport`, `SplitSummary`, `GradedTaskResult`, `GoNoGoVerdict`) backward-compatible with published eval JSON reports (for example via `#[serde(default)]`).
-- **Dependencies:** New crates must satisfy [`deny.toml`](deny.toml) (licenses and advisories) and `osv-scanner`.
+- **Dependencies:** New crates must satisfy [`deny.toml`](deny.toml) (licenses and advisories).
 - **External issue/PR links:** Reference other repositories as `Owner/repo#N` prefixed with `upstream:` or `tracking:` rather than GitHub closing keywords, so squash-merges do not auto-close upstream issues.
 
 ## Commit messages and pull requests

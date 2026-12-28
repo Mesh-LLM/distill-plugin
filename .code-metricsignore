@@ -1,7 +1,0 @@
-# Exclude lockfiles, static benchmark corpora/generators, license, and docs from code-metrics.py
-Cargo.lock
-flake.lock
-LICENSE
-docs/**
-benchmarks/gate0/prompts/**
-benchmarks/gate0/scripts/**
