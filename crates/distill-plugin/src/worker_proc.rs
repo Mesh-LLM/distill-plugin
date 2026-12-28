@@ -9,6 +9,9 @@ use tokio::process::Child;
 #[cfg(windows)]
 use tokio::process::Command;
 
+#[cfg(windows)]
+const REAP_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(not(windows))]
 const REAP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Resolve a configured worker script path, preferring the packaged archive layout adjacent to the
@@ -257,7 +260,7 @@ fn windows_process_status(pid: u32) -> WindowsPidStatus {
 }
 
 #[cfg(windows)]
-fn windows_has_live_child_processes(parent_pid: u32) -> bool {
+fn windows_live_child_pids(parent_pid: u32) -> Option<Vec<u32>> {
     const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
     const INVALID_HANDLE_VALUE: usize = usize::MAX;
     const MAX_PATH: usize = 260;
@@ -287,14 +290,14 @@ fn windows_has_live_child_processes(parent_pid: u32) -> bool {
     // SAFETY: `CreateToolhelp32Snapshot` with `TH32CS_SNAPPROCESS` takes a read-only process snapshot.
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snap == 0 || snap == INVALID_HANDLE_VALUE {
-        return true;
+        return None;
     }
     let Ok(struct_size) = u32::try_from(std::mem::size_of::<ProcessEntry32W>()) else {
         // SAFETY: `snap` is a valid snapshot handle returned above.
         unsafe {
             let _ = CloseHandle(snap);
         }
-        return true;
+        return None;
     };
     let mut entry = ProcessEntry32W {
         dw_size: struct_size,
@@ -308,7 +311,7 @@ fn windows_has_live_child_processes(parent_pid: u32) -> bool {
         dw_flags: 0,
         sz_exe_file: [0; MAX_PATH],
     };
-    let mut found_live = false;
+    let mut live_children = Vec::new();
     // SAFETY: `snap` is valid and `entry.dw_size` is initialized to `size_of::<ProcessEntry32W>()`.
     let mut has_entry = unsafe { Process32FirstW(snap, &raw mut entry) != 0 };
     while has_entry {
@@ -316,8 +319,7 @@ fn windows_has_live_child_processes(parent_pid: u32) -> bool {
             && entry.th32_process_id != parent_pid
             && windows_process_status(entry.th32_process_id) != WindowsPidStatus::Exited
         {
-            found_live = true;
-            break;
+            live_children.push(entry.th32_process_id);
         }
         // SAFETY: `snap` and `entry` remain valid for subsequent iteration.
         has_entry = unsafe { Process32NextW(snap, &raw mut entry) != 0 };
@@ -326,57 +328,39 @@ fn windows_has_live_child_processes(parent_pid: u32) -> bool {
     unsafe {
         let _ = CloseHandle(snap);
     }
-    found_live
+    Some(live_children)
 }
 
 #[cfg(windows)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TaskkillOutcome {
-    Succeeded,
-    NotFound,
-    Failed,
-}
-
-#[cfg(windows)]
-fn classify_taskkill_status(status: std::process::ExitStatus) -> TaskkillOutcome {
-    if status.success() {
-        TaskkillOutcome::Succeeded
-    } else if status.code() == Some(128) {
-        TaskkillOutcome::NotFound
-    } else {
-        TaskkillOutcome::Failed
-    }
-}
-
-#[cfg(windows)]
-fn run_taskkill_bounded_sync(pid: u32, deadline: Instant) -> std::io::Result<TaskkillOutcome> {
-    let mut child = std::process::Command::new("taskkill")
+fn run_taskkill_bounded_sync(pid: u32, deadline: Instant) {
+    let Ok(mut child) = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &pid.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()?;
+        .spawn()
+    else {
+        return;
+    };
     loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(classify_taskkill_status(status));
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) => {}
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                format!("taskkill timed out for worker PID {pid}"),
-            ));
+            return;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
 #[cfg(windows)]
-async fn run_taskkill_bounded_async(pid: u32, deadline: Instant) -> TaskkillOutcome {
+async fn run_taskkill_bounded_async(pid: u32, deadline: Instant) {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
-        return TaskkillOutcome::Failed;
+        return;
     }
     let Ok(mut child) = Command::new("taskkill")
         .args(["/F", "/T", "/PID", &pid.to_string()])
@@ -386,14 +370,81 @@ async fn run_taskkill_bounded_async(pid: u32, deadline: Instant) -> TaskkillOutc
         .kill_on_drop(true)
         .spawn()
     else {
-        return TaskkillOutcome::Failed;
+        return;
     };
-    if let Ok(Ok(status)) = tokio::time::timeout(remaining, child.wait()).await {
-        classify_taskkill_status(status)
-    } else {
+    if tokio::time::timeout(remaining, child.wait()).await.is_err() {
         let _ = child.start_kill();
         let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
-        TaskkillOutcome::Failed
+    }
+}
+
+#[cfg(windows)]
+fn wait_and_kill_windows_tree_sync(root_pid: u32, deadline: Instant) -> bool {
+    loop {
+        let leader_alive = windows_process_status(root_pid) != WindowsPidStatus::Exited;
+        let children = windows_live_child_pids(root_pid);
+        if !leader_alive && children.as_ref().is_some_and(Vec::is_empty) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        if leader_alive {
+            run_taskkill_bounded_sync(root_pid, deadline);
+        } else if let Some(pids) = children {
+            for child_pid in pids {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                run_taskkill_bounded_sync(child_pid, deadline);
+            }
+        }
+        if windows_process_status(root_pid) == WindowsPidStatus::Exited
+            && windows_live_child_pids(root_pid)
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+        {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(windows)]
+async fn wait_and_kill_windows_tree_async(root_pid: u32, deadline: Instant) -> bool {
+    loop {
+        let leader_alive = windows_process_status(root_pid) != WindowsPidStatus::Exited;
+        let children = windows_live_child_pids(root_pid);
+        if !leader_alive && children.as_ref().is_some_and(Vec::is_empty) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        if leader_alive {
+            run_taskkill_bounded_async(root_pid, deadline).await;
+        } else if let Some(pids) = children {
+            for child_pid in pids {
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                run_taskkill_bounded_async(child_pid, deadline).await;
+            }
+        }
+        if windows_process_status(root_pid) == WindowsPidStatus::Exited
+            && windows_live_child_pids(root_pid)
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+        {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -506,34 +557,23 @@ fn terminate_recorded_worker_group_windows(
             ));
         }
         (WindowsPidStatus::Exited, _) => {
-            if !windows_has_live_child_processes(pgid_or_pid) {
+            if windows_live_child_pids(pgid_or_pid)
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+            {
                 return Ok(TerminationOutcome::AlreadyExited);
             }
+            if wait_and_kill_windows_tree_sync(pgid_or_pid, Instant::now() + REAP_TIMEOUT) {
+                return Ok(TerminationOutcome::Terminated);
+            }
             return Err(std::io::Error::other(format!(
-                "worker PID {pgid_or_pid} exited but descendant processes are still running"
+                "worker PID {pgid_or_pid} exited but descendant processes did not exit within {REAP_TIMEOUT:?}"
             )));
         }
         (WindowsPidStatus::Alive(_) | WindowsPidStatus::AccessDenied, _) => {}
     }
-    let deadline = Instant::now() + REAP_TIMEOUT;
-    let outcome = run_taskkill_bounded_sync(pgid_or_pid, deadline)?;
-    let tree_ok = match outcome {
-        TaskkillOutcome::Succeeded => true,
-        TaskkillOutcome::NotFound => !windows_has_live_child_processes(pgid_or_pid),
-        TaskkillOutcome::Failed => false,
-    };
-    if !tree_ok {
-        return Err(std::io::Error::other(format!(
-            "taskkill failed to confirm tree termination for worker PID {pgid_or_pid}"
-        )));
-    }
-    while Instant::now() < deadline {
-        if windows_process_status(pgid_or_pid) == WindowsPidStatus::Exited
-            && !windows_has_live_child_processes(pgid_or_pid)
-        {
-            return Ok(TerminationOutcome::Terminated);
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if wait_and_kill_windows_tree_sync(pgid_or_pid, Instant::now() + REAP_TIMEOUT) {
+        return Ok(TerminationOutcome::Terminated);
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -791,29 +831,27 @@ pub(crate) async fn reap_exited_process_group(
 ) -> bool {
     #[cfg(windows)]
     if let Some(job) = job_object {
-        if !job.has_live_processes() && pid.is_none_or(|p| !windows_has_live_child_processes(p)) {
+        if !job.has_live_processes()
+            && pid.is_none_or(|p| {
+                windows_live_child_pids(p)
+                    .as_ref()
+                    .is_some_and(Vec::is_empty)
+            })
+        {
             return true;
         }
         let deadline = Instant::now() + REAP_TIMEOUT;
-        let terminated = job.terminate(1);
+        let _ = job.terminate(1);
         while job.has_live_processes() {
             if Instant::now() >= deadline {
                 return false;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        if let Some(raw_pid) = pid
-            && windows_has_live_child_processes(raw_pid)
-        {
-            let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
-            while windows_has_live_child_processes(raw_pid) {
-                if Instant::now() >= deadline {
-                    return false;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+        if let Some(raw_pid) = pid {
+            return wait_and_kill_windows_tree_async(raw_pid, deadline).await;
         }
-        return terminated || !job.has_live_processes();
+        return true;
     }
     #[cfg(not(windows))]
     let _ = job_object;
@@ -837,21 +875,13 @@ pub(crate) async fn reap_exited_process_group(
     }
     #[cfg(windows)]
     {
-        if !windows_has_live_child_processes(raw_pid) {
+        if windows_live_child_pids(raw_pid)
+            .as_ref()
+            .is_some_and(Vec::is_empty)
+        {
             return true;
         }
-        let deadline = Instant::now() + REAP_TIMEOUT;
-        let outcome = run_taskkill_bounded_async(raw_pid, deadline).await;
-        if outcome == TaskkillOutcome::Failed {
-            return false;
-        }
-        while windows_has_live_child_processes(raw_pid) {
-            if Instant::now() >= deadline {
-                return false;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        true
+        wait_and_kill_windows_tree_async(raw_pid, Instant::now() + REAP_TIMEOUT).await
     }
     #[cfg(all(not(unix), not(windows)))]
     {
@@ -900,18 +930,13 @@ pub(crate) async fn reap_process_group(
 ) -> bool {
     let deadline = Instant::now() + REAP_TIMEOUT;
     #[cfg(windows)]
-    let tree_kill_confirmed = if let Some(job) = job_object {
-        let job_killed = job.terminate(1);
-        job_killed || !job.has_live_processes()
-    } else if let Some(raw_pid) = pid {
-        match run_taskkill_bounded_async(raw_pid, deadline).await {
-            TaskkillOutcome::Succeeded => true,
-            TaskkillOutcome::NotFound => !windows_has_live_child_processes(raw_pid),
-            TaskkillOutcome::Failed => false,
-        }
-    } else {
-        true
-    };
+    if let Some(job) = job_object {
+        let _ = job.terminate(1);
+    } else if let Some(raw_pid) = pid
+        && windows_process_status(raw_pid) != WindowsPidStatus::Exited
+    {
+        run_taskkill_bounded_async(raw_pid, deadline).await;
+    }
     #[cfg(not(windows))]
     let _ = job_object;
     #[cfg(all(not(unix), not(windows)))]
@@ -948,42 +973,16 @@ pub(crate) async fn reap_process_group(
     }
     #[cfg(windows)]
     {
-        if !tree_kill_confirmed {
-            return false;
-        }
         if let Some(job) = job_object {
-            while job.has_live_processes()
-                || pid.is_some_and(|raw_pid| {
-                    windows_process_status(raw_pid) != WindowsPidStatus::Exited
-                })
-            {
+            while job.has_live_processes() {
                 if Instant::now() >= deadline {
                     return false;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            if let Some(raw_pid) = pid
-                && windows_has_live_child_processes(raw_pid)
-            {
-                let _ = run_taskkill_bounded_async(raw_pid, deadline).await;
-                while windows_has_live_child_processes(raw_pid) {
-                    if Instant::now() >= deadline {
-                        return false;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-            }
-            return true;
         }
         if let Some(raw_pid) = pid {
-            while windows_process_status(raw_pid) != WindowsPidStatus::Exited
-                || windows_has_live_child_processes(raw_pid)
-            {
-                if Instant::now() >= deadline {
-                    return false;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+            return wait_and_kill_windows_tree_async(raw_pid, deadline).await;
         }
     }
     true
@@ -1078,6 +1077,60 @@ mod tests {
         assert!(
             !job.has_live_processes(),
             "job object must have zero active processes after reap"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_fallback_reap_kills_orphaned_child_after_parent_exits() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ready_file = dir.path().join("child_ready.txt");
+        let child_py = dir.path().join("child.py");
+        let parent_py = dir.path().join("parent.py");
+        std::fs::write(
+            &child_py,
+            "import os, pathlib, time\npathlib.Path(os.environ['READY_FILE']).write_text('ok')\ntime.sleep(60)\n",
+        )
+        .expect("write child.py");
+        std::fs::write(
+            &parent_py,
+            "import subprocess, sys\nsys.stdin.readline()\nsubprocess.Popen([sys.executable, sys.argv[1]])\n",
+        )
+        .expect("write parent.py");
+
+        let mut parent = Command::new("python")
+            .arg(&parent_py)
+            .arg(&child_py)
+            .env("READY_FILE", &ready_file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn parent");
+        let pid = parent.id();
+        if let Some(mut stdin) = parent.stdin.take() {
+            stdin.write_all(b"go\n").await.expect("signal parent");
+            stdin.flush().await.expect("flush stdin");
+        }
+        let status = parent.wait().await.expect("wait parent");
+        assert!(status.success(), "parent exited with {status}");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready_file.is_file() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(ready_file.is_file(), "child should have started");
+        assert!(
+            reap_exited_process_group(pid, None).await,
+            "fallback reap without job object must terminate orphaned child of exited parent"
+        );
+        let raw_pid = pid.expect("parent pid");
+        assert!(
+            windows_live_child_pids(raw_pid)
+                .as_ref()
+                .is_some_and(Vec::is_empty),
+            "orphaned child must be gone after fallback reap"
         );
     }
 }
