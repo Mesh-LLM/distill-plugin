@@ -103,6 +103,7 @@ def _load_dpo_model_and_tokenizer(
         base_model,
         quantization_config=quant_config,
         device_map="auto",
+        use_safetensors=True,
         **rev_kwargs,
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, compute_dtype),
     )

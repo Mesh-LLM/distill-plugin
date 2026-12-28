@@ -311,6 +311,7 @@ def _load_sft_model_and_tokenizer(
         "quantization_config": quant_config,
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, compute_dtype),
         "device_map": "auto",
+        "use_safetensors": True,
     }
     if attn_implementation:
         model_kwargs["attn_implementation"] = attn_implementation

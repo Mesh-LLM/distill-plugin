@@ -486,6 +486,115 @@ class ActivePythonTrainerTests(unittest.TestCase):
             self.assertEqual(updated_index["weight_map"]["lm_head.weight"], shard1.name)
             self.assertEqual(updated_index["metadata"]["total_size"], 108)
 
+    def test_base_model_loaders_enforce_use_safetensors(self) -> None:
+        recorded_kwargs: list[dict[str, object]] = []
+
+        class _FakeBase:
+            class config:
+                use_cache = True
+                tie_word_embeddings = False
+
+        class _FakeAutoModel:
+            @classmethod
+            def from_pretrained(cls, *_args: object, **kwargs: object) -> _FakeBase:
+                recorded_kwargs.append(dict(kwargs))
+                return _FakeBase()
+
+        class _FakeTok:
+            pad_token: str | None = None
+            eos_token = "</s>"  # noqa: S105
+
+            @classmethod
+            def from_pretrained(cls, *_args: object, **_kwargs: object) -> _FakeTok:
+                return cls()
+
+            def save_pretrained(self, _dst: str) -> None:
+                pass
+
+        class _FakeMerged:
+            config = _FakeBase.config
+
+            def save_pretrained(self, _dst: str, **_kwargs: object) -> None:
+                pass
+
+        class _FakePeftModel:
+            @classmethod
+            def from_pretrained(cls, *_args: object, **_kwargs: object) -> _FakePeftModel:
+                return cls()
+
+            def load_adapter(self, *_args: object, **_kwargs: object) -> None:
+                pass
+
+            def set_adapter(self, *_args: object, **_kwargs: object) -> None:
+                pass
+
+            def merge_and_unload(self) -> _FakeMerged:
+                return _FakeMerged()
+
+        class _FakeTorch:
+            bfloat16 = "bf16"
+            float16 = "fp16"
+
+            class cuda:
+                @staticmethod
+                def is_available() -> bool:
+                    return False
+
+                @staticmethod
+                def is_bf16_supported() -> bool:
+                    return False
+
+        fake_peft = type("peft", (), {"PeftModel": _FakePeftModel})
+        fake_transformers = type(
+            "transformers",
+            (),
+            {
+                "AutoModelForCausalLM": _FakeAutoModel,
+                "AutoTokenizer": _FakeTok,
+                "BitsAndBytesConfig": lambda **_kw: _kw,
+            },
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "torch": _FakeTorch,
+                    "peft": fake_peft,
+                    "transformers": fake_transformers,
+                },
+            ),
+        ):
+            root = Path(tmp)
+            adapter_dir = root / "adapter"
+            adapter_dir.mkdir()
+            (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+
+            train_lora._load_sft_model_and_tokenizer(
+                model_id="Qwen/Qwen3-4B",
+                revision=None,
+                use_4bit=True,
+                attn_implementation=None,
+                torch_mod=_FakeTorch,
+            )
+            train_dpo._load_dpo_model_and_tokenizer(
+                base_model="Qwen/Qwen3-4B",
+                model_revision=None,
+                sft_adapter_dir=adapter_dir,
+                torch_mod=_FakeTorch,
+            )
+            fuse_and_export.fuse_lora_to_safetensors(
+                base_model="Qwen/Qwen3-4B",
+                model_revision=None,
+                adapter_dir=adapter_dir,
+                fused_dir=root / "fused",
+            )
+
+        self.assertEqual(len(recorded_kwargs), 3)
+        for kw in recorded_kwargs:
+            self.assertIs(kw.get("use_safetensors"), True)
+            self.assertNotIn("trust_remote_code", kw)
+
 
 if __name__ == "__main__":
     unittest.main()
