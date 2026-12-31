@@ -11,3 +11,4 @@ __pycache__/
 *.egg-info/
 staging/
 *.gguf
+web-ui/node_modules/
