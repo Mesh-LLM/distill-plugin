@@ -9,15 +9,15 @@
     type PreflightReport,
     type SlotStatusResponse,
     type StatusResponse,
+    type SupervisorStatus,
   } from "./lib/api";
   import { themeStyleVars } from "./lib/theme";
 
   let {
     host,
-    page,
   }: {
     host: MeshPluginUiHost;
-    page: PluginWebUiPageRaw;
+    page?: PluginWebUiPageRaw;
   } = $props();
 
   type TabId = "jobs" | "slot" | "prepare";
@@ -47,6 +47,14 @@
   let exportGguf = $state(true);
 
   const selectedJob = $derived(jobs.find((j) => j.id === selectedJobId) ?? null);
+
+  function supervisorBadge(sup: SupervisorStatus): { label: string; tone: "good" | "warn" } {
+    if (sup.idle_gpu) return { label: "Idle GPU", tone: "good" };
+    if ((sup.active_inference_count ?? 0) > 0) return { label: "Inference Active", tone: "warn" };
+    if (sup.observation_state?.startsWith("not_granted"))
+      return { label: "Observation Off", tone: "warn" };
+    return { label: "Busy", tone: "warn" };
+  }
 
   function phaseTone(phase: string): "good" | "warn" | "bad" | "neutral" {
     if (phase === "Succeeded" || phase === "Promoted") return "good";
@@ -128,20 +136,6 @@
 </script>
 
 <div class="shell" style={themeStyleVars(host.appearance)}>
-  <header class="topbar">
-    <div>
-      <h2>{page.label}</h2>
-      <p class="sub">
-        Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.
-      </p>
-    </div>
-    <div class="actions">
-      <button class="btn" disabled={busyOp !== null} onclick={() => refreshAll(true)}>
-        Refresh
-      </button>
-    </div>
-  </header>
-
   {#if errorMsg}
     <div class="alert bad">{errorMsg}</div>
   {/if}
@@ -151,15 +145,15 @@
       <span class="k">Supervisor</span>
       <span class="v">
         {#if status}
-          <span class="pill {status.supervisor.idle ? 'good' : 'warn'}">
-            {status.supervisor.idle ? "Idle GPU" : "Inference Active"}
+          <span class="pill {supervisorBadge(status.supervisor).tone}">
+            {supervisorBadge(status.supervisor).label}
           </span>
         {:else}
           —
         {/if}
       </span>
       <span class="hint">
-        Preemptions: {status?.supervisor.preemptions ?? 0} · Obs:{" "}
+        Preemptions: {status?.supervisor.preemptions_total ?? 0} · Obs:{" "}
         {status?.supervisor.observation_state ?? "unknown"}
       </span>
     </div>
@@ -208,14 +202,19 @@
   </section>
 
   <nav class="tabs" aria-label="Distillation views">
-    <button class="tab {tab === 'jobs' ? 'active' : ''}" onclick={() => (tab = "jobs")}>
-      Jobs ({jobs.length})
-    </button>
-    <button class="tab {tab === 'slot' ? 'active' : ''}" onclick={() => (tab = "slot")}>
-      Model Slot
-    </button>
-    <button class="tab {tab === 'prepare' ? 'active' : ''}" onclick={() => (tab = "prepare")}>
-      Capture & New Job
+    <div class="tab-group">
+      <button class="tab {tab === 'jobs' ? 'active' : ''}" onclick={() => (tab = "jobs")}>
+        Jobs ({jobs.length})
+      </button>
+      <button class="tab {tab === 'slot' ? 'active' : ''}" onclick={() => (tab = "slot")}>
+        Model Slot
+      </button>
+      <button class="tab {tab === 'prepare' ? 'active' : ''}" onclick={() => (tab = "prepare")}>
+        Capture & New Job
+      </button>
+    </div>
+    <button class="btn" disabled={busyOp !== null} onclick={() => refreshAll(true)}>
+      Refresh
     </button>
   </nav>
 
@@ -522,18 +521,6 @@
     max-width: 1080px;
     padding: 4px;
   }
-  .topbar {
-    align-items: flex-start;
-    display: flex;
-    gap: 12px;
-    justify-content: space-between;
-  }
-  .topbar h2 {
-    font-size: 1.25rem;
-    font-weight: 650;
-    margin: 0 0 4px;
-  }
-  .sub,
   .muted,
   .hint {
     font-size: 0.85rem;
@@ -565,10 +552,16 @@
     font-weight: 600;
   }
   .tabs {
+    align-items: center;
     border-bottom: 1px solid var(--md-border-soft);
     display: flex;
     gap: 8px;
+    justify-content: space-between;
     padding-bottom: 6px;
+  }
+  .tab-group {
+    display: flex;
+    gap: 8px;
   }
   .tab {
     background: transparent;
