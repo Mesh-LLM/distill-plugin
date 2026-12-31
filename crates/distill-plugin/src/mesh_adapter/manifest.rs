@@ -4,7 +4,8 @@ use mesh_llm_plugin::inference_observation::inference_observation;
 use mesh_llm_plugin::plugin_status::plugin_status;
 use mesh_llm_plugin::{
     capability, config_boolean, config_integer, config_path, config_schema, config_setting,
-    config_string, operation, plugin_manifest, proto,
+    config_string, operation, plugin_manifest, proto, web_ui, web_ui_bundle, web_ui_config_section,
+    web_ui_page,
 };
 use serde_json::json;
 
@@ -82,6 +83,25 @@ fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchema
         )
 }
 
+fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
+    web_ui()
+        .bundle(web_ui_bundle("main", "bundle"))
+        .page(
+            web_ui_page("jobs", "Distillation", "jobs", "register-mesh-plugin-ui.js")
+                .bundle_id("main")
+                .primary_placement(),
+        )
+        .config_section(
+            web_ui_config_section(
+                "guardrails",
+                "Distillation Guardrails",
+                "register-mesh-plugin-ui.js",
+            )
+            .parent_tab("integrations")
+            .bundle_id("main"),
+        )
+}
+
 /// Build the Mesh-LLM v3 `PluginManifest` for `mesh-distill`.
 #[must_use]
 pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
@@ -91,6 +111,7 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
         .item(capability("model-trainer.v1"))
         .item(capability("distiller:moa-v1"))
         .item(schema)
+        .item(build_web_ui_manifest())
         .item(inference_observation().required(false))
         .item(plugin_status(1).required(false))
         .item(operation::<EmptyArgs>(
@@ -178,4 +199,33 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
             "Run one-shot #2575/#1923 distillation (prepare -> min_examples yield gate -> plan -> start preemptible job, or side-effect-free dry_run).",
         ))
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mesh_llm_plugin::package_manifest_json;
+
+    use super::*;
+
+    #[test]
+    fn manifest_declares_web_ui_and_ships_entry_bundle() {
+        let manifest = build_manifest("mesh-distill");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&package_manifest_json(&manifest).expect("package manifest"))
+                .expect("valid manifest json");
+        assert_eq!(parsed["web_ui"]["pages"][0]["route"], "jobs");
+        assert_eq!(
+            parsed["web_ui"]["pages"][0]["entry_script"],
+            "register-mesh-plugin-ui.js"
+        );
+        assert_eq!(parsed["web_ui"]["config_sections"][0]["id"], "guardrails");
+        assert!(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../bundle/register-mesh-plugin-ui.js")
+                .is_file(),
+            "built Svelte UI bundle must exist at bundle/register-mesh-plugin-ui.js"
+        );
+    }
 }
