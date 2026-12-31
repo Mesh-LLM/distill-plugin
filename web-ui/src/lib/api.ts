@@ -13,11 +13,14 @@ export async function callTool<T = Record<string, unknown>>(
 }
 
 export type SupervisorStatus = {
-  idle?: boolean;
-  active_inferences?: number;
+  idle_gpu?: boolean;
+  active_inference_count?: number;
   active_job_id?: string | null;
-  preemptions?: number;
+  active_worker_pid?: number | null;
+  preemptions_total?: number;
+  preempt_policy?: string;
   observation_state?: string;
+  auto_resume_idle_secs?: number;
   max_temp_celsius?: number | null;
   min_free_disk_gib?: number | null;
   max_power_mw?: number | null;
