@@ -161,4 +161,32 @@ describe("GuardrailsSection", () => {
     });
     expect(minDiskInput).toHaveValue(40);
   });
+
+  it("toggles opt-in auto_distill_enabled and saves auto_distill_min_examples", async () => {
+    const { host, requests } = makeHost();
+    render(GuardrailsSection, { props: { host, section: SECTION } });
+
+    const autoToggle = screen.getByLabelText(/Enable autonomous idle-GPU distillation/);
+    expect(autoToggle).not.toBeChecked();
+    await fireEvent.click(autoToggle);
+
+    await waitFor(() => {
+      expect(requests[0]).toEqual({
+        plugin: "mesh-distill",
+        settings: { auto_distill_enabled: true },
+      });
+    });
+
+    const minInput = screen.getByLabelText(/Auto-distill min verified examples/);
+    await fireEvent.input(minInput, { target: { value: "50" } });
+    const saveButtons = screen.getAllByRole("button", { name: "Save" });
+    await fireEvent.click(saveButtons[6]!);
+
+    await waitFor(() => {
+      expect(requests[1]).toEqual({
+        plugin: "mesh-distill",
+        settings: { auto_distill_min_examples: 50 },
+      });
+    });
+  });
 });

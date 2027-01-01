@@ -67,6 +67,8 @@ export type SupervisorStatus = {
   readonly min_free_disk_gib?: number | null;
   readonly max_power_mw?: number | null;
   readonly max_wall_secs?: number | null;
+  readonly auto_distill_enabled?: boolean;
+  readonly auto_distill_last_status?: string | null;
 };
 
 export type StatusResponse = {
@@ -273,9 +275,28 @@ export type GoNoGoVerdict = {
   readonly slice_gate?: SliceGateSummary | null;
 };
 
+export type PairedTaskOutcome = "win" | "loss" | "tie";
+
+export type PairedTaskDiff = {
+  readonly task_id: string;
+  readonly split: string;
+  readonly slice?: string | null;
+  readonly base_score: number;
+  readonly tuned_score: number;
+  readonly score_delta: number;
+  readonly base_reasoning: number;
+  readonly tuned_reasoning: number;
+  readonly base_strict_pass: boolean;
+  readonly tuned_strict_pass: boolean;
+  readonly outcome: PairedTaskOutcome;
+  readonly base_reasons?: readonly string[];
+  readonly tuned_reasons?: readonly string[];
+};
+
 export type CompareResponse = {
   readonly verdict: GoNoGoVerdict;
   readonly eval_win_loss_tie: WinLossTie;
+  readonly task_diffs?: readonly PairedTaskDiff[];
 };
 
 export type SliceSummary = {

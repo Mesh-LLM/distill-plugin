@@ -5,12 +5,14 @@ mod gate;
 mod open_traffic;
 mod rubric;
 mod shell_readonly;
+mod task_diff;
 
 pub use exec::{canonical_equal, grade_exec_task};
 pub use gate::{
     Decision, EvalReport, GateCheckResults, GateStatus, GateThresholds, GoNoGoVerdict,
-    SliceGateStatus, SliceGateSummary, SliceGateVerdict, SliceSummary, SplitSummary, WinLossTie,
-    compute_win_loss_tie, evaluate_go_no_go, evaluate_reports_go_no_go, format_comparison_markdown,
+    PairedTaskDiff, PairedTaskOutcome, SliceGateStatus, SliceGateSummary, SliceGateVerdict,
+    SliceSummary, SplitSummary, WinLossTie, compute_paired_task_diffs, compute_win_loss_tie,
+    evaluate_go_no_go, evaluate_reports_go_no_go, format_comparison_markdown,
     format_comparison_markdown_with_thresholds, summarize_results, validate_matched_cohort,
     validate_report_summary,
 };

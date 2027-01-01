@@ -18,7 +18,12 @@
     | "max_temp_celsius"
     | "min_free_disk_gib"
     | "max_power_mw"
-    | "max_wall_secs";
+    | "max_wall_secs"
+    | "auto_distill_enabled"
+    | "auto_distill_capture_path"
+    | "auto_distill_min_examples"
+    | "auto_distill_profile"
+    | "auto_distill_cooldown_secs";
 
   type GuardrailValues = {
     preempt_on_inference: boolean;
@@ -27,6 +32,11 @@
     min_free_disk_gib: number;
     max_power_mw: number;
     max_wall_secs: number;
+    auto_distill_enabled: boolean;
+    auto_distill_capture_path: string;
+    auto_distill_min_examples: number;
+    auto_distill_profile: string;
+    auto_distill_cooldown_secs: number;
   };
 
   function readSetting<K extends GuardrailKey>(
@@ -35,6 +45,21 @@
   ): GuardrailValues[K] {
     if (key === "preempt_on_inference") {
       return Boolean(source.preempt_on_inference ?? true) as GuardrailValues[K];
+    }
+    if (key === "auto_distill_enabled") {
+      return Boolean(source.auto_distill_enabled ?? false) as GuardrailValues[K];
+    }
+    if (key === "auto_distill_capture_path") {
+      return String(source.auto_distill_capture_path ?? "") as GuardrailValues[K];
+    }
+    if (key === "auto_distill_profile") {
+      return String(source.auto_distill_profile ?? "edge") as GuardrailValues[K];
+    }
+    if (key === "auto_distill_min_examples") {
+      return Number(source.auto_distill_min_examples ?? 25) as GuardrailValues[K];
+    }
+    if (key === "auto_distill_cooldown_secs") {
+      return Number(source.auto_distill_cooldown_secs ?? 3600) as GuardrailValues[K];
     }
     return Number(source[key] ?? 0) as GuardrailValues[K];
   }
@@ -56,6 +81,19 @@
         savedOverrides.min_free_disk_gib ?? readSetting(visible, "min_free_disk_gib"),
       max_power_mw: savedOverrides.max_power_mw ?? readSetting(visible, "max_power_mw"),
       max_wall_secs: savedOverrides.max_wall_secs ?? readSetting(visible, "max_wall_secs"),
+      auto_distill_enabled:
+        savedOverrides.auto_distill_enabled ?? readSetting(visible, "auto_distill_enabled"),
+      auto_distill_capture_path:
+        savedOverrides.auto_distill_capture_path ??
+        readSetting(visible, "auto_distill_capture_path"),
+      auto_distill_min_examples:
+        savedOverrides.auto_distill_min_examples ??
+        readSetting(visible, "auto_distill_min_examples"),
+      auto_distill_profile:
+        savedOverrides.auto_distill_profile ?? readSetting(visible, "auto_distill_profile"),
+      auto_distill_cooldown_secs:
+        savedOverrides.auto_distill_cooldown_secs ??
+        readSetting(visible, "auto_distill_cooldown_secs"),
     };
   });
 
@@ -201,7 +239,7 @@
     </div>
 
     <div class="field">
-      <label for="md-max-power">Max Jetson INA3221 power (mW, 0 disables)</label>
+      <label for="md-max-power">Max Jetson / desktop NVIDIA GPU power (mW, 0 disables)</label>
       <div class="row">
         <input
           id="md-max-power"
@@ -242,6 +280,118 @@
       </div>
     </div>
   </div>
+
+  <div class="divider"></div>
+
+  <header class="hdr">
+    <h4>Autonomous Idle-GPU Auto-Distill (Opt-In)</h4>
+    <p class="sub">
+      When enabled, idle GPUs periodically check for new MoA captures and launch bounded training
+      automatically using your chosen hardware profile.
+    </p>
+  </header>
+
+  <div class="grid">
+    <label class="field toggle">
+      <input
+        type="checkbox"
+        checked={fieldValue("auto_distill_enabled")}
+        disabled={savingKeys.has("auto_distill_enabled")}
+        onchange={(e) => {
+          const next = e.currentTarget.checked;
+          setDraft("auto_distill_enabled", next);
+          void saveSetting("auto_distill_enabled", next);
+        }}
+      />
+      <span>Enable autonomous idle-GPU distillation when new captures accumulate</span>
+    </label>
+
+    <div class="field">
+      <label for="md-auto-distill-cap">Watched capture JSONL path (optional, defaults to env)</label>
+      <div class="row">
+        <input
+          id="md-auto-distill-cap"
+          type="text"
+          value={fieldValue("auto_distill_capture_path")}
+          placeholder="/path/to/moa-captures.jsonl"
+          oninput={(e) => setDraft("auto_distill_capture_path", e.currentTarget.value)}
+        />
+        <button
+          type="button"
+          disabled={savingKeys.has("auto_distill_capture_path")}
+          onclick={() =>
+            saveSetting("auto_distill_capture_path", fieldValue("auto_distill_capture_path"))}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="md-auto-distill-min">Auto-distill min verified examples (1–100000)</label>
+      <div class="row">
+        <input
+          id="md-auto-distill-min"
+          type="number"
+          min="1"
+          max="100000"
+          value={fieldValue("auto_distill_min_examples")}
+          oninput={(e) => setDraft("auto_distill_min_examples", Number(e.currentTarget.value))}
+        />
+        <button
+          type="button"
+          disabled={savingKeys.has("auto_distill_min_examples")}
+          onclick={() =>
+            saveSetting("auto_distill_min_examples", fieldValue("auto_distill_min_examples"))}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="md-auto-distill-profile">Auto-distill hardware profile ID</label>
+      <div class="row">
+        <input
+          id="md-auto-distill-profile"
+          type="text"
+          value={fieldValue("auto_distill_profile")}
+          placeholder="edge"
+          oninput={(e) => setDraft("auto_distill_profile", e.currentTarget.value)}
+        />
+        <button
+          type="button"
+          disabled={savingKeys.has("auto_distill_profile")}
+          onclick={() => saveSetting("auto_distill_profile", fieldValue("auto_distill_profile"))}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="md-auto-distill-cooldown">Auto-distill cooldown (s, 60–604800)</label>
+      <div class="row">
+        <input
+          id="md-auto-distill-cooldown"
+          type="number"
+          min="60"
+          max="604800"
+          step="60"
+          value={fieldValue("auto_distill_cooldown_secs")}
+          oninput={(e) => setDraft("auto_distill_cooldown_secs", Number(e.currentTarget.value))}
+        />
+        <button
+          type="button"
+          disabled={savingKeys.has("auto_distill_cooldown_secs")}
+          onclick={() =>
+            saveSetting("auto_distill_cooldown_secs", fieldValue("auto_distill_cooldown_secs"))}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  </div>
 </section>
 
 <style>
@@ -254,10 +404,14 @@
     gap: 12px;
     padding: 14px 16px;
   }
-  .hdr h3 {
+  .hdr h3,
+  .hdr h4 {
     font-size: 1rem;
     font-weight: 600;
     margin: 0 0 4px;
+  }
+  .divider {
+    border-top: 1px solid var(--md-border-soft);
   }
   .sub {
     color: var(--md-muted);
@@ -284,7 +438,8 @@
     display: flex;
     gap: 8px;
   }
-  input[type="number"] {
+  input[type="number"],
+  input[type="text"] {
     background: var(--md-panel);
     border: 1px solid var(--md-border);
     border-radius: var(--md-radius);

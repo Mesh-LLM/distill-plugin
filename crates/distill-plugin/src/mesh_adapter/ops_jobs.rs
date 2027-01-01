@@ -10,9 +10,9 @@ use distill_core::{
     prepare_open_traffic_dataset,
 };
 use distill_verify::{
-    EvalReport, GateThresholds, compute_win_loss_tie, evaluate_reports_go_no_go,
-    grade_open_traffic_candidate, grade_verdict, infer_open_traffic_spec, validate_matched_cohort,
-    validate_report_summary,
+    EvalReport, GateThresholds, compute_paired_task_diffs, compute_win_loss_tie,
+    evaluate_reports_go_no_go, grade_open_traffic_candidate, grade_verdict,
+    infer_open_traffic_spec, validate_matched_cohort, validate_report_summary,
 };
 use mesh_llm_plugin::{OperationRouter, PluginError, json_schema_operation};
 use serde_json::{Value, json};
@@ -213,9 +213,11 @@ pub(super) fn register_compare_op(router: &mut OperationRouter) {
                 }
                 let verdict = evaluate_reports_go_no_go(&base, &tuned, thresholds);
                 let wlt = compute_win_loss_tie(&base, &tuned, "eval");
+                let task_diffs = compute_paired_task_diffs(&base, &tuned, "eval");
                 Ok(json!({
                     "verdict": verdict,
                     "eval_win_loss_tie": wlt,
+                    "task_diffs": task_diffs,
                 }))
             })
         },

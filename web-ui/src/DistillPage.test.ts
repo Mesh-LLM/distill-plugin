@@ -287,7 +287,7 @@ describe("DistillPage", () => {
     });
   });
 
-  it("warns on Apple Silicon when switching to sft-dpo-lora", async () => {
+  it("recommends Apple Silicon (MLX) on macOS arm64 and supports sft-dpo-lora without blocking", async () => {
     const { host } = makeMockHost({
       check: {
         ...rustContracts.check,
@@ -304,10 +304,9 @@ describe("DistillPage", () => {
 
     const appleRadio = screen.getByRole("radio", { name: /Apple Silicon \(MLX\)/ });
     expect(appleRadio).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByText(/Apple Silicon MLX currently supports/)).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8 GB GPU/ }));
-    expect(screen.getByText(/Apple Silicon MLX currently supports/)).toBeInTheDocument();
+    expect(screen.queryByText(/Apple Silicon MLX currently supports/)).not.toBeInTheDocument();
   });
 
   it("saves and deletes custom hardware profiles via save_profile and delete_profile", async () => {
@@ -703,5 +702,91 @@ describe("DistillPage", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Training job-sft-running" }));
     expect(host.navigation.openPluginPage).toHaveBeenCalledWith("jobs");
+  });
+
+  it("renders filterable task-by-task Base vs Tuned diff table on Evaluate & Gate tab", async () => {
+    const { host } = makeMockHost({
+      compare: {
+        ...rustContracts.compare,
+        task_diffs: [
+          {
+            task_id: "sql-01",
+            split: "eval",
+            slice: "sql",
+            base_score: 40,
+            tuned_score: 100,
+            score_delta: 60,
+            base_reasoning: 0,
+            tuned_reasoning: 60,
+            base_strict_pass: false,
+            tuned_strict_pass: true,
+            outcome: "win",
+            base_reasons: ["wrong WHERE clause"],
+            tuned_reasons: [],
+          },
+          {
+            task_id: "jq-04",
+            split: "eval",
+            slice: "jq",
+            base_score: 100,
+            tuned_score: 60,
+            score_delta: -40,
+            base_reasoning: 60,
+            tuned_reasoning: 20,
+            base_strict_pass: true,
+            tuned_strict_pass: false,
+            outcome: "loss",
+            base_reasons: [],
+            tuned_reasons: ["missing null guard"],
+          },
+        ],
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Evaluate & Gate/ }));
+    await fireEvent.input(screen.getByLabelText("Base report JSON path"), {
+      target: { value: "staging/eval-base.json" },
+    });
+    await fireEvent.input(screen.getByLabelText("Tuned report JSON path"), {
+      target: { value: "staging/eval-tuned.json" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Compare Reports" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Task-by-Task Base vs. Tuned Diff")).toBeInTheDocument();
+    });
+    expect(screen.getByText("sql-01")).toBeInTheDocument();
+    expect(screen.getByText("jq-04")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Regressed (1)" }));
+    expect(screen.getByText("jq-04")).toBeInTheDocument();
+    expect(screen.queryByText("sql-01")).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Improved (1)" }));
+    expect(screen.getByText("sql-01")).toBeInTheDocument();
+    expect(screen.queryByText("jq-04")).not.toBeInTheDocument();
+  });
+
+  it("explains CPU-only capabilities in SetupChecklist when no CUDA/Apple GPU is detected", async () => {
+    const cpuCheck = {
+      ...rustContracts.check,
+      gpus: [],
+      worker_deps: {
+        ...rustContracts.check.worker_deps,
+        ready_to_train: false,
+        missing_deps: ["torch", "peft"],
+      },
+    };
+    const { host } = makeMockHost({ check: cpuCheck });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("No local CUDA or Apple Silicon GPU detected (CPU-only workstation)"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/all work on CPU/)).toBeInTheDocument();
   });
 });

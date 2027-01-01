@@ -7,6 +7,9 @@ use distill_core::validate_slice_tag;
 use serde::{Deserialize, Serialize};
 
 use crate::rubric::GradedTaskResult;
+pub use crate::task_diff::{
+    PairedTaskDiff, PairedTaskOutcome, WinLossTie, compute_paired_task_diffs, compute_win_loss_tie,
+};
 
 const DEFAULT_MIN_SLICE_COUNT: usize = 6;
 const DEFAULT_MIN_SLICE_STRICT_PASS_PP_DELTA: f64 = -10.0;
@@ -1541,39 +1544,6 @@ pub fn evaluate_reports_go_no_go(
         slices,
         slice_gate,
     }
-}
-
-/// Paired task-level total-score comparison on a given split (`wins`, `losses`, `ties`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct WinLossTie {
-    /// Tasks where Tuned scored strictly higher than Base.
-    pub wins: usize,
-    /// Tasks where Tuned scored strictly lower than Base.
-    pub losses: usize,
-    /// Tasks where Tuned and Base achieved identical scores.
-    pub ties: usize,
-}
-
-/// Compute paired task-by-task `WinLossTie` between `base` and `tuned` on `split`.
-#[must_use]
-pub fn compute_win_loss_tie(base: &EvalReport, tuned: &EvalReport, split: &str) -> WinLossTie {
-    let base_by_id: BTreeMap<&str, u32> = base
-        .results
-        .iter()
-        .filter(|r| r.split == split)
-        .map(|r| (r.task_id.as_str(), r.score))
-        .collect();
-    let mut out = WinLossTie::default();
-    for row in tuned.results.iter().filter(|r| r.split == split) {
-        if let Some(&b_score) = base_by_id.get(row.task_id.as_str()) {
-            match row.score.cmp(&b_score) {
-                std::cmp::Ordering::Greater => out.wins += 1,
-                std::cmp::Ordering::Less => out.losses += 1,
-                std::cmp::Ordering::Equal => out.ties += 1,
-            }
-        }
-    }
-    out
 }
 
 struct DisplayRow<'a> {

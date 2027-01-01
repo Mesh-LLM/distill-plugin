@@ -41,6 +41,12 @@
         {#if status.supervisor.active_job_id}
           · Job: <code>{status.supervisor.active_job_id}</code>
         {/if}
+        {#if status.supervisor.auto_distill_enabled}
+          · Auto-Distill on
+          {#if status.supervisor.auto_distill_last_status}
+            ({status.supervisor.auto_distill_last_status})
+          {/if}
+        {/if}
       {:else}
         Waiting for supervisor status…
       {/if}

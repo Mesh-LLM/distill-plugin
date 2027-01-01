@@ -31,8 +31,8 @@ use telemetry::{
     merge_and_save_cumulative_telemetry,
 };
 use types::{
-    ActiveProgressState, DeferredPostExit, DeferredSuccessFinalization, ExitedWorker,
-    INITIAL_SNAPSHOT_WAIT, ObservationFreshness, PendingTransition, PostTrainControl,
+    ActiveProgressState, AutoDistillPolicy, DeferredPostExit, DeferredSuccessFinalization,
+    ExitedWorker, INITIAL_SNAPSHOT_WAIT, ObservationFreshness, PendingTransition, PostTrainControl,
     RecoveryLoops, RunningWorker, RuntimeConfig, SupervisorInner, UnreapedWorker, WatchdogGuard,
     WorkerJobEnvelope,
 };
@@ -137,6 +137,7 @@ impl TrainerSupervisor {
                 min_free_disk_gib: None,
                 max_power_mw: None,
                 max_wall_secs: None,
+                auto_distill: AutoDistillPolicy::default(),
             })),
             active_progress: Arc::new(RwLock::new(None)),
             finalizing_notify: Arc::new(tokio::sync::Notify::new()),
@@ -406,6 +407,8 @@ impl TrainerSupervisor {
             min_free_disk_gib: guard.min_free_disk_gib,
             max_power_mw: guard.max_power_mw,
             max_wall_secs: guard.max_wall_secs,
+            auto_distill_enabled: guard.auto_distill.enabled,
+            auto_distill_last_status: guard.auto_distill.last_status.clone(),
         }
     }
 }
