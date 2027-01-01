@@ -57,9 +57,26 @@ fn extract_toml_version(text: &str) -> Option<String> {
     None
 }
 
+fn extract_json_version(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("\"version\": \"")
+            && let Some(end) = rest.find('"')
+        {
+            return Some(rest[..end].to_string());
+        }
+    }
+    None
+}
+
 fn read_toml_version(root: &Path, rel: &str) -> Result<String, String> {
     let text = fs::read_to_string(root.join(rel)).map_err(|e| format!("read {rel}: {e}"))?;
     extract_toml_version(&text).ok_or_else(|| format!("version field not found in {rel}"))
+}
+
+fn read_json_version(root: &Path, rel: &str) -> Result<String, String> {
+    let text = fs::read_to_string(root.join(rel)).map_err(|e| format!("read {rel}: {e}"))?;
+    extract_json_version(&text).ok_or_else(|| format!("version field not found in {rel}"))
 }
 
 fn is_valid_semver(ver: &str) -> bool {
@@ -95,6 +112,36 @@ fn replace_line_prefix(text: &str, prefix: &str, suffix: &str, new_val: &str) ->
     changed.then_some(out)
 }
 
+fn replace_package_lock_version(text: &str, new_val: &str) -> Option<String> {
+    let top_updated = replace_line_prefix(text, "  \"version\": \"", "\"", new_val)?;
+    let mut in_root_pkg = false;
+    let mut replaced_root_pkg = false;
+    let mut out = String::with_capacity(top_updated.len() + 16);
+    for segment in top_updated.split_inclusive('\n') {
+        let (line, nl) = segment
+            .strip_suffix('\n')
+            .map_or((segment, ""), |l| (l, "\n"));
+        if !replaced_root_pkg && line.trim() == "\"\": {" {
+            in_root_pkg = true;
+        } else if in_root_pkg && line.trim().starts_with('}') {
+            in_root_pkg = false;
+        } else if in_root_pkg
+            && !replaced_root_pkg
+            && let Some(rest) = line.strip_prefix("      \"version\": \"")
+            && let Some(end) = rest.find('"')
+        {
+            out.push_str("      \"version\": \"");
+            out.push_str(new_val);
+            out.push_str(&rest[end..]);
+            out.push_str(nl);
+            replaced_root_pkg = true;
+            continue;
+        }
+        out.push_str(segment);
+    }
+    Some(out)
+}
+
 fn cmd_check_versions(root: &Path) -> Result<(), String> {
     let cargo_ver = read_toml_version(root, "Cargo.toml")?;
     let plugin_ver = read_toml_version(root, "plugin.toml")?;
@@ -102,6 +149,15 @@ fn cmd_check_versions(root: &Path) -> Result<(), String> {
         return Err(format!(
             "version mismatch: Cargo.toml={cargo_ver} vs plugin.toml={plugin_ver}"
         ));
+    }
+    let web_pkg = root.join("web-ui/package.json");
+    if web_pkg.exists() {
+        let web_ver = read_json_version(root, "web-ui/package.json")?;
+        if cargo_ver != web_ver {
+            return Err(format!(
+                "version mismatch: Cargo.toml={cargo_ver} vs web-ui/package.json={web_ver}"
+            ));
+        }
     }
     println!("version sync OK: {cargo_ver}");
     Ok(())
@@ -123,22 +179,48 @@ where
 
     let cargo_path = root.join("Cargo.toml");
     let plugin_path = root.join("plugin.toml");
+    let web_pkg_path = root.join("web-ui/package.json");
+    let web_lock_path = root.join("web-ui/package-lock.json");
     let lock_path = root.join("Cargo.lock");
 
     let orig_cargo =
         fs::read_to_string(&cargo_path).map_err(|e| format!("read Cargo.toml: {e}"))?;
     let orig_plugin =
         fs::read_to_string(&plugin_path).map_err(|e| format!("read plugin.toml: {e}"))?;
+    let orig_web_pkg = fs::read_to_string(&web_pkg_path).ok();
+    let orig_web_lock = fs::read_to_string(&web_lock_path).ok();
     let orig_lock = fs::read_to_string(&lock_path).ok();
 
     let next_cargo = replace_line_prefix(&orig_cargo, "version = \"", "\"", ver)
         .ok_or_else(|| "version line not found in Cargo.toml".to_string())?;
     let next_plugin = replace_line_prefix(&orig_plugin, "version = \"", "\"", ver)
         .ok_or_else(|| "version line not found in plugin.toml".to_string())?;
+    let next_web_pkg = match &orig_web_pkg {
+        Some(raw) => Some(
+            replace_line_prefix(raw, "  \"version\": \"", "\"", ver)
+                .ok_or_else(|| "version line not found in web-ui/package.json".to_string())?,
+        ),
+        None => None,
+    };
+    let next_web_lock = match &orig_web_lock {
+        Some(raw) => Some(
+            replace_package_lock_version(raw, ver)
+                .ok_or_else(|| "version line not found in web-ui/package-lock.json".to_string())?,
+        ),
+        None => None,
+    };
 
     let result = (|| -> Result<(), String> {
         fs::write(&cargo_path, &next_cargo).map_err(|e| format!("write Cargo.toml: {e}"))?;
         fs::write(&plugin_path, &next_plugin).map_err(|e| format!("write plugin.toml: {e}"))?;
+        if let Some(ref updated) = next_web_pkg {
+            fs::write(&web_pkg_path, updated)
+                .map_err(|e| format!("write web-ui/package.json: {e}"))?;
+        }
+        if let Some(ref updated) = next_web_lock {
+            fs::write(&web_lock_path, updated)
+                .map_err(|e| format!("write web-ui/package-lock.json: {e}"))?;
+        }
         refresh_lock(root)?;
         cmd_check_versions(root)
     })();
@@ -146,6 +228,8 @@ where
     if result.is_err() {
         restore_file(&cargo_path, Some(&orig_cargo));
         restore_file(&plugin_path, Some(&orig_plugin));
+        restore_file(&web_pkg_path, orig_web_pkg.as_deref());
+        restore_file(&web_lock_path, orig_web_lock.as_deref());
         restore_file(&lock_path, orig_lock.as_deref());
     }
     result
@@ -171,7 +255,11 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         let path = entry.path();
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if name_str.starts_with('.') || name_str == "target" || name_str == "__pycache__" {
+        if name_str.starts_with('.')
+            || name_str == "target"
+            || name_str == "__pycache__"
+            || name_str == "node_modules"
+        {
             continue;
         }
         let ft = entry
@@ -180,7 +268,10 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         if ft.is_dir() {
             walk_files(&path, out)?;
         } else if ft.is_file()
-            && matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "py"))
+            && matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("rs" | "py" | "ts" | "svelte")
+            )
         {
             out.push(path);
         }
@@ -196,6 +287,7 @@ fn cmd_check_loc(root: &Path) -> Result<(), String> {
         "workers",
         "benchmarks/gate0/src",
         "benchmarks/gate0/tests",
+        "web-ui/src",
     ] {
         walk_files(&root.join(rel), &mut files)?;
     }
@@ -321,9 +413,9 @@ fn print_usage() {
         "Usage: cargo xtask <command> [args]\n\
          \n\
          Commands:\n\
-           check-versions      Verify Cargo.toml and plugin.toml versions match\n\
-           check-loc           Verify tracked Rust/Python source files are <= 2,000 LoC\n\
-           bump <X.Y.Z>        Bump Cargo.toml, plugin.toml, and Cargo.lock (offline)\n\
+           check-versions      Verify Cargo.toml, plugin.toml, and web-ui/package.json versions match\n\
+           check-loc           Verify tracked Rust/Python/Web UI source files are <= 2,000 LoC\n\
+           bump <X.Y.Z>        Bump Cargo.toml, plugin.toml, web-ui/package.json, and Cargo.lock\n\
            fmt                 Format Rust, Python, and Nix files\n\
            preflight           Run version, LoC, fmt, clippy, ruff, and cargo-deny checks\n\
            test-rust           Run workspace clippy (-D warnings) and tests"
@@ -365,7 +457,10 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_bump_with, extract_toml_version, is_valid_semver, replace_line_prefix};
+    use super::{
+        apply_bump_with, extract_json_version, extract_toml_version, is_valid_semver,
+        replace_line_prefix, replace_package_lock_version,
+    };
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -387,6 +482,16 @@ mod tests {
             updated.as_deref(),
             Some("[workspace.package]\nversion = \"0.7.1\"\nedition = \"2024\"\n")
         );
+        let pkg = "{\n  \"name\": \"mesh-distill-web-ui\",\n  \"version\": \"0.8.0\"\n}\n";
+        assert_eq!(extract_json_version(pkg).as_deref(), Some("0.8.0"));
+        let pkg_lock = "{\n  \"name\": \"mesh-distill-web-ui\",\n  \"version\": \"0.8.0\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"mesh-distill-web-ui\",\n      \"version\": \"0.8.0\"\n    },\n    \"node_modules/foo\": {\n      \"version\": \"1.2.3\"\n    }\n  }\n}\n";
+        let bumped_lock = replace_package_lock_version(pkg_lock, "0.9.0");
+        assert_eq!(
+            bumped_lock.as_deref(),
+            Some(
+                "{\n  \"name\": \"mesh-distill-web-ui\",\n  \"version\": \"0.9.0\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"mesh-distill-web-ui\",\n      \"version\": \"0.9.0\"\n    },\n    \"node_modules/foo\": {\n      \"version\": \"1.2.3\"\n    }\n  }\n}\n"
+            )
+        );
     }
 
     #[test]
@@ -395,12 +500,16 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let dir = std::env::temp_dir().join(format!("xtask-bump-rollback-{nanos}"));
-        assert!(fs::create_dir_all(&dir).is_ok());
+        assert!(fs::create_dir_all(dir.join("web-ui")).is_ok());
         let cargo_orig = "[workspace.package]\nversion = \"0.7.0\"\n";
         let plugin_orig = "version = \"0.7.0\"\n";
+        let web_orig = "{\n  \"name\": \"mesh-distill-web-ui\",\n  \"version\": \"0.7.0\"\n}\n";
+        let web_lock_orig = "{\n  \"name\": \"mesh-distill-web-ui\",\n  \"version\": \"0.7.0\",\n  \"packages\": {\n    \"\": {\n      \"version\": \"0.7.0\"\n    }\n  }\n}\n";
         let lock_orig = "# lock v0.7.0\n";
         assert!(fs::write(dir.join("Cargo.toml"), cargo_orig).is_ok());
         assert!(fs::write(dir.join("plugin.toml"), plugin_orig).is_ok());
+        assert!(fs::write(dir.join("web-ui/package.json"), web_orig).is_ok());
+        assert!(fs::write(dir.join("web-ui/package-lock.json"), web_lock_orig).is_ok());
         assert!(fs::write(dir.join("Cargo.lock"), lock_orig).is_ok());
 
         let err = apply_bump_with(&dir, "0.7.1", |root| {
@@ -415,6 +524,18 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.join("plugin.toml")).ok().as_deref(),
             Some(plugin_orig)
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("web-ui/package.json"))
+                .ok()
+                .as_deref(),
+            Some(web_orig)
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("web-ui/package-lock.json"))
+                .ok()
+                .as_deref(),
+            Some(web_lock_orig)
         );
         assert_eq!(
             fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref(),

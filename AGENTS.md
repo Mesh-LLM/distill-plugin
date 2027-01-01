@@ -14,12 +14,14 @@ Idle-GPU Mixture-of-Agents (MoA) distillation, deterministic execution verificat
 | `benchmarks/gate0/` | Complete Gate 0 empirical suites (`v1`–`v4.1`), deterministic task generators, and active PyTorch/TRL/PEFT trainer modules (`train_lora.py`, `train_dpo.py`, `fuse_and_export.py`). |
 | `xtask/` | Zero-dependency Rust task runner (`cargo xtask preflight`, `fmt`, `bump`, `test-rust`, `check-versions`, `check-loc`). |
 | `skills/` | Bundled portable agent skill (`skills/mesh-distill/SKILL.md`) packaged into releases for `mesh-llm skills install`. |
+| `web-ui/` | Svelte 5 Mesh-LLM Console dashboard, Vitest suite, Rust-contract fixtures, and `scripts/check-ui-tokens.mjs` token audit (built to `bundle/register-mesh-plugin-ui.js`). |
 | `docs/` | Architecture map, runtime boundaries, and navigation guide (`docs/architecture.md`). |
 
 ## Conventions
 
 - **Rust safety & lints:** Rust Edition 2024. Enforced via `[workspace.lints.rust]` and `[workspace.lints.clippy]` (`missing_docs`, `unreachable_pub`, `unsafe_op_in_unsafe_fn`, `clippy::pedantic`, `-D warnings`): no `.unwrap()` outside tests, no `bool` flags in public library APIs, and every `unsafe` block carries a `// SAFETY:` comment.
-- **Version sync:** `Cargo.toml` and `plugin.toml` versions must match (`cargo xtask check-versions`).
-- **Max 2,000 LoC per source file:** Enforced on `crates/`, `xtask/`, `workers/`, and `benchmarks/gate0/{src,tests}/` via `cargo xtask check-loc`.
+- **Version sync:** `Cargo.toml`, `plugin.toml`, and `web-ui/package.json` versions must match (`cargo xtask check-versions`; `cargo xtask bump <X.Y.Z>` updates all three plus lockfiles).
+- **Max 2,000 LoC per source file:** Enforced on `crates/`, `xtask/`, `workers/`, `benchmarks/gate0/{src,tests}/`, and `web-ui/src/` via `cargo xtask check-loc`.
+- **Web UI quality gates:** Enforced in CI and releases via `npm run check` (`svelte-check` + `web-ui/scripts/check-ui-tokens.mjs`), `npm audit --audit-level=high`, `npm test`, and `git diff --exit-code bundle/register-mesh-plugin-ui.js`.
 - **Supply-chain policy:** Enforced unconditionally in CI via `deny.toml` (`cargo deny --locked check`); `cargo xtask preflight` also runs it when `cargo-deny` is on `PATH` (included in `nix develop`) and prints a warning if skipped.
 - **External issue/PR links:** Reference other repositories as `Owner/repo#N` (never put GitHub closing keywords directly before external links so squash-merges do not auto-close upstream issues).

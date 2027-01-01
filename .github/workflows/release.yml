@@ -18,9 +18,75 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-web-ui:
+    name: Verify Web UI bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Validate dispatch version format
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$INPUT_VERSION" in
+            v[0-9]*.[0-9]*.[0-9]*)
+              if ! printf '%s\n' "$INPUT_VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                echo "::error::Release tag '$INPUT_VERSION' must match vX.Y.Z"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Release tag '$INPUT_VERSION' must match vX.Y.Z"
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.version) || github.ref }}
+          persist-credentials: false
+
+      - name: Require checked-out tag commit to match event SHA
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+
+      - name: Verify tag matches web-ui/package.json version
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag_ver="${TAG_NAME#v}"
+          web_ver=$(node -p "require('./web-ui/package.json').version")
+          echo "tag=${tag_ver} web-ui/package.json=${web_ver}"
+          test "$tag_ver" = "$web_ver"
+
+      - name: Audit, check, test, and verify bundle parity
+        working-directory: web-ui
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run check
+          npm test
+          npm run build
+          git diff --exit-code ../bundle/register-mesh-plugin-ui.js
+
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -127,6 +193,9 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       - name: Build release binary
         run: cargo build --locked --release --bin mesh-distill
 
@@ -225,6 +294,7 @@ jobs:
     name: Write SHA256SUMS
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -254,8 +324,9 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    needs: [build, checksums]
+    needs: [build, verify-web-ui, checksums]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
