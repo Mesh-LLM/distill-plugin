@@ -425,13 +425,14 @@ mod tests {
             torch_index_url: None,
             dry_run: true,
         };
+        let expected_install_cmds = if cfg!(windows) { 2 } else { 1 };
         let uv_plan = build_setup_worker_plan(&opts, true);
-        assert_eq!(uv_plan.commands.len(), 1);
+        assert_eq!(uv_plan.commands.len(), expected_install_cmds);
         assert_eq!(uv_plan.commands[0][0], "uv");
         assert_eq!(uv_plan.commands[0][1], "pip");
 
         let pip_plan = build_setup_worker_plan(&opts, false);
-        assert_eq!(pip_plan.commands.len(), 1);
+        assert_eq!(pip_plan.commands.len(), expected_install_cmds);
         assert_eq!(pip_plan.commands[0][0], py.display().to_string());
     }
 
