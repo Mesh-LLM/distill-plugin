@@ -23,6 +23,12 @@ Evaluated end-to-end through **unmodified `mesh-llm serve`** (`Q4_K_M`, `2.53 Gi
 - Full 4-round progression (including honest `NO-GO` bounds in `v1` CLI regex, `v2` 3-language regression proof, and `v3` cold-start `jq`): [benchmarks/gate0/README.md](benchmarks/gate0/README.md).
 - *Capture provenance note:* Before [Mesh-LLM/mesh-llm#3316](https://github.com/Mesh-LLM/mesh-llm/pull/3316) shipped in `mesh-llm v0.81.0`, a public-mesh `first_answer_grace` early-cancellation quirk (`1500 ms` from dispatch canceling workers on all-big-tier committees) skipped synthesis on multi-second public turns, so v4/v4.1 training capture combined live public-mesh `#3298` turns with an unmodified `#3298` Rust private-gateway MoA pool over open-weight Qwen3 (`qwen3-14b`, `qwen3-32b`, `qwen3-235b-a22b-2507`). Held-out evaluation ran against the unmodified live public-mesh MoA teacher.
 
+## Web UI Workbench
+
+![mesh-distill Web UI inside Mesh-LLM Console](docs/web-ui-preview.png)
+
+`mesh-distill` ships a built-in Svelte 5 Web UI (`bundle/register-mesh-plugin-ui.js`) rendered natively inside Mesh-LLM Console at `/plugins/mesh-distill/jobs` with live host dark/light `--color-*` theming, `Simple | Advanced` view mode synced across tabs, hardware-recommended profiles with inline hyperparameter editing, redacted capture sample previews, filterable task-by-task Base vs. Tuned eval diffs, one-click `Run Setup Worker`, Settings → **Distillation Guardrails** (including opt-in **Auto-Distill**), and a `logs_request` inspector status chip.
+
 ## Architecture (`layerstream` Coordinator Pattern)
 
 - **Rust Control Plane & Verifier (~10–15 MiB idle RSS, 0 MB GPU memory):**
@@ -31,9 +37,10 @@ Evaluated end-to-end through **unmodified `mesh-llm serve`** (`Q4_K_M`, `2.53 Gi
   - `crates/distill-export`: `skippy-quantize` and `llama.cpp` GGUF export plans, pure-Rust immutable `#1923` `bundle-manifest.json` assembly (model/tokenizer/data hashes, trainer versions, peak memory/temp/power telemetry, licenses), gate-enforced atomic `promote` / `rollback` / `slot status` SHA-256 inspection, and host-path-free Hugging Face Dataset/Model staging.
   - `crates/distill-plugin`: Dual-mode standalone `mesh-distill` CLI and native Mesh-LLM v3 plugin (`model-trainer.v1`) with optional post-training `ExportingGguf -> EvaluatingGate -> Promoted` automation, persistent hardware profiles (`profile list|save|delete` + `--profile`), local path discovery (`discover_paths`), one-click worker setup (`setup_worker`), `job promote`, `job delete`, bounded per-job `job logs`, and pure-Rust thermal (`max_temp_celsius`), free-disk (`min_free_disk_gib`), board/GPU power (`max_power_mw`, Jetson INA3221 + desktop `nvidia-smi`), and wall-time (`max_wall_secs`) admission/watchdog guardrails.
   - `web-ui/` (`bundle/register-mesh-plugin-ui.js`): Svelte 5 Mesh-LLM Console workbench with **Simple | Advanced** view mode (synced across tabs), hardware-aware **Profile Picker** with inline hyperparameter editor, **Jobs** with inline Inspector/loss sparkline/safe delete, **Evaluate & Gate**, **Distill & Data** one-shot wizard + redacted capture sample previewer + capture hygiene + dataset ingest, **Model Slot**, Settings **Guardrails**, and a `logs_request` inspector contribution chip using native host chrome and live `--color-*` theming.
-- **Instant Inference Preemption, Idle Auto-Resume & Multi-Backend Workers (`CUDA` + Apple Silicon `MLX`):**
+- **Instant Inference Preemption, Idle Auto-Resume, Opt-In Auto-Distill & Multi-Backend Workers (`CUDA` + Apple Silicon `MLX`):**
   - Subscribes to Mesh-LLM's `local_inference_observation.v1` stream.
-  - Spawns GPU training (`workers/cuda-qlora/worker.py` on Linux/Windows CUDA, or `workers/mlx-lora/worker.py` on `macos-aarch64` Apple Silicon unified memory) inside a dedicated process group. The instant local inference begins, `TrainerSupervisor` terminates the worker group and reaps it synchronously so the OS kernel reclaims **100%** of VRAM / Metal unified memory (`JobPhase::Preempted`), then automatically resumes `Preempted` jobs once inference stays quiet for `auto_resume_idle_secs`.
+  - Spawns GPU training (`workers/cuda-qlora/worker.py` on Linux/Windows CUDA — Windows defaults to the `cu124` PyTorch index — or `workers/mlx-lora/worker.py` on `macos-aarch64` Apple Silicon unified memory with both Stage-1 LoRA SFT and single-copy Stage-2 Bradley-Terry DPO) inside a dedicated process group. The instant local inference begins, `TrainerSupervisor` terminates the worker group and reaps it synchronously so the OS kernel reclaims **100%** of VRAM / Metal unified memory (`JobPhase::Preempted`), automatically resumes `Preempted` jobs once inference stays quiet for `auto_resume_idle_secs`, and (when opt-in `auto_distill_enabled = true`) launches bounded open-traffic distillation whenever new MoA captures accumulate on an idle GPU.
+  - On **CPU-only / non-CUDA / Vulkan workstations**, capture inspection/pruning, dataset verification, live endpoint grading, Go/No-Go comparison (including task-by-task diffs), GGUF export planning, bundle verification, and atomic slot promotion/rollback all work natively; local LoRA/DPO training requires an NVIDIA CUDA or Apple Silicon host.
 
 ## Usage with Mesh-LLM
 
@@ -68,6 +75,11 @@ auto_resume_idle_secs = 90
 max_temp_celsius = 82
 min_free_disk_gib = 8
 max_wall_secs = 7200
+# Optional: opt-in autonomous idle-GPU distillation when new captures accumulate
+auto_distill_enabled = false
+auto_distill_min_examples = 25
+auto_distill_profile = "edge"
+auto_distill_cooldown_secs = 3600
 ```
 
 > **Upgrading from `v0.1.x` / `v0.2.x`:** Default job and promotion state now lives under `$XDG_STATE_HOME/mesh-distill/{jobs,promoted}` (or OS equivalent) instead of `./.mesh-distill/{jobs,promoted}` so daemons with read-only working directories work out of the box. If you have existing jobs or promoted slots in `./.mesh-distill`, pass `--jobs-dir ./.mesh-distill/jobs` / `--slot-dir ./.mesh-distill/promoted` or move them to the XDG state path.
