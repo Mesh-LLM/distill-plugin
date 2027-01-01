@@ -115,6 +115,14 @@ pub struct PluginArgs {
         value_parser = clap::value_parser!(u64).range(60..=604_800)
     )]
     pub max_wall_secs: Option<u64>,
+
+    /// Optional path to atomically write Prometheus textfile metrics (`node_exporter --collector.textfile.directory`).
+    #[arg(long, global = true, env = "MESH_DISTILL_METRICS_TEXTFILE")]
+    pub metrics_textfile: Option<PathBuf>,
+
+    /// Optional HTTP bind address (e.g. `127.0.0.1:9464`) serving Prometheus `/metrics` and `/health`.
+    #[arg(long, global = true, env = "MESH_DISTILL_METRICS_ADDR")]
+    pub metrics_addr: Option<std::net::SocketAddr>,
 }
 
 impl PluginArgs {

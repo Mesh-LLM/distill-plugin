@@ -117,6 +117,8 @@ fn manifest_declares_model_trainer_observation_status_and_operations() {
         min_free_disk_gib: None,
         max_power_mw: None,
         max_wall_secs: None,
+        metrics_textfile: None,
+        metrics_addr: None,
     };
     let sup = TrainerSupervisor::new(
         store,
