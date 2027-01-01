@@ -39,7 +39,7 @@ use ops_pipeline::{
     register_ai_and_discovery_ops, register_distill_op, register_export_and_eval_ops,
     register_profile_ops,
 };
-use telemetry::{spawn_observation_preemptor, spawn_status_publisher};
+use telemetry::{spawn_metrics_http_server, spawn_observation_preemptor, spawn_status_publisher};
 
 /// Crate version exposed in plugin server metadata.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -54,6 +54,45 @@ pub fn resolved_plugin_name_from_env() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_PLUGIN_NAME.to_string())
+}
+
+async fn install_telemetry_tasks(
+    owned: mesh_llm_plugin::PluginContext<'static>,
+    sup: TrainerSupervisor,
+    obs: &ObservationHandle,
+    metrics_textfile: Option<std::path::PathBuf>,
+    metrics_addr: Option<std::net::SocketAddr>,
+) {
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let mut handles = Vec::new();
+    let publish_ipc = owned.host_supports(host_capabilities::PLUGIN_STATUS);
+    if publish_ipc || metrics_textfile.is_some() || metrics_addr.is_some() {
+        let latest_prom = Arc::new(std::sync::RwLock::new(String::new()));
+        handles.push(spawn_status_publisher(
+            owned.clone(),
+            sup.clone(),
+            publish_ipc,
+            metrics_textfile,
+            latest_prom.clone(),
+            stop_rx.clone(),
+        ));
+        if let Some(addr) = metrics_addr {
+            match spawn_metrics_http_server(addr, latest_prom, stop_rx.clone()).await {
+                Ok(h) => handles.push(h),
+                Err(err) => {
+                    tracing::warn!(%addr, "failed to bind Prometheus metrics endpoint: {err}");
+                }
+            }
+        }
+    }
+    if owned.host_supports(host_capabilities::LOCAL_INFERENCE_OBSERVATION) {
+        handles.push(spawn_observation_preemptor(owned, sup, stop_rx));
+    } else {
+        sup.set_observation_state("host_unsupported").await;
+    }
+    if !handles.is_empty() {
+        obs.install(stop_tx, handles).await;
+    }
 }
 
 /// Build the `SimplePlugin` instance for `mesh-distill`.
@@ -102,6 +141,8 @@ pub fn build_plugin(
     let init_caps = caps;
     let init_settings_sup = supervisor.clone();
     let cli_auto_resume_idle_secs = args.resolved_auto_resume_idle_secs();
+    let metrics_textfile = args.metrics_textfile.clone();
+    let metrics_addr = args.metrics_addr;
     let on_init_sup = supervisor;
     let on_init_obs = obs_handle.clone();
 
@@ -142,25 +183,10 @@ pub fn build_plugin(
         .on_initialized(move |context| {
             let sup = on_init_sup.clone();
             let obs = on_init_obs.clone();
+            let metrics_textfile = metrics_textfile.clone();
             let owned = context.owned();
             Box::pin(async move {
-                let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-                let mut handles = Vec::new();
-                if owned.host_supports(host_capabilities::PLUGIN_STATUS) {
-                    handles.push(spawn_status_publisher(
-                        owned.clone(),
-                        sup.clone(),
-                        stop_rx.clone(),
-                    ));
-                }
-                if owned.host_supports(host_capabilities::LOCAL_INFERENCE_OBSERVATION) {
-                    handles.push(spawn_observation_preemptor(owned, sup, stop_rx));
-                } else {
-                    sup.set_observation_state("host_unsupported").await;
-                }
-                if !handles.is_empty() {
-                    obs.install(stop_tx, handles).await;
-                }
+                install_telemetry_tasks(owned, sup, &obs, metrics_textfile, metrics_addr).await;
                 Ok(())
             })
         })
