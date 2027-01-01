@@ -27,20 +27,23 @@ export type MeshPluginUiToast = {
 };
 
 export type PluginWebUiVisibleConfigRaw = {
-  readonly plugin_name?: string;
-  readonly settings?: Readonly<Record<string, unknown>>;
-  readonly [key: string]: unknown;
+  readonly plugin: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+  readonly schema?: unknown;
 };
 
 export type PluginWebUiConfigMutationRequest = {
-  readonly key: string;
-  readonly value: unknown;
+  readonly plugin?: string;
+  readonly settings?: Readonly<Record<string, unknown>>;
+  readonly unset?: readonly string[];
 };
 
 export type PluginWebUiPageRaw = {
   readonly id: string;
   readonly label: string;
+  readonly icon?: string;
   readonly route: string;
+  readonly host_header?: boolean;
 };
 
 export type PluginWebUiConfigSectionRaw = {

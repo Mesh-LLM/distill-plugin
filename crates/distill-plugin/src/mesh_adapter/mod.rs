@@ -2,6 +2,8 @@
 //! `plugin_status.v1`, config schema, and JSON-schema MCP/plugin operations.
 
 mod args;
+#[cfg(test)]
+mod contract_fixtures_test;
 mod manifest;
 mod ops_jobs;
 mod ops_pipeline;

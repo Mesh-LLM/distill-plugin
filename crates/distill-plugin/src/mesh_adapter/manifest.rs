@@ -89,7 +89,8 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
         .page(
             web_ui_page("jobs", "Distillation", "jobs", "register-mesh-plugin-ui.js")
                 .bundle_id("main")
-                .primary_placement(),
+                .primary_placement()
+                .host_header(false),
         )
         .config_section(
             web_ui_config_section(
@@ -216,6 +217,7 @@ mod tests {
             serde_json::from_str(&package_manifest_json(&manifest).expect("package manifest"))
                 .expect("valid manifest json");
         assert_eq!(parsed["web_ui"]["pages"][0]["route"], "jobs");
+        assert_eq!(parsed["web_ui"]["pages"][0]["host_header"], false);
         assert_eq!(
             parsed["web_ui"]["pages"][0]["entry_script"],
             "register-mesh-plugin-ui.js"
