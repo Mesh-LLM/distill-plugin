@@ -121,6 +121,39 @@ fn effective_torch_index_url(
     None
 }
 
+fn build_install_commands(
+    base_cmd: &[String],
+    packages: &[String],
+    effective_index: Option<&str>,
+) -> Vec<Vec<String>> {
+    let (torch_pkgs, other_pkgs): (Vec<String>, Vec<String>) = packages
+        .iter()
+        .cloned()
+        .partition(|pkg| pkg.starts_with("torch"));
+
+    if let Some(index) = effective_index
+        && !torch_pkgs.is_empty()
+    {
+        // Install PyTorch explicitly from the CUDA index so PyPI CPU wheels cannot shadow it.
+        let mut torch_cmd = base_cmd.to_vec();
+        torch_cmd.push("--index-url".to_string());
+        torch_cmd.push(index.to_string());
+        torch_cmd.extend(torch_pkgs);
+
+        let mut cmds = vec![torch_cmd];
+        if !other_pkgs.is_empty() {
+            let mut rest_cmd = base_cmd.to_vec();
+            rest_cmd.extend(other_pkgs);
+            cmds.push(rest_cmd);
+        }
+        cmds
+    } else {
+        let mut install_cmd = base_cmd.to_vec();
+        install_cmd.extend(packages.iter().cloned());
+        vec![install_cmd]
+    }
+}
+
 /// Build a deterministic [`SetupWorkerPlan`] without mutating the filesystem.
 #[must_use]
 pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) -> SetupWorkerPlan {
@@ -156,55 +189,52 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
         cfg!(windows),
     );
 
-    let (installer, commands) = if uv_available {
-        let mut install_cmd = vec![
-            "uv".to_string(),
-            "pip".to_string(),
-            "install".to_string(),
-            "--python".to_string(),
-            venv_python.display().to_string(),
-        ];
-        if let Some(index) = effective_index.as_deref() {
-            install_cmd.push("--extra-index-url".to_string());
-            install_cmd.push(index.to_string());
-        }
-        install_cmd.extend(packages.iter().cloned());
-        if venv_exists {
-            ("uv".to_string(), vec![install_cmd])
-        } else {
+    let mut commands = Vec::new();
+    let (installer, install_prefix) = if uv_available {
+        if !venv_exists {
             let mut create_cmd = vec!["uv".to_string(), "venv".to_string()];
             if opts.base_python.is_some() {
                 create_cmd.push("--python".to_string());
                 create_cmd.push(base_py);
             }
             create_cmd.push(venv_dir.display().to_string());
-            ("uv".to_string(), vec![create_cmd, install_cmd])
+            commands.push(create_cmd);
         }
+        (
+            "uv".to_string(),
+            vec![
+                "uv".to_string(),
+                "pip".to_string(),
+                "install".to_string(),
+                "--python".to_string(),
+                venv_python.display().to_string(),
+            ],
+        )
     } else {
-        let mut install_cmd = vec![
-            venv_python.display().to_string(),
-            "-m".to_string(),
-            "pip".to_string(),
-            "install".to_string(),
-            "--upgrade".to_string(),
-        ];
-        if let Some(index) = effective_index.as_deref() {
-            install_cmd.push("--extra-index-url".to_string());
-            install_cmd.push(index.to_string());
-        }
-        install_cmd.extend(packages.iter().cloned());
-        if venv_exists {
-            ("venv+pip".to_string(), vec![install_cmd])
-        } else {
-            let create_cmd = vec![
+        if !venv_exists {
+            commands.push(vec![
                 base_py,
                 "-m".to_string(),
                 "venv".to_string(),
                 venv_dir.display().to_string(),
-            ];
-            ("venv+pip".to_string(), vec![create_cmd, install_cmd])
+            ]);
         }
+        (
+            "venv+pip".to_string(),
+            vec![
+                venv_python.display().to_string(),
+                "-m".to_string(),
+                "pip".to_string(),
+                "install".to_string(),
+                "--upgrade".to_string(),
+            ],
+        )
     };
+    commands.extend(build_install_commands(
+        &install_prefix,
+        &packages,
+        effective_index.as_deref(),
+    ));
 
     SetupWorkerPlan {
         backend: resolved_backend.to_string(),
@@ -262,6 +292,23 @@ fn execute_setup_worker_with_uv(
                 .with_context(|| format!("inspect target venv path {}", plan.venv_dir.display()));
         }
     };
+    // When reusing a `uv`-created venv without `uv` on PATH, bootstrap `pip` via `ensurepip` if absent.
+    if !uv_available && !created_fresh && plan.venv_python.is_file() {
+        let has_pip = Command::new(&plan.venv_python)
+            .args(["-m", "pip", "--version"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !has_pip {
+            let _ = Command::new(&plan.venv_python)
+                .args(["-m", "ensurepip", "--upgrade"])
+                .stdin(Stdio::null())
+                .status();
+        }
+    }
+
     for argv in &plan.commands {
         let Some((program, args)) = argv.split_first() else {
             continue;
@@ -290,6 +337,32 @@ fn execute_setup_worker_with_uv(
             }
         }
     }
+    if plan.backend == "cuda"
+        && effective_torch_index_url(
+            opts.torch_index_url.as_deref(),
+            SetupBackend::Cuda,
+            cfg!(windows),
+        )
+        .is_some()
+    {
+        let cuda_wheel_ok = Command::new(&plan.venv_python)
+            .args([
+                "-c",
+                "import sys, torch; sys.exit(0 if getattr(torch.version, 'cuda', None) else 1)",
+            ])
+            .stdin(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !cuda_wheel_ok {
+            if created_fresh {
+                let _ = std::fs::remove_dir_all(&plan.venv_dir);
+            }
+            bail!(
+                "installed PyTorch in {} does not include CUDA support (CPU-only wheel detected)",
+                plan.venv_dir.display()
+            );
+        }
+    }
     Ok(plan)
 }
 
@@ -315,7 +388,10 @@ mod tests {
         assert_eq!(cuda_uv.backend, "cuda");
         assert_eq!(cuda_uv.installer, "uv");
         assert!(cuda_uv.packages.iter().any(|p| p.starts_with("trl>=")));
-        assert!(cuda_uv.commands[1].contains(&"--extra-index-url".to_string()));
+        assert_eq!(cuda_uv.commands.len(), 3);
+        assert!(cuda_uv.commands[1].contains(&"--index-url".to_string()));
+        assert!(cuda_uv.commands[1].iter().any(|p| p.starts_with("torch")));
+        assert!(!cuda_uv.commands[2].contains(&"--index-url".to_string()));
 
         let mlx_pip = build_setup_worker_plan(
             &SetupWorkerOptions {

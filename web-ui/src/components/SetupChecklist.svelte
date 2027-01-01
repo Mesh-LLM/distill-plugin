@@ -31,7 +31,7 @@
   const setupWorkerCmd = "mesh-distill setup-worker";
 </script>
 
-{#if needsObservation || needsWorkerDeps}
+{#if needsObservation || needsWorkerDeps || cpuOnlyHost}
   <section class="checklist" aria-label="Setup checklist">
     <div class="checklist-hdr">
       <h3>Setup Checklist</h3>
@@ -69,7 +69,7 @@
         </div>
       {/if}
 
-      {#if needsWorkerDeps}
+      {#if needsWorkerDeps || cpuOnlyHost}
         <div class="item">
           <div class="item-body">
             <strong>
@@ -81,34 +81,39 @@
               {#if cpuOnlyHost}
                 Capture inspection/pruning, dataset verification, live endpoint grading, Go/No-Go
                 comparison, and slot promotion all work on CPU. Local LoRA/DPO training requires an
-                NVIDIA CUDA or Apple Silicon GPU (missing packages:
-                <code>{missingDeps.join(", ") || "training dependencies"}</code>).
+                NVIDIA CUDA or Apple Silicon GPU{#if needsWorkerDeps}
+                  {" "}(missing packages:
+                  <code>{missingDeps.join(", ") || "training dependencies"}</code>){/if}.
               {:else}
                 Missing packages: <code>{missingDeps.join(", ") || "training dependencies"}</code>.
                 Bootstrap the managed worker venv with:
               {/if}
             </p>
-            <pre class="snippet">{setupWorkerCmd}</pre>
+            {#if needsWorkerDeps}
+              <pre class="snippet">{setupWorkerCmd}</pre>
+            {/if}
           </div>
-          <div class="btn-group">
-            {#if onSetupWorker}
+          {#if needsWorkerDeps}
+            <div class="btn-group">
+              {#if onSetupWorker}
+                <button
+                  type="button"
+                  class="btn primary"
+                  disabled={busyOp !== null}
+                  onclick={onSetupWorker}
+                >
+                  {busyOp === "Setup worker" ? "Installing worker…" : "Run Setup Worker"}
+                </button>
+              {/if}
               <button
                 type="button"
-                class="btn primary"
-                disabled={busyOp !== null}
-                onclick={onSetupWorker}
+                class="btn"
+                onclick={() => onCopy("Setup command", setupWorkerCmd)}
               >
-                {busyOp === "Setup worker" ? "Installing worker…" : "Run Setup Worker"}
+                Copy Command
               </button>
-            {/if}
-            <button
-              type="button"
-              class="btn"
-              onclick={() => onCopy("Setup command", setupWorkerCmd)}
-            >
-              Copy Command
-            </button>
-          </div>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>

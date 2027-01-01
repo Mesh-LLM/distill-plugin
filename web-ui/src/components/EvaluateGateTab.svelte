@@ -15,6 +15,7 @@
   let {
     busyOp,
     discovered = null,
+    prefillRequest = null,
     compareResult,
     gradeResult,
     onCompare,
@@ -22,6 +23,11 @@
   }: {
     busyOp: string | null;
     discovered?: DiscoveredPaths | null;
+    prefillRequest?: {
+      readonly id: number;
+      readonly basePath?: string;
+      readonly tunedPath?: string;
+    } | null;
     compareResult: CompareResponse | null;
     gradeResult: GradeResponse | null;
     onCompare: (payload: CompareOpPayload) => void;
@@ -31,10 +37,10 @@
   type DiffFilter = "all" | "win" | "loss" | "tie";
   let diffFilter = $state<DiffFilter>("all");
 
-  // Compare form
-  let baseReportPath = $state("");
-  let tunedReportPath = $state("");
-  let minSliceCount = $state("");
+  // Compare form (prefillRequest updates via writable $derived when id changes)
+  let baseReportPath = $derived(prefillRequest?.basePath ?? "");
+  let tunedReportPath = $derived(prefillRequest?.tunedPath ?? "");
+  let minSliceCount = $state<string | number>("");
 
   // Live Grader form
   let gradeBaseUrl = $state("http://127.0.0.1:9337/v1");
@@ -47,8 +53,18 @@
   let gradeTimeoutSecs = $state(180);
   let lastGradedOutPath = $state<string | null>(null);
 
+  const normalizedMinSlice = $derived(String(minSliceCount ?? "").trim());
+  const minSliceValid = $derived.by(() => {
+    if (normalizedMinSlice.length === 0) return true;
+    const n = Number(normalizedMinSlice);
+    return Number.isInteger(n) && n >= 1;
+  });
+
   const canCompare = $derived(
-    busyOp === null && baseReportPath.trim().length > 0 && tunedReportPath.trim().length > 0,
+    busyOp === null &&
+      baseReportPath.trim().length > 0 &&
+      tunedReportPath.trim().length > 0 &&
+      minSliceValid,
   );
   const canGrade = $derived(
     busyOp === null &&
@@ -88,7 +104,7 @@
     const payload = buildComparePayload({
       baseReportPath,
       tunedReportPath,
-      minSliceCount,
+      minSliceCount: normalizedMinSlice,
     });
     onCompare(payload);
   }

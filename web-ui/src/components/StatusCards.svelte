@@ -58,6 +58,9 @@
     <span class="v">
       {#if primaryGpu}
         {primaryGpu.name}
+        {#if primaryGpu.unified_memory}
+          <span class="pill">Unified</span>
+        {/if}
       {:else if preflight}
         {preflight.os}/{preflight.arch}
       {:else}
@@ -66,12 +69,16 @@
     </span>
     <span class="hint">
       {#if preflight}
-        RAM: {formatMiB(preflight.mem_available_mib)} free
+        {#if primaryGpu?.unified_memory}
+          Unified Mem: {formatMiB(preflight.mem_available_mib)} free
+        {:else}
+          RAM: {formatMiB(preflight.mem_available_mib)} free
+          {#if primaryGpu?.vram_free_mib != null}
+            · VRAM: {formatMiB(primaryGpu.vram_free_mib)} free
+          {/if}
+        {/if}
         {#if preflight.free_disk_mib != null}
           · Disk: {formatMiB(preflight.free_disk_mib)} free
-        {/if}
-        {#if primaryGpu?.vram_free_mib != null}
-          · VRAM: {formatMiB(primaryGpu.vram_free_mib)} free
         {/if}
         {#if preflight.max_temp_celsius != null}
           · {preflight.max_temp_celsius}°C

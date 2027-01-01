@@ -793,4 +793,113 @@ describe("DistillPage", () => {
     });
     expect(screen.getByText(/all work on CPU/)).toBeInTheDocument();
   });
+
+  it("renders unified memory label without redundant VRAM for Jetson Orin Nano GPUs", async () => {
+    const jetsonCheck = {
+      ...rustContracts.check,
+      arch: "aarch64",
+      jetson_tegra: true,
+      mem_total_mib: 7414,
+      mem_available_mib: 844,
+      board_power_mw: 8500,
+      max_temp_celsius: 46,
+      gpus: [
+        {
+          name: "Orin (nvgpu)",
+          vram_total_mib: 7414,
+          vram_free_mib: 844,
+          unified_memory: true,
+        },
+      ],
+    };
+    const { host } = makeMockHost({ check: jetsonCheck });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Orin (nvgpu)")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Unified")).toBeInTheDocument();
+    expect(screen.getByText(/Unified Mem: 844 MiB free/)).toBeInTheDocument();
+    expect(screen.getByText(/8\.5 W/)).toBeInTheDocument();
+    expect(screen.queryByText(/VRAM:/)).not.toBeInTheDocument();
+  });
+
+  it("exposes all profile parameters directly inside Edit Profile in Simple mode", async () => {
+    const { host, calls } = makeMockHost({});
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Edit "Workstation \/ 16\+ GB GPU"/ }),
+    );
+
+    const editor = screen.getByLabelText("Save hardware profile");
+    expect(editor).toBeInTheDocument();
+    const baseModelInput = within(editor).getByLabelText("Base model");
+    await fireEvent.input(baseModelInput, { target: { value: "Qwen/Qwen3-8B" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.tool === "save_profile" &&
+            c.args.id === "workstation" &&
+            c.args.base_model === "Qwen/Qwen3-8B",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("filters jobs by phase chips and search box and jumps from JobInspector to Evaluate & Gate", async () => {
+    const baseJob = rustContracts.list_jobs.jobs[0];
+    if (!baseJob) throw new Error("missing fixture job");
+    const extraJobs = [
+      ...rustContracts.list_jobs.jobs,
+      {
+        ...baseJob,
+        id: "job-done-01",
+        phase: "succeeded",
+        last_detail: "completed cleanly",
+        spec: {
+          ...baseJob.spec,
+          output_dir: "/tmp/run-done",
+        },
+      },
+    ];
+    const { host } = makeMockHost({
+      list_jobs: { jobs: extraJobs },
+      discover_paths: {
+        capture_paths: [],
+        eval_report_paths: ["/tmp/reports/eval-base.json", "/tmp/reports/eval-tuned.json"],
+        task_suite_paths: [],
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Succeeded (2)" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Succeeded (2)" }));
+    expect(screen.getByRole("button", { name: "job-done-01" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "job-sft-running" })).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "job-done-01" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Evaluate in Gate" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Evaluate in Gate" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Base report JSON path")).toHaveValue(
+        "/tmp/reports/eval-base.json",
+      );
+      expect(screen.getByLabelText("Tuned report JSON path")).toHaveValue(
+        "/tmp/reports/eval-tuned.json",
+      );
+    });
+  });
 });
