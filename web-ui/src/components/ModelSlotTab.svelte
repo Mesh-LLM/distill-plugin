@@ -3,30 +3,49 @@
     buildExportPlanPayload,
     formatBytes,
     type ChatProbeResult,
+    type DiscoveredPaths,
     type ExportPlan,
     type ExportPlanOpPayload,
+    type PromoteOpPayload,
     type PromotedSlotStatus,
+    type StageHfDatasetOpPayload,
+    type StageHfModelOpPayload,
+    type StageHfResponse,
     type TestEndpointOpPayload,
   } from "../lib/api";
   import { SUGGESTED_BASE_MODELS, SUGGESTED_QUANT_TYPES } from "../lib/profiles";
+  import DirectPromoteCard from "./DirectPromoteCard.svelte";
   import ModelTestPlayground from "./ModelTestPlayground.svelte";
+  import StageHfCard from "./StageHfCard.svelte";
 
   let {
     slot,
+    discovered = null,
     busyOp,
     exportPlan,
     probeResult = null,
+    stageResult = null,
     onRollback,
+    onPromote,
     onPreviewExportPlan,
     onTestEndpoint,
+    onStageHfModel,
+    onStageHfDataset,
+    onCopy,
   }: {
     slot: PromotedSlotStatus | null;
+    discovered?: DiscoveredPaths | null;
     busyOp: string | null;
     exportPlan: ExportPlan | null;
     probeResult?: ChatProbeResult | null;
+    stageResult?: StageHfResponse | null;
     onRollback: () => void;
+    onPromote?: (payload: PromoteOpPayload) => void;
     onPreviewExportPlan: (payload: ExportPlanOpPayload) => void;
     onTestEndpoint?: (payload: TestEndpointOpPayload) => void;
+    onStageHfModel?: (payload: StageHfModelOpPayload) => void;
+    onStageHfDataset?: (payload: StageHfDatasetOpPayload) => void;
+    onCopy?: (label: string, text: string) => void;
   } = $props();
 
   let planBaseModel = $state("Qwen/Qwen3-4B");
@@ -118,6 +137,22 @@
 
   {#if onTestEndpoint}
     <ModelTestPlayground {slot} {busyOp} {probeResult} {onTestEndpoint} />
+  {/if}
+
+  {#if onPromote}
+    <DirectPromoteCard {discovered} {busyOp} {onPromote} />
+  {/if}
+
+  {#if onStageHfModel}
+    <StageHfCard
+      {slot}
+      {discovered}
+      {busyOp}
+      {stageResult}
+      {onStageHfModel}
+      {onStageHfDataset}
+      {onCopy}
+    />
   {/if}
 
   <section class="panel" aria-label="GGUF export plan preview">

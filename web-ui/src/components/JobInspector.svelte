@@ -1,6 +1,8 @@
 <script lang="ts">
   import {
     canPromoteJob,
+    effectiveRecipe,
+    formatUnixSecs,
     parseLossSeries,
     phaseLabel,
     type BundleVerificationReport,
@@ -28,9 +30,11 @@
     bundleReport,
     showPromoteForm = $bindable(false),
     onChangeLogLines,
+    onRefreshLogs,
     onPromoteJob,
     onVerifyBundle,
     onOpenInGate,
+    onCopy,
     onClose,
   }: {
     job: JobRecord;
@@ -40,16 +44,44 @@
     bundleReport: BundleVerificationReport | null;
     showPromoteForm?: boolean;
     onChangeLogLines: (lines: number) => void;
+    onRefreshLogs?: () => void;
     onPromoteJob: (payload: PromoteJobPayload) => void;
     onVerifyBundle: (path: string) => void;
     onOpenInGate?: (job: JobRecord) => void;
+    onCopy?: (label: string, text: string) => void;
     onClose: () => void;
   } = $props();
 
+  function isStreamingPhase(phase: JobPhase): boolean {
+    return (
+      phase === "running_sft" ||
+      phase === "running_dpo" ||
+      phase === "exporting_gguf" ||
+      phase === "evaluating_gate"
+    );
+  }
+
   let logFilter = $state("");
+  let liveTailOverride = $state<{ jobId: string; enabled: boolean } | null>(null);
+  let followTail = $state(true);
+  let showConfig = $state(false);
   let promoteBaseReport = $state("");
   let promoteTunedReport = $state("");
   let promoteSlotDir = $state("");
+
+  const liveTail = $derived(
+    liveTailOverride?.jobId === job.id ? liveTailOverride.enabled : isStreamingPhase(job.phase),
+  );
+
+  $effect(() => {
+    if (!liveTail || !onRefreshLogs) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        onRefreshLogs();
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+  });
 
   const activeStepIndex = $derived(PIPELINE_STEPS.findIndex((s) => s.id === job.phase));
   const lossPoints = $derived(jobLogs ? parseLossSeries(jobLogs.worker_log_tail) : []);
@@ -60,6 +92,14 @@
     if (!q) return lines;
     return lines.filter((line) => line.toLowerCase().includes(q));
   });
+
+  function autoScrollTail(el: HTMLPreElement): void {
+    const len = filteredWorkerLogs.length;
+    const latestLine = filteredWorkerLogs.at(-1);
+    if (followTail && len > 0 && latestLine !== undefined) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }
 
   const filteredEvalLogs = $derived.by(() => {
     const lines = jobLogs?.eval_server_log_tail ?? [];
@@ -93,6 +133,14 @@
       </p>
     </div>
     <div class="row-actions">
+      <button
+        type="button"
+        class="btn"
+        aria-expanded={showConfig}
+        onclick={() => (showConfig = !showConfig)}
+      >
+        {showConfig ? "Hide Config" : "Config"}
+      </button>
       <button
         type="button"
         class="btn"
@@ -132,6 +180,60 @@
       <li class="step current">{phaseLabel(job.phase)}</li>
     {/if}
   </ol>
+
+  {#if showConfig}
+    <div class="subcard" aria-label="Job configuration and hyperparameters">
+      <h4>Job Configuration</h4>
+      <dl class="kv">
+        <dt>Base Model</dt>
+        <dd>
+          <code>{job.spec.base_model}</code>
+          {#if job.spec.base_model_revision}
+            <span class="muted"> @ <code>{job.spec.base_model_revision}</code></span>
+          {/if}
+        </dd>
+        <dt>Recipe &amp; Quant</dt>
+        <dd><code>{effectiveRecipe(job.spec)}</code> · <code>{job.spec.quant_type}</code></dd>
+        <dt>LoRA / Context</dt>
+        <dd>
+          r={job.spec.lora_r}, alpha={job.spec.lora_alpha}, max_seq_len={job.spec.max_seq_len},
+          lr={job.spec.learning_rate}, sft_epochs={job.spec.sft_epochs}
+        </dd>
+        {#if effectiveRecipe(job.spec) === "sft-dpo-lora"}
+          <dt>DPO Params</dt>
+          <dd>
+            beta={job.spec.dpo_beta}, lr={job.spec.dpo_learning_rate}, epochs={job.spec.dpo_epochs}
+          </dd>
+        {/if}
+        <dt>Guardrails &amp; Runs</dt>
+        <dd>
+          Preemptions: {job.preempt_count}
+          {#if job.spec.checkpoint_interval_steps}
+            · Checkpoint every {job.spec.checkpoint_interval_steps} steps
+          {/if}
+          {#if job.spec.max_wall_secs}
+            · Max wall {job.spec.max_wall_secs} s
+          {/if}
+        </dd>
+        <dt>Timestamps</dt>
+        <dd>
+          Created {formatUnixSecs(job.created_at_unix_secs)} · Updated {formatUnixSecs(
+            job.updated_at_unix_secs,
+          )}
+        </dd>
+        <dt>SFT Dataset</dt>
+        <dd><code>{job.spec.train_sft_path}</code></dd>
+        {#if job.spec.train_dpo_path}
+          <dt>DPO Dataset</dt>
+          <dd><code>{job.spec.train_dpo_path}</code></dd>
+        {/if}
+        {#if job.last_detail}
+          <dt>Last Detail</dt>
+          <dd>{job.last_detail}</dd>
+        {/if}
+      </dl>
+    </div>
+  {/if}
 
   {#if showPromoteForm && canPromoteJob(job.phase)}
     <div class="subcard">
@@ -229,10 +331,37 @@
         <option value={500}>500 lines</option>
       </select>
     </label>
+    {#if onRefreshLogs}
+      <button
+        type="button"
+        class={["btn", liveTail && "primary"]}
+        aria-pressed={liveTail}
+        onclick={() => (liveTailOverride = { jobId: job.id, enabled: !liveTail })}
+      >
+        {liveTail ? "Live Tail: On" : "Live Tail: Paused"}
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="btn"
+      aria-pressed={followTail}
+      onclick={() => (followTail = !followTail)}
+    >
+      {followTail ? "Follow Bottom: On" : "Follow Bottom: Off"}
+    </button>
+    {#if onCopy && filteredWorkerLogs.length > 0}
+      <button
+        type="button"
+        class="btn"
+        onclick={() => onCopy("Worker logs", filteredWorkerLogs.join("\n"))}
+      >
+        Copy Logs
+      </button>
+    {/if}
   </div>
 
   {#if filteredWorkerLogs.length > 0}
-    <pre class="logs">{filteredWorkerLogs.join("\n")}</pre>
+    <pre class="logs" {@attach autoScrollTail}>{filteredWorkerLogs.join("\n")}</pre>
   {:else if jobLogs && jobLogs.worker_log_tail.length > 0}
     <p class="muted">No worker log lines match "{logFilter}".</p>
   {:else}
@@ -412,6 +541,22 @@
     color: var(--md-bad);
     font-size: 0.85rem;
     margin: 0;
+  }
+  .kv {
+    display: grid;
+    gap: 6px 12px;
+    grid-template-columns: minmax(120px, auto) 1fr;
+    margin: 0;
+  }
+  .kv dt {
+    color: var(--md-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .kv dd {
+    font-size: 0.85rem;
+    margin: 0;
+    word-break: break-word;
   }
   .logs {
     background: var(--md-bg);

@@ -28,49 +28,49 @@ Safe workflow order: \
 
 /// Single machine-readable recommended next action for an AI agent or operator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct RecommendedStep {
+pub struct RecommendedStep {
     /// Short imperative title of the recommended action.
-    pub(super) action: String,
+    pub action: String,
     /// Exact `mesh-distill` operation name to call next.
-    pub(super) tool: String,
+    pub tool: String,
     /// Human- and AI-readable explanation of why this step is next.
-    pub(super) reason: String,
+    pub reason: String,
     /// Suggested JSON arguments object to pass to `tool`.
-    pub(super) suggested_args: Value,
+    pub suggested_args: Value,
 }
 
 /// Compact counts of discovered local files returned by `workflow_guide`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct DiscoveredCounts {
+pub struct DiscoveredCounts {
     /// Number of discovered `MoA` capture JSONL files.
-    pub(super) captures: usize,
+    pub captures: usize,
     /// Number of discovered evaluation JSON reports.
-    pub(super) eval_reports: usize,
+    pub eval_reports: usize,
     /// Number of discovered benchmark task suites.
-    pub(super) task_suites: usize,
+    pub task_suites: usize,
 }
 
 /// Structured live-state + workflow playbook payload returned by `workflow_guide`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct WorkflowGuideResponse {
+pub struct WorkflowGuideResponse {
     /// One-sentence summary of the current host and distillation pipeline state.
-    pub(super) summary: String,
+    pub summary: String,
     /// Ordered list of concrete next tool calls grounded in live state.
-    pub(super) recommended_next_steps: Vec<RecommendedStep>,
+    pub recommended_next_steps: Vec<RecommendedStep>,
     /// Counts of durable jobs grouped by phase name.
-    pub(super) job_counts: BTreeMap<String, usize>,
+    pub job_counts: BTreeMap<String, usize>,
     /// Currently active job ID, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) active_job_id: Option<String>,
+    pub active_job_id: Option<String>,
     /// Whether the promoted model slot currently has an active GGUF on disk.
-    pub(super) promoted_slot_active: bool,
+    pub promoted_slot_active: bool,
     /// Whether the Python training worker environment is ready to train locally.
-    pub(super) ready_to_train: bool,
+    pub ready_to_train: bool,
     /// Counts of locally discovered captures, reports, and task suites.
-    pub(super) discovered_counts: DiscoveredCounts,
+    pub discovered_counts: DiscoveredCounts,
     /// Complete markdown workflow playbook (`skills/mesh-distill/SKILL.md`), included when requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) guide_markdown: Option<String>,
+    pub guide_markdown: Option<String>,
 }
 
 fn collect_recommended_steps(
@@ -175,7 +175,7 @@ fn collect_recommended_steps(
 
 /// Compute deterministic live-state advice and optional embedded playbook for AI agents.
 #[must_use]
-pub(super) fn build_workflow_guide(
+pub fn build_workflow_guide(
     supervisor: &SupervisorStatus,
     preflight: &PreflightReport,
     jobs: &[JobRecord],

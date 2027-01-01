@@ -18,7 +18,7 @@
 
 - **MCP `server_info.instructions`:** Automatically injects the safe distillation workflow order, dry-run discipline, and Go/No-Go gate rules into the agent's context.
 - **Single-call orientation (`workflow_guide`):** Returns a live summary of host readiness, active/preempted/succeeded jobs, promoted slot status, discovered file counts, deterministic `recommended_next_steps` with exact suggested tool arguments, and the embedded markdown playbook.
-- **Self-describing schemas (31 operations):** Every operation carries a human/AI title, a `[Read-only]` or `[Mutating]` tag in its description, and JSON Schema property descriptions on every field (enforced by unit test in `manifest.rs`).
+- **Self-describing schemas (33 operations):** Every operation carries a human/AI title, a `[Read-only]` or `[Mutating]` tag in its description, and JSON Schema property descriptions on every field (enforced by unit test in `manifest.rs`).
 
 ## Safe Agent Workflow
 
@@ -34,4 +34,4 @@
 | --- | --- |
 | **Read-only** (safe to call freely) | `workflow_guide`, `status`, `check`, `discover_paths`, `list_reports`, `search_hf`, `test_endpoint`, `list_profiles`, `capture_inspect`, `job_status`, `list_jobs`, `job_logs`, `verify_bundle`, `export_plan`, `compare`, `slot_status` |
 | **Mutating with `dry_run`** (preview first) | `setup_worker`, `capture_prune`, `distill` |
-| **Mutating** (explicit intent) | `save_profile`, `delete_profile`, `prepare`, `ingest_dataset`, `plan_job`, `run_job`, `cancel_job`, `delete_job`, `grade`, `promote_job`, `promote`, `rollback` |
+| **Mutating** (explicit intent) | `save_profile`, `delete_profile`, `prepare`, `ingest_dataset`, `plan_job`, `run_job`, `cancel_job`, `delete_job`, `grade`, `stage_hf_model`, `stage_hf_dataset`, `promote_job`, `promote`, `rollback` |

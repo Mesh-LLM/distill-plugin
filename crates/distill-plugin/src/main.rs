@@ -29,19 +29,29 @@ use tracing_subscriber::EnvFilter;
 use mesh_distill::cli::{
     BundleCmd, CaptureCmd, Cli, Command, DistillArgs, JobCmd, ProfileCmd, SlotCmd, StageHfCmd,
 };
+use mesh_distill::discover::discover_local_paths;
 use mesh_distill::distill_flow::{
     DistillExecMode, DistillOptions, DistillRunMode, DistillStatus,
     preview_distill_dry_run_for_worker, resolve_distill_source, run_distill_async,
 };
-use mesh_distill::eval_client::{GradeEndpointOptions, evaluate_endpoint, write_eval_report};
+use mesh_distill::eval_client::{
+    ChatProbeOptions, GradeEndpointOptions, evaluate_endpoint, probe_chat_endpoint,
+    write_eval_report,
+};
+use mesh_distill::hf_search::{HfSearchKind, search_hf_hub};
 use mesh_distill::hw_probe::run_preflight;
-use mesh_distill::mesh_adapter::{build_manifest, resolved_plugin_name_from_env, run_mesh_plugin};
+use mesh_distill::mesh_adapter::{
+    build_manifest, build_workflow_guide, resolved_plugin_name_from_env, run_mesh_plugin,
+};
 use mesh_distill::paths::{
     default_promoted_slot_dir, render_init_config_toml, resolve_effective_worker_python,
 };
 use mesh_distill::post_train::{PostTrainOptions, build_post_train_pipeline, promote_job_artifact};
+use mesh_distill::reports::list_discovered_reports;
 use mesh_distill::setup_worker::{SetupWorkerOptions, execute_setup_worker};
-use mesh_distill::supervisor::{PreemptPolicy, TrainerSupervisor, terminate_recorded_worker_group};
+use mesh_distill::supervisor::{
+    PreemptPolicy, SupervisorStatus, TrainerSupervisor, terminate_recorded_worker_group,
+};
 use mesh_distill::worker_log::read_job_logs;
 use mesh_distill::worker_proc::is_recorded_worker_live;
 
@@ -746,8 +756,116 @@ fn dispatch_artifact_or_job_command(
         Command::Profile { action } => run_profile_cli(&plugin_args, action),
         Command::Distill(args) => run_standalone_distill(&plugin_args, *args),
         Command::Plugin => run_async_plugin(plugin_args),
+        other => dispatch_ai_parity_command(&plugin_args, other),
+    }
+}
+
+fn dispatch_ai_parity_command(
+    plugin_args: &mesh_distill::cli::PluginArgs,
+    command: Command,
+) -> Result<()> {
+    match command {
+        Command::Guide { no_playbook } => cmd_guide(plugin_args, !no_playbook),
+        Command::Reports { extra } => {
+            let reports = list_discovered_reports(&plugin_args.resolved_jobs_dir(), &extra);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "reports": reports }))?
+            );
+            Ok(())
+        }
+        Command::TestEndpoint {
+            base_url,
+            model,
+            prompt,
+            system_prompt,
+            max_tokens,
+            timeout_secs,
+        } => {
+            let result = probe_chat_endpoint(&ChatProbeOptions {
+                base_url: &base_url,
+                model: model.trim(),
+                prompt: prompt.trim(),
+                system_prompt: system_prompt.as_deref(),
+                max_tokens,
+                timeout_secs,
+                api_key: None,
+            })?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            Ok(())
+        }
+        Command::SearchHf { query, kind, limit } => {
+            let parsed_kind = match kind.trim().to_ascii_lowercase().as_str() {
+                "models" => HfSearchKind::Models,
+                "datasets" => HfSearchKind::Datasets,
+                other => bail!("invalid --kind {other:?} (expected 'models' or 'datasets')"),
+            };
+            let items = search_hf_hub(&query, parsed_kind, limit)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "kind": parsed_kind, "items": items }))?
+            );
+            Ok(())
+        }
         _ => unreachable!("handled by dispatch_command"),
     }
+}
+
+fn cmd_guide(plugin_args: &mesh_distill::cli::PluginArgs, include_markdown: bool) -> Result<()> {
+    let jobs_dir = plugin_args.resolved_jobs_dir();
+    let jobs = JobStore::open(&jobs_dir)
+        .and_then(|s| s.list())
+        .unwrap_or_default();
+    let py_bin = resolve_effective_worker_python(&plugin_args.worker_python)
+        .display()
+        .to_string();
+    let preflight = run_preflight(&plugin_args.mesh_llm, &py_bin);
+    let slot_dir = default_promoted_slot_dir();
+    let slot =
+        inspect_promoted_slot(&slot_dir, false).unwrap_or(distill_export::PromotedSlotStatus {
+            slot_dir,
+            has_active: false,
+            active_gguf: None,
+            active_file_exists: false,
+            active_file_bytes: None,
+            active_sha256: None,
+            active_sha256_verified: None,
+            previous_gguf: None,
+            rollback_available: false,
+        });
+    let discovered = discover_local_paths(&jobs_dir);
+    let supervisor = SupervisorStatus {
+        observation_state: "standalone_cli".to_string(),
+        active_inference_count: 0,
+        idle_gpu: true,
+        active_job_id: None,
+        active_job_phase: None,
+        active_job_progress: None,
+        active_worker_pid: None,
+        preemptions_total: 0,
+        preempt_policy: if plugin_args.no_preempt {
+            PreemptPolicy::AllowConcurrent
+        } else {
+            PreemptPolicy::PreemptOnInference
+        },
+        auto_resume_idle_secs: plugin_args.resolved_auto_resume_idle_secs(),
+        max_temp_celsius: plugin_args.max_temp_celsius,
+        min_free_disk_gib: plugin_args.min_free_disk_gib,
+        max_power_mw: plugin_args.max_power_mw,
+        max_wall_secs: plugin_args.max_wall_secs,
+        auto_distill_enabled: false,
+        auto_distill_last_status: None,
+    };
+    let guide = build_workflow_guide(
+        &supervisor,
+        &preflight,
+        &jobs,
+        &slot,
+        &discovered,
+        include_markdown,
+    );
+    println!("{}", serde_json::to_string_pretty(&guide)?);
+    Ok(())
 }
 
 fn run_job_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: JobCmd) -> Result<()> {

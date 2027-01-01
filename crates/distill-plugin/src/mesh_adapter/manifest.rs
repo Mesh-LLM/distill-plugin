@@ -16,7 +16,8 @@ use super::args::{
     EmptyArgs, ExportPlanOpArgs, GradeOpArgs, IngestDatasetOpArgs, JobIdOpArgs, JobLogsOpArgs,
     ListReportsOpArgs, PlanJobOpArgs, PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs,
     RollbackOpArgs, SaveProfileOpArgs, SearchHfOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs,
-    TestEndpointOpArgs, VerifyBundleOpArgs, WorkflowGuideOpArgs,
+    StageHfDatasetOpArgs, StageHfModelOpArgs, TestEndpointOpArgs, VerifyBundleOpArgs,
+    WorkflowGuideOpArgs,
 };
 
 fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchemaBuilder {
@@ -151,7 +152,7 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
 #[must_use]
 #[expect(
     clippy::too_many_lines,
-    reason = "declarative plugin manifest listing all 31 MCP/IPC operations"
+    reason = "declarative plugin manifest listing all 33 MCP/IPC operations"
 )]
 pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
     let schema = build_config_schema(plugin_name);
@@ -374,6 +375,20 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
             .title("Rollback Active Model Slot"),
         )
         .item(
+            operation::<StageHfModelOpArgs>(
+                "stage_hf_model",
+                "[Mutating] Stage a sanitized, host-path-free Hugging Face model repository directory locally (Model Card + optional allowlisted adapter files) without uploading or sending credentials.",
+            )
+            .title("Stage Hugging Face Model Repo"),
+        )
+        .item(
+            operation::<StageHfDatasetOpArgs>(
+                "stage_hf_dataset",
+                "[Mutating] Stage a sanitized, host-path-free Hugging Face dataset repository directory locally (splits + Dataset Card README) without uploading or sending credentials.",
+            )
+            .title("Stage Hugging Face Dataset Repo"),
+        )
+        .item(
             operation::<SlotStatusOpArgs>(
                 "slot_status",
                 "[Read-only] Inspect active promoted GGUF metadata, on-disk SHA-256 verification, and rollback availability.",
@@ -415,7 +430,7 @@ mod tests {
     #[test]
     fn manifest_operations_carry_titles_and_non_empty_schema_property_descriptions() {
         let manifest = build_manifest("mesh-distill");
-        assert_eq!(manifest.operations.len(), 31);
+        assert_eq!(manifest.operations.len(), 33);
         for op in &manifest.operations {
             assert!(
                 op.title.as_deref().is_some_and(|t| !t.trim().is_empty()),

@@ -15,6 +15,9 @@ import type {
   PlanJobOpPayload,
   PrepareFormInput,
   PrepareOpPayload,
+  PromoteOpPayload,
+  StageHfDatasetOpPayload,
+  StageHfModelOpPayload,
   TestEndpointOpPayload,
 } from "./api";
 
@@ -268,5 +271,111 @@ export function buildTestEndpointPayload(input: {
     prompt,
     ...(sys ? { system_prompt: sys } : {}),
     ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+  };
+}
+
+export function buildStageHfModelPayload(input: {
+  readonly baseReportPath: string;
+  readonly tunedReportPath: string;
+  readonly outDir: string;
+  readonly repoId: string;
+  readonly baseModel: string;
+  readonly datasetRepoId: string;
+  readonly quantGgufName: string;
+  readonly adapterDir?: string;
+  readonly quantGgufSha256?: string | null;
+  readonly quantGgufBytes?: number | null;
+  readonly quantizedBy?: string;
+}): StageHfModelOpPayload {
+  const baseReportPath = input.baseReportPath.trim();
+  const tunedReportPath = input.tunedReportPath.trim();
+  const outDir = input.outDir.trim();
+  const repoId = input.repoId.trim();
+  const baseModel = input.baseModel.trim();
+  const datasetRepoId = input.datasetRepoId.trim();
+  const quantGgufName = input.quantGgufName.trim();
+  if (
+    !baseReportPath ||
+    !tunedReportPath ||
+    !outDir ||
+    !repoId ||
+    !baseModel ||
+    !datasetRepoId ||
+    !quantGgufName
+  ) {
+    throw new Error(
+      "Base/tuned reports, output directory, repo ID, base model, dataset repo ID, and GGUF filename are required.",
+    );
+  }
+  const adapterDir = input.adapterDir?.trim();
+  const sha = input.quantGgufSha256?.trim();
+  const quantBy = input.quantizedBy?.trim();
+  return {
+    base_report_path: baseReportPath,
+    tuned_report_path: tunedReportPath,
+    out_dir: outDir,
+    repo_id: repoId,
+    base_model: baseModel,
+    dataset_repo_id: datasetRepoId,
+    quant_gguf_name: quantGgufName,
+    ...(adapterDir ? { adapter_dir: adapterDir } : {}),
+    ...(sha ? { quant_gguf_sha256: sha } : {}),
+    ...(input.quantGgufBytes != null && input.quantGgufBytes > 0
+      ? { quant_gguf_bytes: input.quantGgufBytes }
+      : {}),
+    ...(quantBy ? { quantized_by: quantBy } : {}),
+  };
+}
+
+export function buildStageHfDatasetPayload(input: {
+  readonly preparedDir: string;
+  readonly tasksPath: string;
+  readonly outDir: string;
+  readonly repoId: string;
+  readonly modelRepoId?: string;
+  readonly domainSummary?: string;
+  readonly captureNote?: string;
+}): StageHfDatasetOpPayload {
+  const preparedDir = input.preparedDir.trim();
+  const tasksPath = input.tasksPath.trim();
+  const outDir = input.outDir.trim();
+  const repoId = input.repoId.trim();
+  if (!preparedDir || !tasksPath || !outDir || !repoId) {
+    throw new Error("Prepared directory, benchmark tasks path, output directory, and repo ID are required.");
+  }
+  const modelRepoId = input.modelRepoId?.trim();
+  const domainSummary = input.domainSummary?.trim();
+  const captureNote = input.captureNote?.trim();
+  return {
+    prepared_dir: preparedDir,
+    tasks_path: tasksPath,
+    out_dir: outDir,
+    repo_id: repoId,
+    ...(modelRepoId ? { model_repo_id: modelRepoId } : {}),
+    ...(domainSummary ? { domain_summary: domainSummary } : {}),
+    ...(captureNote ? { capture_note: captureNote } : {}),
+  };
+}
+
+export function buildPromotePayload(input: {
+  readonly candidateGguf: string;
+  readonly baseReportPath: string;
+  readonly tunedReportPath: string;
+  readonly slotDir?: string;
+  readonly allowUnverifiedDigest?: boolean;
+}): PromoteOpPayload {
+  const candidateGguf = input.candidateGguf.trim();
+  const baseReportPath = input.baseReportPath.trim();
+  const tunedReportPath = input.tunedReportPath.trim();
+  if (!candidateGguf || !baseReportPath || !tunedReportPath) {
+    throw new Error("Candidate GGUF path, base report path, and tuned report path are required.");
+  }
+  const slotDir = input.slotDir?.trim();
+  return {
+    candidate_gguf: candidateGguf,
+    base_report_path: baseReportPath,
+    tuned_report_path: tunedReportPath,
+    ...(slotDir ? { slot_dir: slotDir } : {}),
+    ...(input.allowUnverifiedDigest ? { allow_unverified_digest: true } : {}),
   };
 }

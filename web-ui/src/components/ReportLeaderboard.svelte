@@ -206,7 +206,7 @@
   .btn.primary {
     background: var(--md-accent);
     border-color: var(--md-accent);
-    color: var(--md-accent-fg);
+    color: var(--md-accent-ink);
   }
   .btn:disabled {
     cursor: not-allowed;

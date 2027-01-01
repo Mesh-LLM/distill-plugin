@@ -216,7 +216,7 @@
   .btn.primary {
     background: var(--md-accent);
     border-color: var(--md-accent);
-    color: var(--md-accent-fg);
+    color: var(--md-accent-ink);
   }
   .btn:disabled {
     cursor: not-allowed;
@@ -246,7 +246,6 @@
     padding: 2px 8px;
   }
   .reply-text {
-    font-family: var(--md-mono);
     font-size: 0.85rem;
     margin: 0;
     max-height: 240px;

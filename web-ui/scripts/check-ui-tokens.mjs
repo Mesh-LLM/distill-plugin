@@ -33,7 +33,17 @@ function stripCssComments(cssText) {
   return cssText.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\r\n]/g, " "));
 }
 
-export function auditStyleBlock(filePath, cssText) {
+function loadDefinedThemeTokens(srcRoot) {
+  const themePath = path.join(srcRoot, "lib/theme.ts");
+  const text = fs.readFileSync(themePath, "utf8");
+  const tokens = new Set();
+  for (const match of text.matchAll(/"(--md-[a-z0-9-]+)"\s*:/g)) {
+    tokens.add(match[1]);
+  }
+  return tokens;
+}
+
+export function auditStyleBlock(filePath, cssText, definedTokens = null) {
   const violations = [];
   const lines = stripCssComments(cssText).split(/\r?\n/);
 
@@ -72,6 +82,17 @@ export function auditStyleBlock(filePath, cssText) {
         );
       }
     }
+
+    if (definedTokens) {
+      for (const match of line.matchAll(/var\(\s*(--md-[a-z0-9-]+)/g)) {
+        const token = match[1];
+        if (!definedTokens.has(token)) {
+          violations.push(
+            `${loc}: undefined theme token '${token}' (not defined in src/lib/theme.ts)`,
+          );
+        }
+      }
+    }
   });
 
   return violations;
@@ -80,6 +101,7 @@ export function auditStyleBlock(filePath, cssText) {
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(scriptPath)) {
   const srcRoot = path.resolve(path.dirname(scriptPath), "../src");
+  const definedTokens = loadDefinedThemeTokens(srcRoot);
   const files = walkSvelteFiles(srcRoot).sort();
   const violations = [];
 
@@ -88,7 +110,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(scriptPath
     const rel = path.relative(path.resolve(srcRoot, ".."), file);
     const styleBlocks = text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g);
     for (const match of styleBlocks) {
-      violations.push(...auditStyleBlock(rel, match[1] ?? ""));
+      violations.push(...auditStyleBlock(rel, match[1] ?? "", definedTokens));
     }
   }
 
