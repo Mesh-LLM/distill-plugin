@@ -346,6 +346,29 @@ pub fn redact_json_value(value: &mut Value, redact_emails: bool) -> usize {
     redact_json_value_inner(value, redact_emails, 0)
 }
 
+const MAX_CAPTURE_SAMPLE_PREVIEWS: usize = 5;
+const MAX_PREVIEW_CHARS: usize = 180;
+
+/// Sanitized preview of one captured `#3298` turn (secrets redacted, text bounded).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptureSamplePreview {
+    /// 1-indexed non-empty line number in the capture file.
+    pub line_number: usize,
+    /// Truncated, secret-redacted user prompt excerpt.
+    pub prompt_preview: String,
+    /// Truncated, secret-redacted final assistant response excerpt.
+    pub response_preview: String,
+    /// Whether `synthesized == true`.
+    pub synthesized: bool,
+    /// Number of worker drafts attached to this turn.
+    pub draft_count: usize,
+    /// Whether this turn matched secret/PII detection rules before redaction.
+    pub has_secret: bool,
+    /// Parsed Unix timestamp (seconds), if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ts_unix_secs: Option<u64>,
+}
+
 /// Summary produced by [`inspect_capture_file`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureInspection {
@@ -369,6 +392,9 @@ pub struct CaptureInspection {
     /// Newest parsed Unix timestamp (seconds), if present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest_ts_unix_secs: Option<u64>,
+    /// Up to 5 secret-redacted sample turns for quick inspection before training.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_preview: Vec<CaptureSamplePreview>,
 }
 
 /// Summary produced by [`prune_capture_file`].
@@ -453,6 +479,58 @@ fn extract_ts_unix_secs(val: &Value) -> Option<u64> {
     None
 }
 
+fn truncate_preview(raw: &str) -> String {
+    let (scrubbed, _) = redact_text(raw, true);
+    let collapsed = scrubbed.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let head: String = chars.by_ref().take(MAX_PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+fn extract_prompt_preview(val: &Value) -> String {
+    if let Some(messages) = val.get("messages").and_then(Value::as_array) {
+        if let Some(user_msg) = messages.iter().rev().find(|m| {
+            m.get("role")
+                .and_then(Value::as_str)
+                .is_some_and(|r| r.eq_ignore_ascii_case("user"))
+        }) && let Some(content) = user_msg.get("content").and_then(Value::as_str)
+        {
+            return truncate_preview(content);
+        }
+        if let Some(first_content) = messages
+            .iter()
+            .find_map(|m| m.get("content").and_then(Value::as_str))
+        {
+            return truncate_preview(first_content);
+        }
+    }
+    if let Some(prompt) = val.get("prompt").and_then(Value::as_str) {
+        return truncate_preview(prompt);
+    }
+    String::new()
+}
+
+fn extract_response_preview(val: &Value) -> String {
+    let direct = val
+        .get("final")
+        .and_then(|f| {
+            f.get("content")
+                .and_then(Value::as_str)
+                .or_else(|| f.as_str())
+        })
+        .or_else(|| val.get("final_response").and_then(Value::as_str))
+        .or_else(|| val.get("response").and_then(Value::as_str))
+        .or_else(|| val.get("completion").and_then(Value::as_str));
+    if let Some(text) = direct {
+        return truncate_preview(text);
+    }
+    String::new()
+}
+
 /// Inspect a `#3298` `MESH_MOA_CAPTURE_PATH` JSONL file without modifying it.
 ///
 /// # Errors
@@ -476,6 +554,7 @@ pub fn inspect_capture_file(
         turns_with_secrets: 0,
         oldest_ts_unix_secs: None,
         newest_ts_unix_secs: None,
+        sample_preview: Vec::new(),
     };
     loop {
         buf.clear();
@@ -505,24 +584,44 @@ pub fn inspect_capture_file(
         }
         summary.valid_json_lines += 1;
         let synthesized = val.get("synthesized").and_then(Value::as_bool) == Some(true);
+        let drafts_len = val
+            .get("drafts")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
         if synthesized {
             summary.synthesized_turns += 1;
-            let drafts_len = val
-                .get("drafts")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
             if drafts_len >= 2 {
                 summary.multi_draft_turns += 1;
             }
         }
-        if value_has_secrets(&val, check_emails) || text_has_secrets(line, check_emails) {
+        let has_secret =
+            value_has_secrets(&val, check_emails) || text_has_secrets(line, check_emails);
+        if has_secret {
             summary.turns_with_secrets += 1;
         }
-        if let Some(ts) = extract_ts_unix_secs(&val) {
-            summary.oldest_ts_unix_secs =
-                Some(summary.oldest_ts_unix_secs.map_or(ts, |old| old.min(ts)));
-            summary.newest_ts_unix_secs =
-                Some(summary.newest_ts_unix_secs.map_or(ts, |new| new.max(ts)));
+        let ts = extract_ts_unix_secs(&val);
+        if let Some(ts_val) = ts {
+            summary.oldest_ts_unix_secs = Some(
+                summary
+                    .oldest_ts_unix_secs
+                    .map_or(ts_val, |old| old.min(ts_val)),
+            );
+            summary.newest_ts_unix_secs = Some(
+                summary
+                    .newest_ts_unix_secs
+                    .map_or(ts_val, |new| new.max(ts_val)),
+            );
+        }
+        if summary.sample_preview.len() < MAX_CAPTURE_SAMPLE_PREVIEWS {
+            summary.sample_preview.push(CaptureSamplePreview {
+                line_number: summary.total_lines,
+                prompt_preview: extract_prompt_preview(&val),
+                response_preview: extract_response_preview(&val),
+                synthesized,
+                draft_count: drafts_len,
+                has_secret,
+                ts_unix_secs: ts,
+            });
         }
     }
     Ok(summary)
@@ -804,6 +903,21 @@ mod tests {
         assert_eq!(insp.multi_draft_turns, 4);
         assert_eq!(insp.turns_with_secrets, 2);
         assert_eq!(insp.oldest_ts_unix_secs, Some(old_ts));
+        assert_eq!(insp.sample_preview.len(), 4);
+        assert!(insp.sample_preview[1].has_secret);
+        assert!(
+            !insp.sample_preview[1]
+                .prompt_preview
+                .contains("ghp_abcdefghijklmnopqrstuvwxyz123456")
+        );
+        assert!(
+            insp.sample_preview[1]
+                .prompt_preview
+                .contains("[REDACTED_SECRET]")
+        );
+        assert!(!insp.sample_preview[3].has_secret);
+        assert_eq!(insp.sample_preview[3].prompt_preview, "clean");
+        assert_eq!(insp.sample_preview[3].response_preview, "ok");
 
         let dry = prune_capture_file(&cap, Some(30), true, false, true).expect("dry prune");
         assert_eq!(dry.lines_before, 4);

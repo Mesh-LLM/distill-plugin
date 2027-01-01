@@ -35,6 +35,7 @@
   } from "./lib/api";
   import {
     DEFAULT_PROFILES,
+    UI_MODE_STORAGE_KEY,
     basenameOf,
     loadUiViewMode,
     saveUiViewMode,
@@ -187,6 +188,15 @@
   function handleVisibilityChange(): void {
     if (!document.hidden && mounted) {
       void refreshAll(false, true);
+    }
+  }
+
+  function handleStorageSync(event: StorageEvent): void {
+    if (event.key !== UI_MODE_STORAGE_KEY) return;
+    const next: UiViewMode = event.newValue === "advanced" ? "advanced" : "simple";
+    viewMode = next;
+    if (next === "simple" && (tab === "evaluate" || tab === "slot")) {
+      tab = "jobs";
     }
   }
 
@@ -484,6 +494,7 @@
   });
 </script>
 
+<svelte:window onstorage={handleStorageSync} />
 <svelte:document onvisibilitychange={handleVisibilityChange} />
 
 <div class="shell" style={themeStyleVars(host.appearance)}>

@@ -5,7 +5,7 @@ use mesh_llm_plugin::plugin_status::plugin_status;
 use mesh_llm_plugin::{
     capability, config_boolean, config_integer, config_path, config_schema, config_setting,
     config_string, operation, plugin_manifest, proto, web_ui, web_ui_bundle, web_ui_config_section,
-    web_ui_page,
+    web_ui_contribution, web_ui_page,
 };
 use serde_json::json;
 
@@ -99,6 +99,15 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
                 "register-mesh-plugin-ui.js",
             )
             .parent_tab("integrations")
+            .bundle_id("main"),
+        )
+        .contribution(
+            web_ui_contribution(
+                "logs-distill",
+                "logs_request",
+                "Distillation",
+                "register-mesh-plugin-ui.js",
+            )
             .bundle_id("main"),
         )
 }

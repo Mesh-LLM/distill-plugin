@@ -123,6 +123,10 @@ export function isBuiltinOverridden(profile: DistillProfileConfig): boolean {
     profile.secret_policy !== factory.secret_policy ||
     profile.recover_verified_drafts !== factory.recover_verified_drafts ||
     profile.min_examples !== factory.min_examples ||
+    profile.max_seq_len !== factory.max_seq_len ||
+    profile.lora_r !== factory.lora_r ||
+    profile.lora_alpha !== factory.lora_alpha ||
+    profile.checkpoint_interval_steps !== factory.checkpoint_interval_steps ||
     profile.max_wall_secs !== factory.max_wall_secs ||
     profile.export_gguf !== factory.export_gguf ||
     profile.quant_type !== factory.quant_type
@@ -200,7 +204,7 @@ export function isProfileCustomized(
   );
 }
 
-const UI_MODE_STORAGE_KEY = "mesh-distill.ui-mode";
+export const UI_MODE_STORAGE_KEY = "mesh-distill.ui-mode";
 
 export function loadUiViewMode(): UiViewMode {
   try {

@@ -26,6 +26,7 @@
   import {
     DEFAULT_PROFILES,
     SUGGESTED_BASE_MODELS,
+    SUGGESTED_QUANT_TYPES,
     basenameOf,
     findProfile,
     formatWallDuration,
@@ -83,6 +84,10 @@
   let draftProfileId = $state("");
   let draftProfileLabel = $state("");
   let draftProfileHint = $state("");
+  let draftMaxSeqLen = $state(2048);
+  let draftLoraR = $state(16);
+  let draftLoraAlpha = $state(32);
+  let draftQuantType = $state("Q4_K_M");
 
   const recommendedProfileId = $derived<string>(recommendProfile(preflight).profile);
   const recommendationReason = $derived(recommendProfile(preflight).reason);
@@ -157,6 +162,10 @@
       draftProfileLabel = activeProfileSpec.label;
       draftProfileHint = activeProfileSpec.hardware_hint;
     }
+    draftMaxSeqLen = activeProfileSpec.max_seq_len;
+    draftLoraR = activeProfileSpec.lora_r;
+    draftLoraAlpha = activeProfileSpec.lora_alpha;
+    draftQuantType = activeProfileSpec.quant_type;
     showProfileEditor = true;
   }
 
@@ -172,12 +181,12 @@
       secret_policy: distillSecretPolicy,
       recover_verified_drafts: distillRecoverDrafts,
       min_examples: distillMinExamples,
-      max_seq_len: activeProfileSpec.max_seq_len,
-      lora_r: activeProfileSpec.lora_r,
-      lora_alpha: activeProfileSpec.lora_alpha,
+      max_seq_len: draftMaxSeqLen,
+      lora_r: draftLoraR,
+      lora_alpha: draftLoraAlpha,
       checkpoint_interval_steps: distillCheckpointSteps,
       max_wall_secs: distillMaxWallSecs,
-      quant_type: activeProfileSpec.quant_type,
+      quant_type: draftQuantType.trim() || activeProfileSpec.quant_type,
       export_gguf: distillExportGguf,
     });
     if (ok) {
@@ -442,6 +451,29 @@
               <input bind:value={draftProfileHint} placeholder="24 GiB CUDA workstation" />
             </label>
           </div>
+          <div class="field-row">
+            <label>
+              Max sequence length
+              <input type="number" min="128" max="65536" step="128" bind:value={draftMaxSeqLen} />
+            </label>
+            <label>
+              LoRA rank (r)
+              <input type="number" min="4" max="256" step="4" bind:value={draftLoraR} />
+            </label>
+            <label>
+              LoRA alpha
+              <input type="number" min="4" max="512" step="4" bind:value={draftLoraAlpha} />
+            </label>
+            <label>
+              GGUF quant type
+              <input list="md-profile-quants" bind:value={draftQuantType} placeholder="Q4_K_M" />
+            </label>
+          </div>
+          <datalist id="md-profile-quants">
+            {#each SUGGESTED_QUANT_TYPES as quant (quant)}
+              <option value={quant}></option>
+            {/each}
+          </datalist>
           <div class="row-actions">
             <button
               type="button"
@@ -814,6 +846,46 @@
             </div>
           {/if}
         </dl>
+
+        {#if captureSummary.sample_preview && captureSummary.sample_preview.length > 0}
+          <div class="subcard" aria-label="Sample captured turns">
+            <div class="panel-hdr">
+              <h4>Sample Captured Turns (Redacted)</h4>
+              <span class="muted">
+                Showing first {captureSummary.sample_preview.length} of
+                {captureSummary.valid_json_lines} valid turns
+              </span>
+            </div>
+            <div class="sample-list">
+              {#each captureSummary.sample_preview as sample (sample.line_number)}
+                <article class="sample-item">
+                  <div class="sample-meta">
+                    <code>Line #{sample.line_number}</code>
+                    {#if sample.synthesized}
+                      <span class="pill good">Synthesized</span>
+                    {/if}
+                    {#if sample.draft_count > 0}
+                      <span class="pill">{sample.draft_count} drafts</span>
+                    {/if}
+                    {#if sample.has_secret}
+                      <span class="pill warn">Secret redacted</span>
+                    {/if}
+                  </div>
+                  {#if sample.prompt_preview}
+                    <p class="sample-line">
+                      <strong>Prompt:</strong> {sample.prompt_preview}
+                    </p>
+                  {/if}
+                  {#if sample.response_preview}
+                    <p class="sample-line">
+                      <strong>Response:</strong> {sample.response_preview}
+                    </p>
+                  {/if}
+                </article>
+              {/each}
+            </div>
+          </div>
+        {/if}
       {/if}
 
       {#if pruneSummary}
@@ -1156,5 +1228,34 @@
   .chip:focus-visible {
     outline: 2px solid var(--md-accent);
     outline-offset: 2px;
+  }
+  .sample-list {
+    display: grid;
+    gap: 8px;
+  }
+  .sample-item {
+    background: var(--md-panel-strong);
+    border: 1px solid var(--md-border-soft);
+    border-radius: var(--md-radius);
+    display: grid;
+    gap: 4px;
+    padding: 8px 10px;
+  }
+  .sample-meta {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.78rem;
+  }
+  .sample-line {
+    color: var(--md-muted);
+    font-size: 0.85rem;
+    margin: 0;
+    word-break: break-word;
+  }
+  .sample-line strong {
+    color: var(--md-fg);
+    font-weight: 600;
   }
 </style>

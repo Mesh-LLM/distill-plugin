@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import rustContracts from "../tests/fixtures/rust-contracts.json";
 import type { MeshPluginUiHost, PluginWebUiPageRaw } from "./host-contract";
-import { DEFAULT_PROFILES } from "./lib/profiles";
+import { DEFAULT_PROFILES, UI_MODE_STORAGE_KEY } from "./lib/profiles";
 import DistillPage from "./DistillPage.svelte";
+import LogsDistillContribution from "./components/LogsDistillContribution.svelte";
 
 type ToolCallRecord = { readonly tool: string; readonly args: Record<string, unknown> };
 
@@ -325,6 +326,15 @@ describe("DistillPage", () => {
     await fireEvent.input(screen.getByLabelText("Display name"), {
       target: { value: "RTX 4090 8B Nightly" },
     });
+    await fireEvent.input(screen.getByLabelText("Max sequence length"), {
+      target: { value: "4096" },
+    });
+    await fireEvent.input(screen.getByLabelText("LoRA rank (r)"), {
+      target: { value: "32" },
+    });
+    await fireEvent.input(screen.getByLabelText("GGUF quant type"), {
+      target: { value: "Q5_K_M" },
+    });
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await waitFor(() => {
@@ -333,7 +343,16 @@ describe("DistillPage", () => {
         "true",
       );
     });
-    expect(calls.some((c) => c.tool === "save_profile" && c.args.id === "rtx4090-8b")).toBe(true);
+    expect(
+      calls.some(
+        (c) =>
+          c.tool === "save_profile" &&
+          c.args.id === "rtx4090-8b" &&
+          c.args.max_seq_len === 4096 &&
+          c.args.lora_r === 32 &&
+          c.args.quant_type === "Q5_K_M",
+      ),
+    ).toBe(true);
 
     // Two-click delete custom profile
     await fireEvent.click(screen.getByRole("button", { name: "Delete Profile" }));
@@ -591,5 +610,98 @@ describe("DistillPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("syncs Simple/Advanced view mode across browser tabs via storage events", async () => {
+    const { host } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Model Slot" })).not.toBeInTheDocument();
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: UI_MODE_STORAGE_KEY,
+        newValue: "advanced",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Model Slot" })).toBeInTheDocument();
+    });
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: UI_MODE_STORAGE_KEY,
+        newValue: "simple",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Model Slot" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders redacted sample capture previews when inspecting a capture file", async () => {
+    const { host } = makeMockHost({
+      capture_inspect: {
+        ...rustContracts.capture_inspect,
+        sample_preview: [
+          {
+            line_number: 1,
+            prompt_preview: "SELECT count(*) FROM hosts WHERE status='active'",
+            response_preview: "{\"sql\":\"SELECT count(*) FROM hosts\"}",
+            synthesized: true,
+            draft_count: 3,
+            has_secret: false,
+            ts_unix_secs: 1759999000,
+          },
+          {
+            line_number: 2,
+            prompt_preview: "Use token [REDACTED_SECRET] to authenticate",
+            response_preview: "Refused credential echo",
+            synthesized: true,
+            draft_count: 2,
+            has_secret: true,
+            ts_unix_secs: 1759999050,
+          },
+        ],
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Distill & Data/ }));
+    await fireEvent.click(screen.getByRole("tab", { name: "Capture Hygiene" }));
+
+    const hygieneSection = screen.getByRole("region", {
+      name: "Capture inspection and retention pruning",
+    });
+    await fireEvent.input(within(hygieneSection).getByLabelText("Capture JSONL path"), {
+      target: { value: "/tmp/demo/moa-captures.jsonl" },
+    });
+    await fireEvent.click(within(hygieneSection).getByRole("button", { name: "Inspect File" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Sample Captured Turns (Redacted)")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/WHERE status='active'/)).toBeInTheDocument();
+    expect(screen.getByText("Secret redacted")).toBeInTheDocument();
+  });
+
+  it("renders LogsDistillContribution chip and navigates to Distillation page", async () => {
+    const { host } = makeMockHost();
+    render(LogsDistillContribution, {
+      props: {
+        host,
+        subject: { slot: "logs_request", requestId: "req-42", exchangeId: "ex-9" },
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Training job-sft-running" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Training job-sft-running" }));
+    expect(host.navigation.openPluginPage).toHaveBeenCalledWith("jobs");
   });
 });

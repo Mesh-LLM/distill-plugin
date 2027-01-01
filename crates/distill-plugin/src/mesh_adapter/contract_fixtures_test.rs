@@ -308,6 +308,7 @@ fn sample_capture_inspect() -> CaptureInspection {
         turns_with_secrets: 3,
         oldest_ts_unix_secs: Some(1_759_900_000),
         newest_ts_unix_secs: Some(1_760_000_000),
+        sample_preview: Vec::new(),
     }
 }
 

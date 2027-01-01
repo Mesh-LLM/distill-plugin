@@ -16,7 +16,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 
 ## Standard Distillation Loop
 
-1. **Preflight host & worker:** Run `mesh-distill check` (plugin op: `check`). If the Python worker venv is missing, bootstrap it with `mesh-distill setup-worker`. Done when GPU/RAM/disk/worker checks report ready.
+1. **Preflight host & worker:** Run `mesh-distill check` (plugin op: `check`). If the Python worker venv is missing, bootstrap it with `mesh-distill setup-worker` (op: `setup_worker`). Use `discover_paths` to locate local capture logs, eval reports, and task suites. Done when GPU/RAM/disk/worker checks report ready.
 2. **Inspect and clean captures:** Run `mesh-distill capture inspect <captures.jsonl>` (op: `capture_inspect`). Preview cleanup with `capture prune ... --dry-run` before pruning stale or secret-bearing turns in place (op: `capture_prune`).
 3. **Prepare verified datasets:**
    - Benchmark-driven: `mesh-distill prepare --capture <file> --tasks <suite.jsonl> --out-dir <dir> --recover-verified-drafts --secret-policy redact` (op: `prepare`).
@@ -36,7 +36,8 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 
 | Stage | Plugin op (`mesh-llm plugins call mesh-distill <op>`) | CLI subcommand |
 | --- | --- | --- |
-| Health & preflight | `status`, `check` | `check` |
+| Health & setup | `status`, `check`, `discover_paths`, `setup_worker` | `check`, `setup-worker` |
+| Hardware profiles | `list_profiles`, `save_profile`, `delete_profile` | `profile list/save/delete` |
 | Captures & data | `capture_inspect`, `capture_prune`, `prepare`, `ingest_dataset` | `capture inspect/prune`, `prepare`, `ingest` |
 | Training jobs | `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `delete_job`, `distill` | `job plan/run/status/list/logs/cancel/delete`, `distill` |
 | Eval & promotion | `grade`, `compare`, `export_plan`, `promote_job`, `promote`, `rollback`, `slot_status`, `verify_bundle` | `grade`, `compare`, `export-plan`, `job promote`, `promote`, `rollback`, `slot status`, `bundle verify` |
