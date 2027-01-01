@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Automated CSS theme-token existence check in `web-ui/scripts/check-ui-tokens.mjs`.
 - Side-by-side tool comparison guide ([docs/COMPARISON.md](docs/COMPARISON.md)) and targeted mutation-killing unit tests for `distill-verify::task_diff`, `distill-core::redact`, and `distill-export::slot`.
 
+### Fixed
+- Lightweight `importlib.util.find_spec` ML dependency probe with 20s timeout and coalesced 20s in-process cache in `hw_probe` so 8 GB edge nodes (such as Jetson Orin Nano) no longer time out or spawn duplicate `import torch` processes during Web UI `check` + `workflow_guide` refreshes.
+
 ## [0.10.0] - 2027-01-01
 
 ### Added

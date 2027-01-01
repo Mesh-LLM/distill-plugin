@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,25 @@ use serde::{Deserialize, Serialize};
 use crate::paths::{resolve_effective_worker_python, resolve_mesh_llm_bin};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-const PYTHON_DEPS_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const PYTHON_DEPS_PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+const WORKER_DEPS_CACHE_TTL: Duration = Duration::from_secs(20);
+
+struct CachedWorkerDeps {
+    resolved_python: String,
+    apple_silicon: bool,
+    captured_at: Instant,
+    probe: WorkerDepsProbe,
+}
+
+static WORKER_DEPS_CACHE: LazyLock<Mutex<Option<CachedWorkerDeps>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+/// Clear the short-lived `probe_worker_deps` cache (called after `setup_worker` modifies a venv).
+pub fn invalidate_worker_deps_cache() {
+    if let Ok(mut guard) = WORKER_DEPS_CACHE.lock() {
+        *guard = None;
+    }
+}
 
 /// Detected Python ML training dependency readiness in the effective `worker_python` environment.
 #[expect(
@@ -683,22 +702,25 @@ fn probe_nvidia_gpus(
 
 const PYTHON_DEPS_PROBE_MARKER: &str = "MESH_DISTILL_DEPS_JSON:";
 
+// Use lightweight `importlib.util.find_spec` for ML packages so edge devices (e.g. 8 GB Jetson
+// Orin Nano) do not allocate ~700 MiB and time out importing transformers/trl/datasets/pyarrow
+// just to check package availability; only import `torch` when present to verify CUDA readiness.
 const PYTHON_DEPS_PROBE_SCRIPT: &str = concat!(
-    "import importlib, json\n",
+    "import importlib.util, json\n",
     "mods = ['peft', 'trl', 'bitsandbytes', 'transformers', 'datasets', 'accelerate', 'mlx_lm']\n",
     "out = {}\n",
     "for m in mods:\n",
     "    try:\n",
-    "        importlib.import_module(m)\n",
-    "        out[m] = True\n",
+    "        out[m] = importlib.util.find_spec(m) is not None\n",
     "    except Exception:\n",
     "        out[m] = False\n",
     "torch_ver = None\n",
     "cuda_ok = False\n",
     "try:\n",
-    "    import torch\n",
-    "    torch_ver = str(getattr(torch, '__version__', 'unknown'))\n",
-    "    cuda_ok = bool(torch.cuda.is_available())\n",
+    "    if importlib.util.find_spec('torch') is not None:\n",
+    "        import torch\n",
+    "        torch_ver = str(getattr(torch, '__version__', 'unknown'))\n",
+    "        cuda_ok = bool(torch.cuda.is_available())\n",
     "except Exception:\n",
     "    pass\n",
     "out['torch_version'] = torch_ver\n",
@@ -707,6 +729,20 @@ const PYTHON_DEPS_PROBE_SCRIPT: &str = concat!(
 );
 
 fn probe_worker_deps(resolved_python: &str, apple_silicon: bool) -> WorkerDepsProbe {
+    // Hold the mutex across the probe so concurrent `check` + `workflow_guide` calls on page load
+    // coalesce onto a single Python subprocess instead of spawning two `import torch` processes at
+    // once on 8 GB edge hardware.
+    let mut cache_guard = WORKER_DEPS_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cached) = cache_guard.as_ref()
+        && cached.resolved_python == resolved_python
+        && cached.apple_silicon == apple_silicon
+        && cached.captured_at.elapsed() < WORKER_DEPS_CACHE_TTL
+    {
+        return cached.probe.clone();
+    }
+
     let mut probe = WorkerDepsProbe {
         resolved_python: resolved_python.to_string(),
         ..WorkerDepsProbe::default()
@@ -781,6 +817,12 @@ fn probe_worker_deps(resolved_python: &str, apple_silicon: bool) -> WorkerDepsPr
         }
     }
     probe.ready_to_train = probe.missing_deps.is_empty();
+    *cache_guard = Some(CachedWorkerDeps {
+        resolved_python: resolved_python.to_string(),
+        apple_silicon,
+        captured_at: Instant::now(),
+        probe: probe.clone(),
+    });
     probe
 }
 
