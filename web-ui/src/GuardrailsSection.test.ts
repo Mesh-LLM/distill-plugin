@@ -129,4 +129,36 @@ describe("GuardrailsSection", () => {
       ]);
     });
   });
+
+  it("preserves edits to another field while a save request is still in flight", async () => {
+    let resolveMutation!: (value: { plugin: string; settings: Record<string, unknown> }) => void;
+    const { host } = makeHost({ max_temp_celsius: 80, min_free_disk_gib: 10 });
+    (host.config as { requestMutation: MeshPluginUiHost["config"]["requestMutation"] }).requestMutation =
+      vi.fn(
+        () =>
+          new Promise<{ plugin: string; settings: Record<string, unknown> }>((resolve) => {
+            resolveMutation = resolve;
+          }),
+      );
+
+    render(GuardrailsSection, { props: { host, section: SECTION } });
+
+    const maxTempInput = screen.getByLabelText(/Max GPU\/SoC temp/);
+    const minDiskInput = screen.getByLabelText(/Min free disk headroom/);
+    await fireEvent.input(maxTempInput, { target: { value: "85" } });
+    const saveButtons = screen.getAllByRole("button", { name: "Save" });
+    await fireEvent.click(saveButtons[1]!);
+
+    // Edit disk headroom while max_temp_celsius mutation is still pending.
+    await fireEvent.input(minDiskInput, { target: { value: "40" } });
+    resolveMutation({
+      plugin: "mesh-distill",
+      settings: { max_temp_celsius: 85, min_free_disk_gib: 10 },
+    });
+
+    await waitFor(() => {
+      expect(maxTempInput).toHaveValue(85);
+    });
+    expect(minDiskInput).toHaveValue(40);
+  });
 });

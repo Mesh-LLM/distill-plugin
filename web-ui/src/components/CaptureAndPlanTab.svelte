@@ -69,9 +69,8 @@
     });
     const ok = await onPrepareDataset(payload);
     if (ok) {
-      const dir = prepOutDir.trim();
-      trainSftPath = `${dir}/train_sft.jsonl`;
-      trainDpoPath = `${dir}/train_dpo.jsonl`;
+      trainSftPath = `${payload.out_dir}/train_sft.jsonl`;
+      trainDpoPath = `${payload.out_dir}/train_dpo.jsonl`;
     }
   }
 
@@ -130,7 +129,7 @@
           <select bind:value={secretPolicy}>
             <option value="redact">redact (scrub credentials)</option>
             <option value="drop">drop (discard secret turns)</option>
-            <option value="allow">allow (no scrubbing)</option>
+            <option value="off">off (no scrubbing)</option>
           </select>
         </label>
       </div>

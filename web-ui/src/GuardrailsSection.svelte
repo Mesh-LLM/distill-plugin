@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import type { MeshPluginUiHost, PluginWebUiConfigSectionRaw } from "./host-contract";
   import { errorMessage } from "./lib/api";
   import { themeStyleVars } from "./lib/theme";
@@ -11,39 +12,105 @@
     section: PluginWebUiConfigSectionRaw;
   } = $props();
 
-  let savedSettings = $state.raw<Readonly<Record<string, unknown>> | null>(null);
-  const settings = $derived(savedSettings ?? host.config.visible.settings ?? {});
-  let preempt = $derived(Boolean(settings.preempt_on_inference ?? true));
-  let autoResume = $derived(Number(settings.auto_resume_idle_secs ?? 0));
-  let maxTemp = $derived(Number(settings.max_temp_celsius ?? 0));
-  let minDisk = $derived(Number(settings.min_free_disk_gib ?? 0));
-  let maxPower = $derived(Number(settings.max_power_mw ?? 0));
-  let maxWall = $derived(Number(settings.max_wall_secs ?? 0));
-  let saving = $state<string | null>(null);
+  type GuardrailKey =
+    | "preempt_on_inference"
+    | "auto_resume_idle_secs"
+    | "max_temp_celsius"
+    | "min_free_disk_gib"
+    | "max_power_mw"
+    | "max_wall_secs";
 
-  async function saveSetting(key: string, value: unknown): Promise<void> {
-    saving = key;
+  type GuardrailValues = {
+    preempt_on_inference: boolean;
+    auto_resume_idle_secs: number;
+    max_temp_celsius: number;
+    min_free_disk_gib: number;
+    max_power_mw: number;
+    max_wall_secs: number;
+  };
+
+  function readSetting<K extends GuardrailKey>(
+    source: Readonly<Record<string, unknown>>,
+    key: K,
+  ): GuardrailValues[K] {
+    if (key === "preempt_on_inference") {
+      return Boolean(source.preempt_on_inference ?? true) as GuardrailValues[K];
+    }
+    return Number(source[key] ?? 0) as GuardrailValues[K];
+  }
+
+  let savedOverrides = $state.raw<Partial<GuardrailValues>>({});
+  let draftOverrides = $state.raw<Partial<GuardrailValues>>({});
+  const savingKeys = new SvelteSet<GuardrailKey>();
+
+  const baseline = $derived.by<GuardrailValues>(() => {
+    const visible = host.config.visible.settings ?? {};
+    return {
+      preempt_on_inference:
+        savedOverrides.preempt_on_inference ?? readSetting(visible, "preempt_on_inference"),
+      auto_resume_idle_secs:
+        savedOverrides.auto_resume_idle_secs ?? readSetting(visible, "auto_resume_idle_secs"),
+      max_temp_celsius:
+        savedOverrides.max_temp_celsius ?? readSetting(visible, "max_temp_celsius"),
+      min_free_disk_gib:
+        savedOverrides.min_free_disk_gib ?? readSetting(visible, "min_free_disk_gib"),
+      max_power_mw: savedOverrides.max_power_mw ?? readSetting(visible, "max_power_mw"),
+      max_wall_secs: savedOverrides.max_wall_secs ?? readSetting(visible, "max_wall_secs"),
+    };
+  });
+
+  function fieldValue<K extends GuardrailKey>(key: K): GuardrailValues[K] {
+    const draft = draftOverrides[key];
+    return (draft !== undefined ? draft : baseline[key]) as GuardrailValues[K];
+  }
+
+  function setDraft<K extends GuardrailKey>(key: K, value: GuardrailValues[K]): void {
+    draftOverrides = { ...draftOverrides, [key]: value };
+  }
+
+  function clearDraft(key: GuardrailKey): void {
+    if (!(key in draftOverrides)) return;
+    const next = { ...draftOverrides };
+    delete next[key];
+    draftOverrides = next;
+  }
+
+  async function saveSetting<K extends GuardrailKey>(
+    key: K,
+    submitted: GuardrailValues[K],
+  ): Promise<void> {
+    savingKeys.add(key);
+
     try {
       const updated = await host.config.requestMutation({
         plugin: host.plugin.name,
-        settings: { [key]: value },
+        settings: { [key]: submitted },
       });
-      savedSettings = updated?.settings ?? { ...settings, [key]: value };
+      const confirmed =
+        updated?.settings && Object.hasOwn(updated.settings, key)
+          ? readSetting(updated.settings, key)
+          : submitted;
+
+      savedOverrides = { ...savedOverrides, [key]: confirmed };
+      if (draftOverrides[key] === submitted) {
+        clearDraft(key);
+      }
       host.notifications.show({
         title: "Guardrail updated",
-        description: `${key} = ${String(value)}`,
+        description: `${key} = ${String(confirmed)}`,
         tone: "success",
       });
     } catch (err: unknown) {
-      // Re-assigning savedSettings to a fresh copy resets writable $derived fields back to baseline.
-      savedSettings = { ...settings };
+      if (draftOverrides[key] === submitted) {
+        clearDraft(key);
+      }
       host.notifications.show({
         title: "Failed updating guardrail",
         description: errorMessage(err),
         tone: "error",
       });
     } finally {
-      saving = null;
+      savingKeys.delete(key);
     }
   }
 </script>
@@ -60,9 +127,13 @@
     <label class="field toggle">
       <input
         type="checkbox"
-        bind:checked={preempt}
-        disabled={saving === "preempt_on_inference"}
-        onchange={() => saveSetting("preempt_on_inference", preempt)}
+        checked={fieldValue("preempt_on_inference")}
+        disabled={savingKeys.has("preempt_on_inference")}
+        onchange={(e) => {
+          const next = e.currentTarget.checked;
+          setDraft("preempt_on_inference", next);
+          void saveSetting("preempt_on_inference", next);
+        }}
       />
       <span>Preempt active training immediately when local inference starts</span>
     </label>
@@ -70,11 +141,17 @@
     <div class="field">
       <label for="md-auto-resume">Auto-resume idle cooldown (s, 0 disables)</label>
       <div class="row">
-        <input id="md-auto-resume" type="number" min="0" bind:value={autoResume} />
+        <input
+          id="md-auto-resume"
+          type="number"
+          min="0"
+          value={fieldValue("auto_resume_idle_secs")}
+          oninput={(e) => setDraft("auto_resume_idle_secs", Number(e.currentTarget.value))}
+        />
         <button
           type="button"
-          disabled={saving === "auto_resume_idle_secs"}
-          onclick={() => saveSetting("auto_resume_idle_secs", autoResume)}
+          disabled={savingKeys.has("auto_resume_idle_secs")}
+          onclick={() => saveSetting("auto_resume_idle_secs", fieldValue("auto_resume_idle_secs"))}
         >
           Save
         </button>
@@ -84,11 +161,18 @@
     <div class="field">
       <label for="md-max-temp">Max GPU/SoC temp (°C, 0 or 40–110)</label>
       <div class="row">
-        <input id="md-max-temp" type="number" min="0" max="110" bind:value={maxTemp} />
+        <input
+          id="md-max-temp"
+          type="number"
+          min="0"
+          max="110"
+          value={fieldValue("max_temp_celsius")}
+          oninput={(e) => setDraft("max_temp_celsius", Number(e.currentTarget.value))}
+        />
         <button
           type="button"
-          disabled={saving === "max_temp_celsius"}
-          onclick={() => saveSetting("max_temp_celsius", maxTemp)}
+          disabled={savingKeys.has("max_temp_celsius")}
+          onclick={() => saveSetting("max_temp_celsius", fieldValue("max_temp_celsius"))}
         >
           Save
         </button>
@@ -98,11 +182,18 @@
     <div class="field">
       <label for="md-min-disk">Min free disk headroom (GiB, 0 disables)</label>
       <div class="row">
-        <input id="md-min-disk" type="number" min="0" max="10000" bind:value={minDisk} />
+        <input
+          id="md-min-disk"
+          type="number"
+          min="0"
+          max="10000"
+          value={fieldValue("min_free_disk_gib")}
+          oninput={(e) => setDraft("min_free_disk_gib", Number(e.currentTarget.value))}
+        />
         <button
           type="button"
-          disabled={saving === "min_free_disk_gib"}
-          onclick={() => saveSetting("min_free_disk_gib", minDisk)}
+          disabled={savingKeys.has("min_free_disk_gib")}
+          onclick={() => saveSetting("min_free_disk_gib", fieldValue("min_free_disk_gib"))}
         >
           Save
         </button>
@@ -112,11 +203,18 @@
     <div class="field">
       <label for="md-max-power">Max Jetson INA3221 power (mW, 0 disables)</label>
       <div class="row">
-        <input id="md-max-power" type="number" min="0" max="1000000" bind:value={maxPower} />
+        <input
+          id="md-max-power"
+          type="number"
+          min="0"
+          max="1000000"
+          value={fieldValue("max_power_mw")}
+          oninput={(e) => setDraft("max_power_mw", Number(e.currentTarget.value))}
+        />
         <button
           type="button"
-          disabled={saving === "max_power_mw"}
-          onclick={() => saveSetting("max_power_mw", maxPower)}
+          disabled={savingKeys.has("max_power_mw")}
+          onclick={() => saveSetting("max_power_mw", fieldValue("max_power_mw"))}
         >
           Save
         </button>
@@ -126,11 +224,18 @@
     <div class="field">
       <label for="md-max-wall">Max wall time per job (s, 0 or 60–604800)</label>
       <div class="row">
-        <input id="md-max-wall" type="number" min="0" max="604800" bind:value={maxWall} />
+        <input
+          id="md-max-wall"
+          type="number"
+          min="0"
+          max="604800"
+          value={fieldValue("max_wall_secs")}
+          oninput={(e) => setDraft("max_wall_secs", Number(e.currentTarget.value))}
+        />
         <button
           type="button"
-          disabled={saving === "max_wall_secs"}
-          onclick={() => saveSetting("max_wall_secs", maxWall)}
+          disabled={savingKeys.has("max_wall_secs")}
+          onclick={() => saveSetting("max_wall_secs", fieldValue("max_wall_secs"))}
         >
           Save
         </button>

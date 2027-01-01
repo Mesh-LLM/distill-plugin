@@ -27,7 +27,7 @@ export type JobPhase =
   | "failed";
 
 export type TrainRecipe = "sft-lora" | "sft-dpo-lora";
-export type SecretPolicy = "redact" | "drop" | "allow";
+export type SecretPolicy = "redact" | "drop" | "off";
 export type PreemptPolicy = "preempt_on_inference" | "allow_concurrent";
 export type StatusTone = "good" | "warn" | "bad" | "neutral";
 
@@ -355,8 +355,16 @@ export function observationSummary(supervisor: SupervisorStatus): ObservationSum
       shortState: obs,
     };
   }
+  if (supervisor.active_inference_count > 0) {
+    return {
+      pillLabel: "Inference Active",
+      tone: "warn",
+      needsGrant: false,
+      shortState: obs,
+    };
+  }
   return {
-    pillLabel: "Inference Active",
+    pillLabel: "Observation Unavailable",
     tone: "warn",
     needsGrant: false,
     shortState: obs,
@@ -384,7 +392,9 @@ export function formatMiB(mib: number | null | undefined): string {
 
 export function formatUnixSecs(unixSecs: number | null | undefined): string {
   if (unixSecs == null || !Number.isFinite(unixSecs) || unixSecs <= 0) return "—";
-  return new Date(unixSecs * 1000).toISOString().replace("T", " ").slice(0, 16) + "Z";
+  const date = new Date(unixSecs * 1000);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toISOString().replace("T", " ").slice(0, 16) + "Z";
 }
 
 export function buildPreparePayload(input: PrepareFormInput): PrepareOpPayload {

@@ -159,7 +159,11 @@ describe("DistillPage", () => {
       expect(screen.getByText("Setup Checklist")).toBeInTheDocument();
     });
     expect(screen.getByText("Observation Off")).toBeInTheDocument();
-    expect(screen.getByText(/allow_inference_observation = true/)).toBeInTheDocument();
+    expect(screen.getAllByText(/allow_inference_observation = true/).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.getByRole("button", { name: "Copy Line" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy Stanza" })).toBeInTheDocument();
     expect(screen.getByText("mesh-distill setup-worker")).toBeInTheDocument();
   });
 
@@ -227,5 +231,56 @@ describe("DistillPage", () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it("does not let 3-second polling abort a slow initial preflight check", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveCheck!: (value: unknown) => void;
+      const checkPromise = new Promise((resolve) => {
+        resolveCheck = resolve;
+      });
+      const { host } = makeMockHost();
+      const origJson = host.network.json;
+      let checkAborted = false;
+      (host.network as { json: MeshPluginUiHost["network"]["json"] }).json = vi.fn(
+        async (path: string, init?: RequestInit) => {
+          if (path === "tools/check") {
+            init?.signal?.addEventListener("abort", () => {
+              checkAborted = true;
+            });
+            return checkPromise;
+          }
+          return origJson(path, init);
+        },
+      );
+
+      render(DistillPage, { props: { host, page: PAGE } });
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(checkAborted).toBe(false);
+
+      resolveCheck(rustContracts.check);
+      await waitFor(() => {
+        expect(screen.getByText("NVIDIA GeForce RTX 4090")).toBeInTheDocument();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves capture and plan inputs when switching tabs", async () => {
+    const { host } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Capture & New Job/ })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Capture & New Job/ }));
+    const captureInput = screen.getByLabelText("Capture JSONL path");
+    await fireEvent.input(captureInput, { target: { value: "/custom/captures.jsonl" } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Model Slot" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Capture & New Job/ }));
+    expect(screen.getByLabelText("Capture JSONL path")).toHaveValue("/custom/captures.jsonl");
   });
 });

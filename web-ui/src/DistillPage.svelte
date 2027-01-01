@@ -46,7 +46,10 @@
   let mounted = true;
   let activeRefreshController: AbortController | null = null;
 
-  async function refreshAll(includePreflight = false): Promise<void> {
+  async function refreshAll(includePreflight = false, periodic = false): Promise<void> {
+    if (periodic && activeRefreshController !== null) {
+      return;
+    }
     activeRefreshController?.abort();
     const controller = new AbortController();
     activeRefreshController = controller;
@@ -83,6 +86,9 @@
       if (controller.signal.aborted || !mounted) return;
       errorMsg = errorMessage(err);
     } finally {
+      if (activeRefreshController === controller) {
+        activeRefreshController = null;
+      }
       if (mounted && !controller.signal.aborted) {
         loading = false;
       }
@@ -191,13 +197,14 @@
 
   onMount(() => {
     mounted = true;
-    void refreshAll(true);
+    void refreshAll(true, false);
     const timer = window.setInterval(() => {
-      void refreshAll(false);
+      void refreshAll(false, true);
     }, 3000);
     return () => {
       mounted = false;
       activeRefreshController?.abort();
+      activeRefreshController = null;
       window.clearInterval(timer);
     };
   });
@@ -275,7 +282,9 @@
     />
   {:else if tab === "slot"}
     <ModelSlotTab {slot} {busyOp} onRollback={handleRollback} />
-  {:else}
+  {/if}
+
+  <div hidden={tab !== "prepare"}>
     <CaptureAndPlanTab
       {busyOp}
       {captureSummary}
@@ -283,7 +292,7 @@
       onPrepareDataset={handlePrepareDataset}
       onPlanJob={handlePlanJob}
     />
-  {/if}
+  </div>
 </div>
 
 <style>

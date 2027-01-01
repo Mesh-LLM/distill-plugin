@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use distill_core::{
     CaptureInspection, JobId, JobPhase, JobProgress, JobRecord, JobSpec, PostTrainPipeline,
-    PostTrainQuantizeSpec, TrainRecipe,
+    PostTrainQuantizeSpec, SecretPolicy, TrainRecipe,
 };
 use distill_export::PromotedSlotStatus;
 use serde_json::{Value, json};
@@ -334,6 +334,17 @@ fn web_ui_contract_fixtures_match_rust_serde_types() {
             .expect("prepare_open_traffic must match PrepareOpArgs");
     assert!(prep_open.open_traffic);
     assert!(prep_open.tasks_path.is_none());
+    assert_eq!(
+        SecretPolicy::from_str(prep_open.secret_policy.as_deref().expect("policy"))
+            .expect("valid policy"),
+        SecretPolicy::Redact
+    );
+    for policy in ["redact", "drop", "off"] {
+        assert!(
+            SecretPolicy::from_str(policy).is_ok(),
+            "UI SecretPolicy '{policy}' must parse in Rust"
+        );
+    }
 
     let prep_tasks: PrepareOpArgs =
         serde_json::from_value(fixture["requests"]["prepare_benchmark_tasks"].clone())

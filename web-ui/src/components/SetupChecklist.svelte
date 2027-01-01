@@ -19,8 +19,9 @@
     preflight !== null && !preflight.worker_deps.ready_to_train,
   );
   const pluginName = $derived(status?.plugin_name ?? "mesh-distill");
-  const observationSnippet = $derived(
-    `[[plugin]]\nname = "${pluginName}"\nallow_inference_observation = true`,
+  const observationLine = "allow_inference_observation = true";
+  const observationStanza = $derived(
+    `[[plugin]]\nname = "${pluginName}"\n${observationLine}`,
   );
   const setupWorkerCmd = "mesh-distill setup-worker";
 </script>
@@ -38,18 +39,28 @@
           <div class="item-body">
             <strong>Enable idle-GPU inference observation</strong>
             <p>
-              Allow <code>{pluginName}</code> to observe local host inference so active training
-              yields VRAM immediately. Add this to your Mesh-LLM config and restart:
+              In <code>~/.mesh-llm/config.toml</code>, add or update
+              <code>{observationLine}</code> under your existing <code>[[plugin]]</code> entry for
+              <code>{pluginName}</code> (or add the full stanza below if none exists), then restart:
             </p>
-            <pre class="snippet">{observationSnippet}</pre>
+            <pre class="snippet">{observationStanza}</pre>
           </div>
-          <button
-            type="button"
-            class="btn"
-            onclick={() => onCopy("TOML snippet", observationSnippet)}
-          >
-            Copy TOML
-          </button>
+          <div class="btn-group">
+            <button
+              type="button"
+              class="btn"
+              onclick={() => onCopy("Observation setting", observationLine)}
+            >
+              Copy Line
+            </button>
+            <button
+              type="button"
+              class="btn"
+              onclick={() => onCopy("Full TOML stanza", observationStanza)}
+            >
+              Copy Stanza
+            </button>
+          </div>
         </div>
       {/if}
 
@@ -136,6 +147,11 @@
     margin: 0;
     overflow-x: auto;
     padding: 10px 12px;
+  }
+  .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .btn {
     background: var(--md-panel);

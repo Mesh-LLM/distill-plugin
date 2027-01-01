@@ -9,6 +9,7 @@ import {
   effectiveRecipe,
   formatBytes,
   formatMiB,
+  formatUnixSecs,
   observationSummary,
   phaseLabel,
   phaseTone,
@@ -96,6 +97,31 @@ describe("Rust contract alignment", () => {
       tone: "warn",
       needsGrant: true,
     });
+    expect(
+      observationSummary({
+        ...active.supervisor,
+        idle_gpu: false,
+        active_job_id: null,
+        active_inference_count: 0,
+        observation_state: "closed",
+      }),
+    ).toMatchObject({
+      pillLabel: "Observation Unavailable",
+      tone: "warn",
+      needsGrant: false,
+    });
+    expect(
+      observationSummary({
+        ...active.supervisor,
+        idle_gpu: false,
+        active_job_id: null,
+        active_inference_count: 2,
+      }),
+    ).toMatchObject({
+      pillLabel: "Inference Active",
+      tone: "warn",
+      needsGrant: false,
+    });
   });
 
   it("builds PrepareOpPayload matching Rust PrepareOpArgs fixtures", () => {
@@ -173,5 +199,21 @@ describe("Rust contract alignment", () => {
     expect(formatBytes(null)).toBe("—");
     expect(formatMiB(36_225)).toBe("35.4 GiB");
     expect(formatMiB(512)).toBe("512 MiB");
+    expect(formatUnixSecs(1_760_000_000)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z$/);
+    expect(formatUnixSecs(8_640_000_000_001)).toBe("—");
+    expect(formatUnixSecs(0)).toBe("—");
+  });
+
+  it("supports Rust-accepted off secret_policy without scrubbing", () => {
+    const offPayload = buildPreparePayload({
+      capturePath: "/tmp/moa-captures.jsonl",
+      outDir: "staging/dataset",
+      mode: "open_traffic",
+      tasksPath: "",
+      holdoutTasksPath: "",
+      secretPolicy: "off",
+      recoverVerifiedDrafts: false,
+    });
+    expect(offPayload.secret_policy).toBe("off");
   });
 });
