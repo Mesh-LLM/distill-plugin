@@ -781,3 +781,339 @@ impl JobStore {
         Ok(record)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tempfile::tempdir;
+
+    use super::*;
+    use crate::job::spec::JobSpec;
+
+    fn sample_spec(root: &Path, name: &str) -> JobSpec {
+        JobSpec::new(
+            "Qwen/Qwen3-4B".to_string(),
+            root.join("train_sft.jsonl"),
+            root.join(name),
+        )
+    }
+
+    #[test]
+    fn transition_for_claim_enforces_token_cancel_and_preempt_count_invariants() {
+        let dir = tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let planned = store
+            .plan(sample_spec(dir.path(), "out-1"))
+            .expect("plan job");
+        let (claimed, prev) = store
+            .claim_for_run(&planned.id, Some("start".to_string()))
+            .expect("claim");
+        assert_eq!(prev, JobPhase::Planned);
+        let tok = claimed.claim_token.expect("claim token");
+
+        // Wrong claim token on non-terminal job must fail.
+        assert!(matches!(
+            store.transition_for_claim(&planned.id, Some("wrong"), JobPhase::Preempted, None),
+            Err(JobError::InvalidTransition { .. })
+        ));
+
+        // First transition to Preempted bumps preempt_count to 1 and clears lease fields.
+        let p1 = store
+            .transition_for_claim(
+                &planned.id,
+                Some(&tok),
+                JobPhase::Preempted,
+                Some("idle".to_string()),
+            )
+            .expect("preempt");
+        assert_eq!(p1.preempt_count, 1);
+        assert!(p1.claim_token.is_none());
+        assert!(p1.worker_pgid.is_none());
+
+        // Re-transitioning Preempted -> Preempted must NOT double-increment preempt_count.
+        let p2 = store
+            .transition(&planned.id, JobPhase::Preempted, None)
+            .expect("preempt idempotent");
+        assert_eq!(p2.preempt_count, 1);
+
+        // Claim again, register worker, request cross-process cancel, then worker exits Failed -> coerced to Cancelled.
+        let (claimed2, prev2) = store
+            .claim_for_run(&planned.id, None)
+            .expect("reclaim preempted");
+        assert_eq!(prev2, JobPhase::Preempted);
+        let tok2 = claimed2.claim_token.expect("claim token 2");
+        store
+            .register_worker_for_claim(&planned.id, &tok2, Some(4242), Some("m1".to_string()))
+            .expect("register worker");
+        let pending_cancel = store
+            .request_cancel(&planned.id, Some("stop".to_string()))
+            .expect("request cancel");
+        assert!(pending_cancel.cancel_requested);
+        assert_eq!(pending_cancel.phase, JobPhase::RunningSft);
+
+        let coerced = store
+            .transition_for_claim(
+                &planned.id,
+                Some(&tok2),
+                JobPhase::Failed,
+                Some("exit 1".to_string()),
+            )
+            .expect("coerce failed to cancelled");
+        assert_eq!(coerced.phase, JobPhase::Cancelled);
+        assert!(!coerced.cancel_requested);
+
+        // Terminal record with mismatched token returns Ok(record) without mutating;
+        // moving out of terminal state to another phase fails.
+        let unchanged = store
+            .transition_for_claim(&planned.id, Some("stale"), JobPhase::Succeeded, None)
+            .expect("terminal wrong token returns existing record");
+        assert_eq!(unchanged.phase, JobPhase::Cancelled);
+        assert!(matches!(
+            store.transition(&planned.id, JobPhase::Succeeded, None),
+            Err(JobError::InvalidTransition { .. })
+        ));
+    }
+
+    #[test]
+    fn commit_promotion_and_complete_guard_claim_phase_and_cancel() {
+        let dir = tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let job = store.plan(sample_spec(dir.path(), "out-2")).expect("plan");
+        let (claimed, _) = store.claim_for_run(&job.id, None).expect("claim");
+        let tok = claimed.claim_token.expect("token");
+
+        // Wrong phase (RunningSft instead of EvaluatingGate) must reject without calling promote_fn.
+        let mut called = false;
+        let wrong_phase = store.commit_promotion_for_claim(
+            &job.id,
+            &tok,
+            "promote".to_string(),
+            || -> Result<PathBuf, &'static str> {
+                called = true;
+                Ok(dir.path().join("model.gguf"))
+            },
+        );
+        assert!(matches!(
+            wrong_phase,
+            Err(JobError::InvalidTransition { .. })
+        ));
+        assert!(!called);
+
+        // Move to EvaluatingGate; inner promote_fn error leaves phase intact.
+        store
+            .transition_for_claim(&job.id, Some(&tok), JobPhase::EvaluatingGate, None)
+            .expect("eval gate");
+        let inner_err = store
+            .commit_promotion_for_claim(&job.id, &tok, "promote".to_string(), || {
+                Err::<PathBuf, &str>("disk full")
+            })
+            .expect("outer ok");
+        assert_eq!(inner_err.unwrap_err(), "disk full");
+        assert_eq!(
+            store.load(&job.id).expect("load").phase,
+            JobPhase::EvaluatingGate
+        );
+
+        // Valid commit promotes and clears claim.
+        let gguf = dir.path().join("promoted.gguf");
+        let promoted = store
+            .commit_promotion_for_claim(&job.id, &tok, "promoted ok".to_string(), || {
+                Ok::<PathBuf, &str>(gguf.clone())
+            })
+            .expect("outer ok")
+            .expect("inner ok");
+        assert_eq!(promoted.phase, JobPhase::Succeeded);
+        assert_eq!(promoted.promoted_gguf_path.as_deref(), Some(gguf.as_path()));
+        assert!(promoted.claim_token.is_none());
+
+        // complete_with_promoted_gguf with stale token is idempotent for same path, errors for different path.
+        let idem = store
+            .complete_with_promoted_gguf(&job.id, Some("stale"), gguf, "dup".to_string())
+            .expect("idempotent complete");
+        assert_eq!(idem.phase, JobPhase::Succeeded);
+        assert!(matches!(
+            store.complete_with_promoted_gguf(
+                &job.id,
+                Some("stale"),
+                dir.path().join("other.gguf"),
+                "mismatch".to_string(),
+            ),
+            Err(JobError::InvalidTransition { .. })
+        ));
+    }
+
+    #[test]
+    fn output_dir_busy_progress_and_abandoned_gate_reconciliation() {
+        let dir = tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let j1 = store
+            .plan(sample_spec(dir.path(), "shared-out"))
+            .expect("plan j1");
+        let j2 = store
+            .plan(sample_spec(dir.path(), "shared-out"))
+            .expect("plan j2");
+        let (c1, _) = store.claim_for_run(&j1.id, None).expect("claim j1");
+        let tok1 = c1.claim_token.expect("tok1");
+
+        // Second job sharing the same output_dir while j1 is running must hit OutputDirBusy.
+        assert!(matches!(
+            store.claim_for_run(&j2.id, None),
+            Err(JobError::OutputDirBusy { .. })
+        ));
+
+        // register_owner_for_claim + update_progress_for_claim auto-advances RunningSft -> RunningDpo on "DPO".
+        store
+            .register_owner_for_claim(&j1.id, &tok1, Some(9001), Some("own".to_string()))
+            .expect("register owner");
+        let dpo_rec = store
+            .update_progress_for_claim(
+                &j1.id,
+                &tok1,
+                JobProgress {
+                    stage: "DPO".to_string(),
+                    completed: Some(5),
+                    total: Some(20),
+                    loss: Some(0.4),
+                    message: None,
+                    updated_at_unix_secs: 0,
+                },
+            )
+            .expect("progress")
+            .expect("updated");
+        assert_eq!(dpo_rec.phase, JobPhase::RunningDpo);
+        assert!(
+            dpo_rec
+                .progress
+                .as_ref()
+                .is_some_and(|p| p.updated_at_unix_secs > 0)
+        );
+
+        // Wrong allowed phase returns Ok(None).
+        let ignored = store
+            .update_progress_for_claim_in_phases(
+                &j1.id,
+                &tok1,
+                &[JobPhase::EvaluatingGate],
+                dpo_rec.progress.expect("progress"),
+            )
+            .expect("ok");
+        assert!(ignored.is_none());
+
+        // Move to ExportingGguf and verify reconcile_promoted_for_abandoned_gate guards.
+        store
+            .transition_for_claim(&j1.id, Some(&tok1), JobPhase::ExportingGguf, None)
+            .expect("exporting");
+        assert!(
+            store
+                .reconcile_promoted_for_abandoned_gate(
+                    &j1.id,
+                    "",
+                    dir.path().join("x.gguf"),
+                    "empty tok".to_string(),
+                )
+                .expect("ok")
+                .is_none()
+        );
+        assert!(
+            store
+                .reconcile_promoted_for_abandoned_gate(
+                    &j1.id,
+                    "wrong-tok",
+                    dir.path().join("x.gguf"),
+                    "wrong tok".to_string(),
+                )
+                .expect("ok")
+                .is_none()
+        );
+        let reconciled = store
+            .reconcile_promoted_for_abandoned_gate(
+                &j1.id,
+                &tok1,
+                dir.path().join("final.gguf"),
+                "receipt matched".to_string(),
+            )
+            .expect("ok")
+            .expect("reconciled");
+        assert_eq!(reconciled.phase, JobPhase::Succeeded);
+    }
+
+    #[test]
+    fn reconcile_abandoned_cancel_requires_both_worker_and_owner_dead() {
+        let dir = tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let j2 = store
+            .plan(sample_spec(dir.path(), "cancel-out"))
+            .expect("plan j2");
+        let (c2, _) = store.claim_for_run(&j2.id, None).expect("claim j2");
+        let tok2 = c2.claim_token.expect("tok2");
+        store
+            .register_worker_for_claim(&j2.id, &tok2, Some(111), Some("w".to_string()))
+            .expect("worker");
+        store
+            .register_owner_for_claim(&j2.id, &tok2, Some(222), Some("o".to_string()))
+            .expect("owner");
+        store.request_cancel(&j2.id, None).expect("cancel req");
+        // Worker still live -> None.
+        assert!(
+            store
+                .reconcile_abandoned_cancel_with_liveness(&j2.id, "dead".to_string(), |pid, _| {
+                    pid == Some(111)
+                })
+                .expect("ok")
+                .is_none()
+        );
+        // Owner still live -> None.
+        assert!(
+            store
+                .reconcile_abandoned_cancel_with_liveness(&j2.id, "dead".to_string(), |pid, _| {
+                    pid == Some(222)
+                })
+                .expect("ok")
+                .is_none()
+        );
+        // Both dead -> Cancelled.
+        let cancelled = store
+            .reconcile_abandoned_cancel_with_liveness(&j2.id, "both dead".to_string(), |_, _| false)
+            .expect("ok")
+            .expect("finalized");
+        assert_eq!(cancelled.phase, JobPhase::Cancelled);
+        // record_promoted_gguf rejects Cancelled jobs.
+        assert!(matches!(
+            store.record_promoted_gguf(&j2.id, dir.path().join("nope.gguf"), "bad"),
+            Err(JobError::InvalidTransition { .. })
+        ));
+    }
+
+    #[test]
+    fn rollback_claim_for_token_respects_token_and_cancel_flag() {
+        let dir = tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let job = store.plan(sample_spec(dir.path(), "out-3")).expect("plan");
+        let (c, _) = store.claim_for_run(&job.id, None).expect("claim");
+        let tok = c.claim_token.expect("tok");
+
+        // Mismatched token leaves job RunningSft.
+        let kept = store
+            .rollback_claim_for_token(&job.id, Some("other"), JobPhase::Planned, None)
+            .expect("ok");
+        assert_eq!(kept.phase, JobPhase::RunningSft);
+
+        // Matching token restores Planned without bumping preempt_count.
+        let restored = store
+            .rollback_claim_for_token(&job.id, Some(&tok), JobPhase::Planned, Some("err".into()))
+            .expect("ok");
+        assert_eq!(restored.phase, JobPhase::Planned);
+        assert_eq!(restored.preempt_count, 0);
+
+        // When cancel_requested is set on RunningSft, rollback transitions to Cancelled instead of Planned.
+        let (c2, _) = store.claim_for_run(&job.id, None).expect("claim 2");
+        let tok2 = c2.claim_token.expect("tok2");
+        store
+            .register_owner_for_claim(&job.id, &tok2, Some(77), None)
+            .expect("owner");
+        store.request_cancel(&job.id, None).expect("cancel");
+        let cancelled = store
+            .rollback_claim_for_token(&job.id, Some(&tok2), JobPhase::Planned, None)
+            .expect("ok");
+        assert_eq!(cancelled.phase, JobPhase::Cancelled);
+    }
+}

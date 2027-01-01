@@ -764,7 +764,12 @@
     onSetupWorker={handleSetupWorker}
   />
 
-  <WorkflowGuideBanner guide={workflowGuide} {busyOp} onJumpToStep={handleJumpToStep} />
+  <WorkflowGuideBanner
+    guide={workflowGuide}
+    {busyOp}
+    hideSetupWorker={preflight !== null && !preflight.worker_deps.ready_to_train}
+    onJumpToStep={handleJumpToStep}
+  />
 
   <nav class="tabs" aria-label="Distillation views">
     <button

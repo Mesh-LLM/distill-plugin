@@ -1154,4 +1154,63 @@ describe("DistillPage", () => {
       ).toBe(true);
     });
   });
+
+  it("deduplicates setup_worker from WorkflowGuideBanner when SetupChecklist is showing", async () => {
+    const { host } = makeMockHost({
+      check: {
+        os: "linux",
+        arch: "aarch64",
+        hostname: "orin-nano",
+        gpus: [{ name: "Orin (nvgpu)", vendor: "nvidia", vram_mib: null, unified_memory: true }],
+        memory: { total_mib: 7400, available_mib: 2200, unified: true },
+        disk: { path: "/mnt/data/mesh-distill", free_gib: 500, total_gib: 900 },
+        sensors: { max_temp_celsius: 46, board_power_mw: 7100, jetson_tegra: true },
+        worker_deps: {
+          ready_to_train: false,
+          python_path: "python3",
+          missing_deps: ["torch", "peft"],
+          torch_version: null,
+          cuda_available: false,
+          mps_available: false,
+          mlx_available: false,
+        },
+        toolchain: {
+          llama_quantize_found: true,
+          llama_quantize_path: "/run/current-system/sw/bin/llama-quantize",
+          jq_found: true,
+          jq_version: "jq-1.8.2",
+        },
+      },
+      workflow_guide: {
+        summary: "Worker Python missing packages.",
+        recommended_next_steps: [
+          {
+            action: "Preview Python worker environment setup",
+            tool: "setup_worker",
+            reason: "Worker Python is missing required packages.",
+            suggested_args: {},
+          },
+          {
+            action: "Discover existing captures",
+            tool: "discover_paths",
+            reason: "Locate capture logs before starting distillation.",
+            suggested_args: {},
+          },
+        ],
+        job_counts: {},
+        promoted_slot_active: false,
+        ready_to_train: false,
+        discovered_counts: { captures: 0, eval_reports: 0, task_suites: 0 },
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Setup checklist")).toBeInTheDocument();
+      expect(screen.getByLabelText("Recommended next step")).toBeInTheDocument();
+    });
+    const banner = screen.getByLabelText("Recommended next step");
+    expect(within(banner).queryByText("Preview Python worker environment setup")).toBeNull();
+    expect(within(banner).getByText("Discover existing captures")).toBeInTheDocument();
+  });
 });

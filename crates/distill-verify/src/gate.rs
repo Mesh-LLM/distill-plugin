@@ -1733,4 +1733,120 @@ mod tests {
         assert_eq!(v_ground.decision, Decision::NoGo);
         assert!(!v_ground.gates.no_grounding_regression.is_pass());
     }
+
+    #[test]
+    fn validate_report_summary_and_cohort_slices_reject_malformed_bounds() {
+        let make_row = |id: &str, split: &str, slice: Option<&str>, style: u32, reasoning: u32| {
+            let score = style + reasoning;
+            GradedTaskResult {
+                task_id: id.to_string(),
+                split: split.to_string(),
+                slice: slice.map(str::to_string),
+                score,
+                style_score: style,
+                reasoning_score: reasoning,
+                strict_pass: score == 100,
+                grounding_violation: false,
+                should_escalate: false,
+                elapsed_ms: 12.0,
+                checks: BTreeMap::new(),
+                reasons: Vec::new(),
+            }
+        };
+
+        let valid_rows = vec![
+            make_row("e1", "eval", Some("sql"), 40, 60),
+            make_row("c1", "control", Some("core"), 40, 60),
+        ];
+        let mut rep = EvalReport {
+            model: "tuned".to_string(),
+            base_url: None,
+            tasks_file: None,
+            tasks_sha256: Some("abc123".to_string()),
+            model_sha256: None,
+            summary: summarize_results(&valid_rows),
+            results: valid_rows,
+        };
+        assert!(validate_report_summary(&rep).is_ok());
+
+        // Blank tasks_sha256 must fail.
+        let mut blank_sha = rep.clone();
+        blank_sha.tasks_sha256 = Some("   ".to_string());
+        assert!(validate_report_summary(&blank_sha).is_err());
+
+        // Out-of-range style/reasoning/latency metrics must fail.
+        let mut bad_style = rep.clone();
+        bad_style
+            .summary
+            .get_mut("eval")
+            .expect("eval")
+            .mean_style_score = 40.5;
+        assert!(validate_report_summary(&bad_style).is_err());
+
+        let mut bad_lat = rep.clone();
+        bad_lat
+            .summary
+            .get_mut("eval")
+            .expect("eval")
+            .latency_p95_ms = -1.0;
+        assert!(validate_report_summary(&bad_lat).is_err());
+
+        // strict_pass > count and count == 0 with nonzero metric must fail.
+        let mut bad_sp = rep.clone();
+        bad_sp.summary.get_mut("eval").expect("eval").strict_pass = 2;
+        assert!(validate_report_summary(&bad_sp).is_err());
+
+        let mut zero_nonzero = EvalReport {
+            model: "empty".to_string(),
+            base_url: None,
+            tasks_file: None,
+            tasks_sha256: None,
+            model_sha256: None,
+            summary: BTreeMap::from([(
+                "eval".to_string(),
+                SplitSummary {
+                    count: 0,
+                    mean_score: 1.0,
+                    ..SplitSummary::default()
+                },
+            )]),
+            results: vec![],
+        };
+        assert!(validate_report_summary(&zero_nonzero).is_err());
+        zero_nonzero
+            .summary
+            .get_mut("eval")
+            .expect("eval")
+            .mean_score = 0.0;
+        assert!(validate_report_summary(&zero_nonzero).is_ok());
+
+        // Row invariants: inconsistent strict_pass, negative elapsed_ms, score != style+reasoning on eval,
+        // and control split allowing score == 0 when component_sum < 100.
+        let mut bad_row = rep.clone();
+        bad_row.results[0].strict_pass = false;
+        assert!(validate_report_summary(&bad_row).is_err());
+
+        let mut neg_elapsed = rep.clone();
+        neg_elapsed.results[0].elapsed_ms = -0.1;
+        assert!(validate_report_summary(&neg_elapsed).is_err());
+
+        let mut ctrl_zero = make_row("c2", "control", None, 20, 30);
+        ctrl_zero.score = 0;
+        ctrl_zero.strict_pass = false;
+        assert!(validate_result_row("m", &ctrl_zero).is_ok());
+
+        let mut eval_zero = make_row("e2", "eval", None, 20, 30);
+        eval_zero.score = 0;
+        eval_zero.strict_pass = false;
+        assert!(validate_result_row("m", &eval_zero).is_err());
+
+        // Cohort slice mismatch between base and tuned must fail.
+        let mut other = rep.clone();
+        other.results[0].slice = Some("cargo".to_string());
+        other.summary = summarize_results(&other.results);
+        assert!(validate_cohort_slices(&rep, &other).is_err());
+        rep.results[0].slice = Some("cargo".to_string());
+        rep.summary = summarize_results(&rep.results);
+        assert!(validate_cohort_slices(&rep, &other).is_ok());
+    }
 }

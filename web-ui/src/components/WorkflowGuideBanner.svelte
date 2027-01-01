@@ -4,17 +4,23 @@
   let {
     guide,
     busyOp,
+    hideSetupWorker = false,
     onJumpToStep,
   }: {
     guide: WorkflowGuideResponse | null;
     busyOp: string | null;
+    hideSetupWorker?: boolean;
     onJumpToStep: (step: RecommendedStep) => void;
   } = $props();
 
   let dismissed = $state(false);
   let showAll = $state(false);
 
-  const steps = $derived(guide?.recommended_next_steps ?? []);
+  const steps = $derived(
+    (guide?.recommended_next_steps ?? []).filter(
+      (step) => !(hideSetupWorker && step.tool === "setup_worker"),
+    ),
+  );
   const primaryStep = $derived(steps[0] ?? null);
   const extraSteps = $derived(steps.slice(1));
 
