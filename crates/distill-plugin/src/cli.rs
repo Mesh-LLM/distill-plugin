@@ -388,6 +388,54 @@ pub enum Command {
         action: ProfileCmd,
     },
 
+    /// Print live host/job/slot summary, ordered next-step recommendations, and workflow playbook as JSON.
+    Guide {
+        /// Omit the embedded `SKILL.md` markdown playbook for compact output.
+        #[arg(long)]
+        no_playbook: bool,
+    },
+
+    /// Discover and rank evaluation JSON reports by eval strict-pass % and reasoning score.
+    Reports {
+        /// Optional additional evaluation JSON file paths to include alongside auto-discovered reports.
+        #[arg(long = "extra")]
+        extra: Vec<String>,
+    },
+
+    /// Send one bounded smoke-test prompt to a loopback `http://` or `https://` `/v1` endpoint.
+    TestEndpoint {
+        /// OpenAI-compatible `/v1` base URL (loopback `http://` or `https://`).
+        #[arg(long, default_value = "http://127.0.0.1:9337/v1")]
+        base_url: String,
+        /// Model identifier served by the endpoint.
+        #[arg(long)]
+        model: String,
+        /// User prompt text to send.
+        #[arg(long)]
+        prompt: String,
+        /// Optional system instruction prepended before the user prompt.
+        #[arg(long)]
+        system_prompt: Option<String>,
+        /// Maximum tokens to generate (`1..=1024`).
+        #[arg(long, default_value_t = 256)]
+        max_tokens: u32,
+        /// HTTP timeout in seconds (`5..=120`).
+        #[arg(long, default_value_t = 45)]
+        timeout_secs: u64,
+    },
+
+    /// Search public Hugging Face Hub models or datasets (read-only, no credentials sent).
+    SearchHf {
+        /// Search query (e.g. `Qwen3-4B`).
+        query: String,
+        /// Catalog kind (`models` or `datasets`).
+        #[arg(long, default_value = "models")]
+        kind: String,
+        /// Maximum results (`1..=15`).
+        #[arg(long, default_value_t = 8)]
+        limit: usize,
+    },
+
     /// One-shot end-to-end `#2575`/`#1923` distillation: prepare -> yield gate -> plan -> run -> bundle verify.
     Distill(Box<DistillArgs>),
 }

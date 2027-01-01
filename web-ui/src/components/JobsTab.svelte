@@ -29,12 +29,14 @@
     bundleReport,
     onSelectJob,
     onChangeLogLines,
+    onRefreshLogs,
     onRunJob,
     onCancelJob,
     onPromoteJob,
     onDeleteJob,
     onVerifyBundle,
     onOpenInGate,
+    onCopy,
   }: {
     jobs: readonly JobRecord[];
     loading: boolean;
@@ -46,12 +48,14 @@
     bundleReport: BundleVerificationReport | null;
     onSelectJob: (id: string) => void;
     onChangeLogLines: (lines: number) => void;
+    onRefreshLogs?: () => void;
     onRunJob: (id: string) => void;
     onCancelJob: (id: string) => void;
     onPromoteJob: (payload: PromoteJobPayload) => void;
     onDeleteJob: (id: string) => void;
     onVerifyBundle: (path: string) => void;
     onOpenInGate?: (job: JobRecord) => void;
+    onCopy?: (label: string, text: string) => void;
   } = $props();
 
   const selectedJob = $derived(jobs.find((j) => j.id === selectedJobId) ?? null);
@@ -363,12 +367,14 @@
       {busyOp}
       {jobLogs}
       {logLines}
+      {onRefreshLogs}
       {bundleReport}
       bind:showPromoteForm
       {onChangeLogLines}
       {onPromoteJob}
       {onVerifyBundle}
       {onOpenInGate}
+      {onCopy}
       onClose={() => onSelectJob(selectedJob.id)}
     />
   {/key}

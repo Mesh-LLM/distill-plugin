@@ -8,8 +8,9 @@ use distill_core::{
     Split, TrainRecipe, VerificationMode, inspect_capture_file, prune_capture_file,
 };
 use distill_export::{
-    ExportBackend, build_export_plan, inspect_promoted_slot, promote_verified_if_go,
-    rollback_promotion, verify_bundle_manifest,
+    DatasetStageSpec, ExportBackend, ModelStageSpec, build_export_plan, inspect_promoted_slot,
+    promote_verified_if_go, rollback_promotion, stage_dataset_repo, stage_model_repo,
+    verify_bundle_manifest,
 };
 use distill_verify::{
     EvalReport, GateThresholds, evaluate_reports_go_no_go, validate_matched_cohort,
@@ -38,8 +39,9 @@ use super::ai_guide::build_workflow_guide;
 use super::args::{
     CaptureInspectOpArgs, CapturePruneOpArgs, DeleteProfileOpArgs, DistillOpArgs, EmptyArgs,
     ExportPlanOpArgs, GradeOpArgs, ListReportsOpArgs, PromoteOpArgs, RollbackOpArgs,
-    SaveProfileOpArgs, SearchHfOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs, TestEndpointOpArgs,
-    VerifyBundleOpArgs, WorkflowGuideOpArgs, trim_non_blank,
+    SaveProfileOpArgs, SearchHfOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs, StageHfDatasetOpArgs,
+    StageHfModelOpArgs, TestEndpointOpArgs, VerifyBundleOpArgs, WorkflowGuideOpArgs,
+    trim_non_blank,
 };
 
 pub(super) fn register_export_and_eval_ops(router: &mut OperationRouter) {
@@ -529,6 +531,8 @@ pub(super) fn register_ai_and_discovery_ops(
 ) {
     register_workflow_guide_op(router, supervisor.clone(), mesh_llm_bin);
     register_reports_and_hub_ops(router, supervisor.clone());
+    register_stage_hf_model_op(router);
+    register_stage_hf_dataset_op(router);
     register_discover_and_setup_ops(router, supervisor);
 }
 
@@ -656,6 +660,148 @@ fn register_reports_and_hub_ops(router: &mut OperationRouter, supervisor: Traine
                     .map_err(|e| PluginError::internal(format!("search_hf join failed: {e}")))?
                     .map_err(|e| PluginError::invalid_params(e.to_string()))?;
                 Ok(json!({ "kind": kind, "items": items }))
+            })
+        },
+    );
+}
+
+fn shell_quote_display(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | ':' | '+'))
+    {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
+fn register_stage_hf_model_op(router: &mut OperationRouter) {
+    router.add_json::<StageHfModelOpArgs, Value, _>(
+        json_schema_operation::<StageHfModelOpArgs>(
+            "stage_hf_model",
+            "[Mutating] Stage a sanitized Hugging Face model repository directory locally without uploading.",
+        ),
+        move |args, _ctx| {
+            Box::pin(async move {
+                let base_report_raw = args.base_report_path.trim().to_string();
+                let tuned_report_raw = args.tuned_report_path.trim().to_string();
+                let repo_id = args.repo_id.trim().to_string();
+                let base_model = args.base_model.trim().to_string();
+                let dataset_repo_id = args.dataset_repo_id.trim().to_string();
+                let quant_gguf_name = args.quant_gguf_name.trim().to_string();
+                let out_dir_raw = args.out_dir.trim().to_string();
+                if base_report_raw.is_empty()
+                    || tuned_report_raw.is_empty()
+                    || repo_id.is_empty()
+                    || base_model.is_empty()
+                    || dataset_repo_id.is_empty()
+                    || quant_gguf_name.is_empty()
+                    || out_dir_raw.is_empty()
+                {
+                    return Err(PluginError::invalid_params(
+                        "base_report_path, tuned_report_path, repo_id, base_model, dataset_repo_id, quant_gguf_name, and out_dir are required",
+                    ));
+                }
+                if repo_id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                    return Err(PluginError::invalid_params(
+                        "repo_id must not contain whitespace or control characters",
+                    ));
+                }
+                let spec = ModelStageSpec {
+                    base_report: PathBuf::from(base_report_raw),
+                    tuned_report: PathBuf::from(tuned_report_raw),
+                    teacher_report: None,
+                    run_config_path: None,
+                    dpo_config_path: None,
+                    adapter_dir: trim_non_blank(args.adapter_dir).map(PathBuf::from),
+                    quant_gguf_name,
+                    quant_gguf_sha256: trim_non_blank(args.quant_gguf_sha256),
+                    quant_gguf_bytes: args.quant_gguf_bytes,
+                    export_method: None,
+                    out_dir: PathBuf::from(out_dir_raw),
+                    repo_id: repo_id.clone(),
+                    base_model,
+                    dataset_repo_id,
+                    base_edge_repo_id: None,
+                    quantized_by: trim_non_blank(args.quantized_by),
+                    source_repo_url: "https://github.com/Mesh-LLM/distill-plugin".to_string(),
+                };
+                let staged_dir = tokio::task::spawn_blocking(move || stage_model_repo(&spec))
+                    .await
+                    .map_err(|e| PluginError::internal(format!("stage_hf_model join failed: {e}")))?
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                let staged_str = staged_dir.display().to_string();
+                let upload_cmd = format!(
+                    "hf upload {} {} --repo-type model",
+                    shell_quote_display(&repo_id),
+                    shell_quote_display(&staged_str)
+                );
+                Ok(json!({
+                    "staged_dir": staged_str,
+                    "repo_id": repo_id,
+                    "upload_cmd": upload_cmd,
+                }))
+            })
+        },
+    );
+}
+
+fn register_stage_hf_dataset_op(router: &mut OperationRouter) {
+    router.add_json::<StageHfDatasetOpArgs, Value, _>(
+        json_schema_operation::<StageHfDatasetOpArgs>(
+            "stage_hf_dataset",
+            "[Mutating] Stage a sanitized Hugging Face dataset repository directory locally without uploading.",
+        ),
+        move |args, _ctx| {
+            Box::pin(async move {
+                let prepared_raw = args.prepared_dir.trim().to_string();
+                let tasks_raw = args.tasks_path.trim().to_string();
+                let out_dir_raw = args.out_dir.trim().to_string();
+                let repo_id = args.repo_id.trim().to_string();
+                if prepared_raw.is_empty()
+                    || tasks_raw.is_empty()
+                    || out_dir_raw.is_empty()
+                    || repo_id.is_empty()
+                {
+                    return Err(PluginError::invalid_params(
+                        "prepared_dir, tasks_path, out_dir, and repo_id are required",
+                    ));
+                }
+                if repo_id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                    return Err(PluginError::invalid_params(
+                        "repo_id must not contain whitespace or control characters",
+                    ));
+                }
+                let spec = DatasetStageSpec {
+                    prepared_dir: PathBuf::from(prepared_raw),
+                    tasks_path: PathBuf::from(tasks_raw),
+                    eval_reports: Vec::new(),
+                    out_dir: PathBuf::from(out_dir_raw),
+                    repo_id: repo_id.clone(),
+                    model_repo_id: trim_non_blank(args.model_repo_id),
+                    source_repo_url: "https://github.com/Mesh-LLM/distill-plugin".to_string(),
+                    domain_summary: trim_non_blank(args.domain_summary),
+                    capture_note: trim_non_blank(args.capture_note),
+                };
+                let staged_dir = tokio::task::spawn_blocking(move || stage_dataset_repo(&spec))
+                    .await
+                    .map_err(|e| {
+                        PluginError::internal(format!("stage_hf_dataset join failed: {e}"))
+                    })?
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                let staged_str = staged_dir.display().to_string();
+                let upload_cmd = format!(
+                    "hf upload {} {} --repo-type dataset",
+                    shell_quote_display(&repo_id),
+                    shell_quote_display(&staged_str)
+                );
+                Ok(json!({
+                    "staged_dir": staged_str,
+                    "repo_id": repo_id,
+                    "upload_cmd": upload_cmd,
+                }))
             })
         },
     );

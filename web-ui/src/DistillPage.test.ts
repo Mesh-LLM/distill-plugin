@@ -27,6 +27,10 @@ function makeMockHost(overrides: {
   list_reports?: unknown;
   test_endpoint?: unknown;
   search_hf?: unknown;
+  stage_hf_model?: unknown;
+  stage_hf_dataset?: unknown;
+  promote?: unknown;
+  workflow_guide?: unknown;
 } = {}): { host: MeshPluginUiHost; calls: ToolCallRecord[]; toasts: unknown[] } {
   const calls: ToolCallRecord[] = [];
   const toasts: unknown[] = [];
@@ -76,6 +80,27 @@ function makeMockHost(overrides: {
       completion_tokens: 5,
     },
     search_hf: overrides.search_hf ?? { kind: "models", items: [] },
+    stage_hf_model: overrides.stage_hf_model ?? {
+      staged_dir: "staging/hf-model-repo",
+      repo_id: "your-org/Qwen3-4B-MoA-Distill-GGUF",
+      upload_cmd:
+        "hf upload your-org/Qwen3-4B-MoA-Distill-GGUF staging/hf-model-repo --repo-type model",
+    },
+    stage_hf_dataset: overrides.stage_hf_dataset ?? {
+      staged_dir: "staging/hf-dataset-repo",
+      repo_id: "your-org/moa-distill-dataset",
+      upload_cmd:
+        "hf upload your-org/moa-distill-dataset staging/hf-dataset-repo --repo-type dataset",
+    },
+    promote: overrides.promote ?? { decision: "GO" },
+    workflow_guide: overrides.workflow_guide ?? {
+      summary: "",
+      recommended_next_steps: [],
+      job_counts: {},
+      promoted_slot_active: false,
+      ready_to_train: true,
+      discovered_counts: { captures: 0, eval_reports: 0, task_suites: 0 },
+    },
   };
 
   const host: MeshPluginUiHost = {
@@ -1015,6 +1040,24 @@ describe("DistillPage", () => {
       expect(within(playground).getByText("42.5 ms")).toBeInTheDocument();
     });
 
+    const hfStage = screen.getByLabelText("Stage sanitized Hugging Face repository");
+    await fireEvent.click(within(hfStage).getByRole("button", { name: "Configure Staging…" }));
+    await fireEvent.click(
+      within(hfStage).getByRole("button", { name: "Stage Sanitized Model Repo" }),
+    );
+    await waitFor(() => {
+      expect(within(hfStage).getByText(/hf upload your-org\/Qwen3-4B-MoA-Distill-GGUF/)).toBeInTheDocument();
+    });
+    expect(calls.some((c) => c.tool === "stage_hf_model")).toBe(true);
+
+    await fireEvent.click(within(hfStage).getByRole("button", { name: "Dataset Repo" }));
+    await fireEvent.click(
+      within(hfStage).getByRole("button", { name: "Stage Sanitized Dataset Repo" }),
+    );
+    await waitFor(() => {
+      expect(calls.some((c) => c.tool === "stage_hf_dataset")).toBe(true);
+    });
+
     await fireEvent.click(screen.getByRole("button", { name: "Distill & Data" }));
     await fireEvent.click(screen.getByRole("button", { name: "Browse Hugging Face Models…" }));
     await fireEvent.click(screen.getByRole("button", { name: "Search Hub" }));
@@ -1024,5 +1067,91 @@ describe("DistillPage", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Use Model" }));
     expect(calls.some((c) => c.tool === "search_hf")).toBe(true);
     expect(calls.some((c) => c.tool === "test_endpoint")).toBe(true);
+  });
+
+  it("renders workflow guide banner, diagnostics drawer, direct GGUF promote, job config, and simple Test Model", async () => {
+    const { host, calls } = makeMockHost({
+      workflow_guide: {
+        summary: "Host linux/x86_64 ready, 1 succeeded job.",
+        recommended_next_steps: [
+          {
+            action: "Compare Base vs Tuned reports",
+            tool: "compare",
+            reason: "Two reports exist in staging.",
+            suggested_args: {},
+          },
+          {
+            action: "Smoke-test active model",
+            tool: "test_endpoint",
+            reason: "Verify the promoted model responds.",
+            suggested_args: {},
+          },
+        ],
+        job_counts: { succeeded: 1 },
+        promoted_slot_active: true,
+        ready_to_train: true,
+        discovered_counts: { captures: 1, eval_reports: 2, task_suites: 1 },
+      },
+      promote: { decision: "GO" },
+      stage_hf_dataset: {
+        staged_dir: "staging/hf-dataset-repo",
+        repo_id: "your-org/moa-distill-dataset",
+        upload_cmd: "hf upload your-org/moa-distill-dataset staging/hf-dataset-repo --repo-type dataset",
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Recommended next step")).toBeInTheDocument();
+    });
+    const banner = screen.getByLabelText("Recommended next step");
+    expect(within(banner).getByText("Compare Base vs Tuned reports")).toBeInTheDocument();
+
+    // Open System Diagnostics & Active Guardrails drawer
+    await fireEvent.click(screen.getByRole("button", { name: "Diagnostics" }));
+    const diag = screen.getByLabelText("System diagnostics and active guardrails");
+    expect(within(diag).getByText(/Guardrails & Auto-Distill/)).toBeInTheDocument();
+    expect(within(diag).getByText(/Compute, Memory & Sensors/)).toBeInTheDocument();
+
+    // Simple mode inline Test Model button
+    await fireEvent.click(screen.getByRole("button", { name: "Test Model" }));
+    expect(screen.getByRole("button", { name: "Hide Test" })).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByLabelText("Test promoted model playground")
+        .some((el) => el.closest("[hidden]") === null),
+    ).toBe(true);
+
+    // Job inspector Config drawer
+    await fireEvent.click(screen.getByRole("button", { name: "job-succeeded" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Config" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Config" }));
+    expect(screen.getByLabelText("Job configuration and hyperparameters")).toBeInTheDocument();
+
+    // Jump from Workflow Guide banner straight into Evaluate & Gate (switches to Advanced)
+    await fireEvent.click(within(banner).getByRole("button", { name: "Open Evaluate & Gate" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Model Slot" })).toBeInTheDocument();
+    });
+
+    // Direct standalone GGUF promotion in Model Slot
+    await fireEvent.click(screen.getByRole("button", { name: "Model Slot" }));
+    const directPromote = screen.getByLabelText("Promote standalone GGUF candidate");
+    await fireEvent.click(within(directPromote).getByRole("button", { name: "Promote GGUF…" }));
+    await fireEvent.input(within(directPromote).getByLabelText("Candidate GGUF path"), {
+      target: { value: "/tmp/custom-Q4_K_M.gguf" },
+    });
+    await fireEvent.click(
+      within(directPromote).getByRole("button", { name: "Verify Gate & Promote GGUF" }),
+    );
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) => c.tool === "promote" && c.args.candidate_gguf === "/tmp/custom-Q4_K_M.gguf",
+        ),
+      ).toBe(true);
+    });
   });
 });

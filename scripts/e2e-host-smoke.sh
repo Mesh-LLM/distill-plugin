@@ -153,18 +153,20 @@ fi
 
 expected_ver="$(awk -F'"' '/^version =/{print $2; exit}' "$REPO_ROOT/plugin.toml")"
 
-# 1. Verify plugin registration, 31 ops, new AI/eval/hub tools, and Web UI availability.
+# 1. Verify plugin registration, 33 ops, new AI/eval/hub/staging tools, and Web UI availability.
 plugin_json="$(curl -fsS "http://127.0.0.1:${CONSOLE_PORT}/api/plugins" | jq '.[] | select(.name == "mesh-distill")')"
 plugin_ver="$(printf '%s' "$plugin_json" | jq -r '.version')"
 ops_count="$(printf '%s' "$plugin_json" | jq -r '.manifest.operations')"
 web_ui_avail="$(printf '%s' "$plugin_json" | jq -r '.web_ui.available')"
 web_ui_state="$(printf '%s' "$plugin_json" | jq -r '.web_ui.state')"
 test "$plugin_ver" = "$expected_ver"
-test "$ops_count" -eq 31
+test "$ops_count" -eq 33
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "workflow_guide")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "list_reports")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "test_endpoint")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "search_hf")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "stage_hf_model")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "stage_hf_dataset")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "delete_job")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "save_profile")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "discover_paths")' >/dev/null

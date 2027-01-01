@@ -561,6 +561,59 @@ const fn default_wall_secs() -> u64 {
     3_600
 }
 
+/// Arguments for `stage_hf_model`: stage a sanitized, host-path-free Hugging Face model repository directory locally.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct StageHfModelOpArgs {
+    /// Path to baseline evaluation JSON report (`eval-base.json`).
+    pub(super) base_report_path: String,
+    /// Path to tuned candidate evaluation JSON report (`eval-tuned.json`).
+    pub(super) tuned_report_path: String,
+    /// Local destination directory receiving the sanitized model card and optional allowlisted adapter files.
+    pub(super) out_dir: String,
+    /// Target Hugging Face model repository ID (e.g. `org/Qwen3-4B-MoA-Distill-GGUF`).
+    pub(super) repo_id: String,
+    /// Base Hugging Face model ID (e.g. `Qwen/Qwen3-4B`).
+    pub(super) base_model: String,
+    /// Linked Hugging Face dataset repository ID recorded in the Model Card.
+    pub(super) dataset_repo_id: String,
+    /// Basename of the quantized GGUF file (e.g. `Qwen3-4B-MoA-Q4_K_M.gguf`).
+    pub(super) quant_gguf_name: String,
+    /// Optional PEFT adapter directory (only allowlisted `SafeTensors`/JSON/Jinja files are copied).
+    #[serde(default)]
+    pub(super) adapter_dir: Option<String>,
+    /// Optional SHA-256 hex digest of the quantized GGUF file.
+    #[serde(default)]
+    pub(super) quant_gguf_sha256: Option<String>,
+    /// Optional file size in bytes of the quantized GGUF file.
+    #[serde(default)]
+    pub(super) quant_gguf_bytes: Option<u64>,
+    /// Optional Hugging Face user or organization recorded in `quantized_by` frontmatter.
+    #[serde(default)]
+    pub(super) quantized_by: Option<String>,
+}
+
+/// Arguments for `stage_hf_dataset`: stage a sanitized Hugging Face dataset repo directory locally without uploading.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct StageHfDatasetOpArgs {
+    /// Directory produced by `prepare` containing `train_sft.jsonl` (and optional `train_dpo.jsonl`).
+    pub(super) prepared_dir: String,
+    /// Benchmark task JSONL path providing held-out `eval` and `control` splits.
+    pub(super) tasks_path: String,
+    /// Destination directory where sanitized dataset splits and `README.md` Dataset Card are written.
+    pub(super) out_dir: String,
+    /// Target Hugging Face dataset repository ID (e.g. `your-org/moa-distill-dataset`).
+    pub(super) repo_id: String,
+    /// Optional linked Hugging Face model repository ID shown in the Dataset Card.
+    #[serde(default)]
+    pub(super) model_repo_id: Option<String>,
+    /// Optional custom summary describing the evaluation split domain.
+    #[serde(default)]
+    pub(super) domain_summary: Option<String>,
+    /// Optional markdown note describing capture provenance.
+    #[serde(default)]
+    pub(super) capture_note: Option<String>,
+}
+
 /// Arguments for `grade`: evaluate a live OpenAI-compatible `/v1` inference endpoint on benchmark splits.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct GradeOpArgs {

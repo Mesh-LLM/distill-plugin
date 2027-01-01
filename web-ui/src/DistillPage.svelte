@@ -31,13 +31,19 @@
     type PreflightReport,
     type PrepareOpPayload,
     type PromoteJobPayload,
+    type PromoteOpPayload,
     type PromotedSlotStatus,
+    type RecommendedStep,
     type SaveProfileOpPayload,
     type SaveProfileResponse,
     type SearchHfResponse,
     type SetupWorkerPlan,
+    type StageHfDatasetOpPayload,
+    type StageHfModelOpPayload,
+    type StageHfResponse,
     type StatusResponse,
     type TestEndpointOpPayload,
+    type WorkflowGuideResponse,
   } from "./lib/api";
   import {
     DEFAULT_PROFILES,
@@ -52,8 +58,11 @@
   import EvaluateGateTab from "./components/EvaluateGateTab.svelte";
   import JobsTab from "./components/JobsTab.svelte";
   import ModelSlotTab from "./components/ModelSlotTab.svelte";
+  import ModelTestPlayground from "./components/ModelTestPlayground.svelte";
   import SetupChecklist from "./components/SetupChecklist.svelte";
   import StatusCards from "./components/StatusCards.svelte";
+  import SystemDiagnosticsCard from "./components/SystemDiagnosticsCard.svelte";
+  import WorkflowGuideBanner from "./components/WorkflowGuideBanner.svelte";
 
   let {
     host,
@@ -73,6 +82,8 @@
   let viewMode = $state<UiViewMode>(loadUiViewMode());
   let tab = $state<TabId>("jobs");
   let loading = $state(true);
+  let showDiagnostics = $state(false);
+  let showSimpleTestPlayground = $state(false);
 
   function setViewMode(next: UiViewMode): void {
     viewMode = next;
@@ -104,6 +115,8 @@
   let reports = $state.raw<readonly EvalReportSummaryRow[]>([]);
   let gradedReportPaths = $state<readonly string[]>([]);
   let probeResult = $state.raw<ChatProbeResult | null>(null);
+  let stageResult = $state.raw<StageHfResponse | null>(null);
+  let workflowGuide = $state.raw<WorkflowGuideResponse | null>(null);
   let hfResults = $state.raw<readonly HfSearchItem[]>([]);
   let exportPlan = $state.raw<ExportPlan | null>(null);
   let gatePrefill = $state.raw<{
@@ -155,8 +168,16 @@
             controller.signal,
           ).catch(() => null),
         );
+        reqs.push(
+          callTool<WorkflowGuideResponse>(
+            host,
+            "workflow_guide",
+            { include_guide_markdown: false },
+            controller.signal,
+          ).catch(() => null),
+        );
       }
-      const [st, jl, sl, ck, profResp, discResp, reportsResp] = await Promise.all(reqs);
+      const [st, jl, sl, ck, profResp, discResp, reportsResp, guideResp] = await Promise.all(reqs);
       if (!mounted || controller.signal.aborted) return;
 
       status = st as StatusResponse;
@@ -173,6 +194,9 @@
       const loadedReports = (reportsResp as ListReportsResponse | null)?.reports;
       if (loadedReports) {
         reports = loadedReports.slice();
+      }
+      if (guideResp) {
+        workflowGuide = guideResp as WorkflowGuideResponse;
       }
 
       const pollTargetId = selectedJobId;
@@ -316,6 +340,20 @@
     }
   }
 
+  function handleRefreshSelectedLogs(): void {
+    const id = selectedJobId;
+    if (!id) return;
+    const reqSeq = ++logRequestSeq;
+    void callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines: logLines })
+      .then((logs) => {
+        if (!mounted || selectedJobId !== id || reqSeq !== logRequestSeq) return;
+        jobLogs = logs;
+      })
+      .catch(() => {
+        // Silent during background live-tail ticks; main refresh surfaces persistent failures.
+      });
+  }
+
   function handleRunJob(id: string): void {
     void runAction(
       "Run job",
@@ -457,6 +495,69 @@
         `${probeResult.model} · ${probeResult.latency_ms.toFixed(1)} ms`,
       );
     });
+  }
+
+  function handleStageHfModel(payload: StageHfModelOpPayload): void {
+    void runAction("Stage HF model", async () => {
+      stageResult = await callTool<StageHfResponse>(host, "stage_hf_model", payload);
+      notifyFeedback("good", "Model staged for Hugging Face", stageResult.staged_dir);
+    });
+  }
+
+  function handleStageHfDataset(payload: StageHfDatasetOpPayload): void {
+    void runAction("Stage HF dataset", async () => {
+      stageResult = await callTool<StageHfResponse>(host, "stage_hf_dataset", payload);
+      notifyFeedback("good", "Dataset staged for Hugging Face", stageResult.staged_dir);
+    });
+  }
+
+  function handlePromoteStandalone(payload: PromoteOpPayload): void {
+    void runAction("Promote GGUF", async () => {
+      await callTool(host, "promote", payload);
+      notifyFeedback("good", "Standalone GGUF promoted", basenameOf(payload.candidate_gguf));
+    });
+  }
+
+  function handleJumpToStep(step: RecommendedStep): void {
+    const suggestedJobId =
+      typeof step.suggested_args.job_id === "string" ? step.suggested_args.job_id : null;
+    switch (step.tool) {
+      case "setup_worker":
+        handleSetupWorker();
+        break;
+      case "distill":
+      case "prepare":
+      case "ingest_dataset":
+      case "discover_paths":
+        tab = "distill";
+        break;
+      case "compare":
+      case "grade":
+      case "list_reports":
+        setViewMode("advanced");
+        tab = "evaluate";
+        break;
+      case "test_endpoint":
+      case "promote":
+      case "stage_hf_model":
+      case "stage_hf_dataset":
+        setViewMode("advanced");
+        tab = "slot";
+        break;
+      case "job_logs":
+      case "job_status":
+      case "run_job":
+      case "promote_job":
+        tab = "jobs";
+        if (suggestedJobId) {
+          selectedJobId = suggestedJobId;
+          void fetchSelectedLogs(suggestedJobId, logLines);
+        }
+        break;
+      default:
+        void refreshAll(true, false);
+        break;
+    }
   }
 
   function handleSearchHf(query: string): void {
@@ -632,6 +733,14 @@
       </div>
       <button
         type="button"
+        class={["btn", showDiagnostics && "active-btn"]}
+        aria-expanded={showDiagnostics}
+        onclick={() => (showDiagnostics = !showDiagnostics)}
+      >
+        Diagnostics
+      </button>
+      <button
+        type="button"
         class="btn"
         disabled={busyOp !== null}
         onclick={() => refreshAll(true, false)}
@@ -643,6 +752,10 @@
 
   <StatusCards {status} {preflight} />
 
+  {#if showDiagnostics}
+    <SystemDiagnosticsCard {status} {preflight} onClose={() => (showDiagnostics = false)} />
+  {/if}
+
   <SetupChecklist
     {status}
     {preflight}
@@ -650,6 +763,8 @@
     onCopy={handleCopy}
     onSetupWorker={handleSetupWorker}
   />
+
+  <WorkflowGuideBanner guide={workflowGuide} {busyOp} onJumpToStep={handleJumpToStep} />
 
   <nav class="tabs" aria-label="Distillation views">
     <button
@@ -717,6 +832,14 @@
           {/if}
         </div>
         <div class="slot-strip-actions">
+          <button
+            type="button"
+            class="btn"
+            aria-expanded={showSimpleTestPlayground}
+            onclick={() => (showSimpleTestPlayground = !showSimpleTestPlayground)}
+          >
+            {showSimpleTestPlayground ? "Hide Test" : "Test Model"}
+          </button>
           {#if slot.rollback_available}
             <button
               type="button"
@@ -739,6 +862,14 @@
           </button>
         </div>
       </section>
+      {#if showSimpleTestPlayground}
+        <ModelTestPlayground
+          {slot}
+          {busyOp}
+          {probeResult}
+          onTestEndpoint={handleTestEndpoint}
+        />
+      {/if}
     {/if}
 
     <JobsTab
@@ -752,12 +883,14 @@
       {bundleReport}
       onSelectJob={handleSelectJob}
       onChangeLogLines={handleChangeLogLines}
+      onRefreshLogs={handleRefreshSelectedLogs}
       onRunJob={handleRunJob}
       onCancelJob={handleCancelJob}
       onPromoteJob={handlePromoteJob}
       onDeleteJob={handleDeleteJob}
       onVerifyBundle={handleVerifyBundle}
       onOpenInGate={handleOpenInGate}
+      onCopy={handleCopy}
     />
   {/if}
 
@@ -802,12 +935,18 @@
   <div hidden={viewMode !== "advanced" || tab !== "slot"}>
     <ModelSlotTab
       {slot}
+      {discovered}
       {busyOp}
       {exportPlan}
       {probeResult}
+      {stageResult}
       onRollback={handleRollback}
+      onPromote={handlePromoteStandalone}
       onPreviewExportPlan={handlePreviewExportPlan}
       onTestEndpoint={handleTestEndpoint}
+      onStageHfModel={handleStageHfModel}
+      onStageHfDataset={handleStageHfDataset}
+      onCopy={handleCopy}
     />
   </div>
 </div>
@@ -971,6 +1110,12 @@
     font: inherit;
     font-size: 0.85rem;
     padding: 6px 12px;
+  }
+  .btn.active-btn {
+    background: var(--md-panel-strong);
+    border-color: var(--md-accent);
+    color: var(--md-fg);
+    font-weight: 600;
   }
   .btn:disabled {
     cursor: not-allowed;

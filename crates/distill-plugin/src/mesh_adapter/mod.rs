@@ -23,6 +23,9 @@ use tokio::sync::Mutex;
 use crate::cli::PluginArgs;
 use crate::supervisor::{PreemptPolicy, TrainerSupervisor};
 
+pub use ai_guide::{
+    DiscoveredCounts, RecommendedStep, WorkflowGuideResponse, build_workflow_guide,
+};
 pub use manifest::build_manifest;
 pub use telemetry::ObservationHandle;
 

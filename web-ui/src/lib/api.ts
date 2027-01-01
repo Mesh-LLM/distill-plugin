@@ -883,6 +883,70 @@ export type SearchHfResponse = {
   readonly items: readonly HfSearchItem[];
 };
 
+export type RecommendedStep = {
+  readonly action: string;
+  readonly tool: string;
+  readonly reason: string;
+  readonly suggested_args: Readonly<Record<string, unknown>>;
+};
+
+export type DiscoveredCounts = {
+  readonly captures: number;
+  readonly eval_reports: number;
+  readonly task_suites: number;
+};
+
+export type WorkflowGuideResponse = {
+  readonly summary: string;
+  readonly recommended_next_steps: readonly RecommendedStep[];
+  readonly job_counts: Readonly<Record<string, number>>;
+  readonly active_job_id?: string | null;
+  readonly promoted_slot_active: boolean;
+  readonly ready_to_train: boolean;
+  readonly discovered_counts: DiscoveredCounts;
+  readonly guide_markdown?: string | null;
+};
+
+export type PromoteOpPayload = {
+  readonly candidate_gguf: string;
+  readonly base_report_path: string;
+  readonly tuned_report_path: string;
+  readonly slot_dir?: string;
+  readonly allow_unverified_digest?: boolean;
+};
+
+export type StageHfModelOpPayload = {
+  readonly base_report_path: string;
+  readonly tuned_report_path: string;
+  readonly out_dir: string;
+  readonly repo_id: string;
+  readonly base_model: string;
+  readonly dataset_repo_id: string;
+  readonly quant_gguf_name: string;
+  readonly adapter_dir?: string;
+  readonly quant_gguf_sha256?: string;
+  readonly quant_gguf_bytes?: number;
+  readonly quantized_by?: string;
+};
+
+export type StageHfDatasetOpPayload = {
+  readonly prepared_dir: string;
+  readonly tasks_path: string;
+  readonly out_dir: string;
+  readonly repo_id: string;
+  readonly model_repo_id?: string;
+  readonly domain_summary?: string;
+  readonly capture_note?: string;
+};
+
+export type StageHfResponse = {
+  readonly staged_dir: string;
+  readonly repo_id: string;
+  readonly upload_cmd: string;
+};
+
+export type StageHfModelResponse = StageHfResponse;
+
 export {
   buildCapturePrunePayload,
   buildComparePayload,
@@ -892,6 +956,9 @@ export {
   buildIngestPayload,
   buildPlanJobPayload,
   buildPreparePayload,
+  buildPromotePayload,
+  buildStageHfDatasetPayload,
+  buildStageHfModelPayload,
   buildTestEndpointPayload,
   splitPathLines,
 } from "./payloads";
