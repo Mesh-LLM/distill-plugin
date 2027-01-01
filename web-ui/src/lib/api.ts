@@ -833,232 +833,68 @@ export function parseLossSeries(lines: readonly string[]): readonly number[] {
   return series;
 }
 
-export function splitPathLines(raw: string): readonly string[] {
-  return raw
-    .split(/\r?\n|,/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-}
+export type EvalReportSummaryRow = {
+  readonly path: string;
+  readonly file_name: string;
+  readonly model: string;
+  readonly model_sha256?: string | null;
+  readonly tasks_file?: string | null;
+  readonly eval_count: number;
+  readonly eval_strict_pass_pct: number;
+  readonly eval_mean_reasoning: number;
+  readonly eval_mean_score: number;
+  readonly control_count: number;
+  readonly control_strict_pass_pct?: number | null;
+  readonly valid_summary: boolean;
+};
 
-export function buildPreparePayload(input: PrepareFormInput): PrepareOpPayload {
-  const capture = input.capturePath.trim();
-  const outDir = input.outDir.trim();
-  if (!capture) throw new Error("Capture JSONL path is required.");
-  if (!outDir) throw new Error("Dataset output directory is required.");
+export type ListReportsResponse = {
+  readonly reports: readonly EvalReportSummaryRow[];
+};
 
-  if (input.mode === "open_traffic") {
-    const holdout = input.holdoutTasksPath.trim();
-    return {
-      capture_paths: [capture],
-      out_dir: outDir,
-      open_traffic: true,
-      ...(holdout ? { holdout_tasks_path: holdout } : {}),
-      secret_policy: input.secretPolicy,
-      recover_verified_drafts: input.recoverVerifiedDrafts,
-    };
-  }
+export type TestEndpointOpPayload = {
+  readonly base_url: string;
+  readonly model: string;
+  readonly prompt: string;
+  readonly system_prompt?: string;
+  readonly max_tokens?: number;
+  readonly timeout_secs?: number;
+};
 
-  const tasks = input.tasksPath.trim();
-  if (!tasks) {
-    throw new Error("Benchmark tasks JSONL path is required unless open-traffic mode is selected.");
-  }
-  return {
-    capture_paths: [capture],
-    tasks_path: tasks,
-    out_dir: outDir,
-    open_traffic: false,
-    secret_policy: input.secretPolicy,
-    recover_verified_drafts: input.recoverVerifiedDrafts,
-  };
-}
+export type ChatProbeResult = {
+  readonly model: string;
+  readonly reply: string;
+  readonly latency_ms: number;
+  readonly prompt_tokens?: number | null;
+  readonly completion_tokens?: number | null;
+};
 
-export function buildPlanJobPayload(input: PlanJobFormInput): PlanJobOpPayload {
-  const baseModel = input.baseModel.trim();
-  const trainSftPath = input.trainSftPath.trim();
-  const outputDir = input.outputDir.trim();
-  const trainDpoPath = input.trainDpoPath.trim();
+export type HfSearchItem = {
+  readonly id: string;
+  readonly downloads: number;
+  readonly likes: number;
+  readonly pipeline_tag?: string | null;
+  readonly gated: boolean;
+  readonly url: string;
+};
 
-  if (!baseModel) throw new Error("Base model is required.");
-  if (!trainSftPath) throw new Error("SFT JSONL path is required.");
-  if (!outputDir) throw new Error("Output directory is required.");
-  if (input.recipe === "sft-dpo-lora" && !trainDpoPath) {
-    throw new Error("DPO JSONL path is required for recipe 'sft-dpo-lora'.");
-  }
+export type SearchHfResponse = {
+  readonly kind: "models" | "datasets";
+  readonly items: readonly HfSearchItem[];
+};
 
-  return {
-    base_model: baseModel,
-    recipe: input.recipe,
-    train_sft_path: trainSftPath,
-    ...(input.recipe === "sft-dpo-lora" ? { train_dpo_path: trainDpoPath } : {}),
-    output_dir: outputDir,
-    export_gguf: input.exportGguf,
-  };
-}
-
-export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
-  const captures = splitPathLines(input.capturePathsRaw);
-  const workDir = input.workDir.trim();
-  const baseModel = input.baseModel.trim();
-
-  if (captures.length === 0) throw new Error("At least one capture JSONL path is required.");
-  if (!workDir) throw new Error("Work directory is required.");
-  if (!baseModel) throw new Error("Base model is required.");
-  if (!Number.isInteger(input.minExamples) || input.minExamples < 1) {
-    throw new Error("min_examples must be an integer >= 1.");
-  }
-
-  const base: DistillOpPayload = {
-    capture_paths: captures,
-    work_dir: workDir,
-    ...(input.profile ? { profile: input.profile } : {}),
-    open_traffic: input.mode === "open_traffic",
-    base_model: baseModel,
-    recipe: input.recipe,
-    secret_policy: input.secretPolicy,
-    recover_verified_drafts: input.recoverVerifiedDrafts,
-    min_examples: input.minExamples,
-    ...(input.checkpointIntervalSteps != null && input.checkpointIntervalSteps > 0
-      ? { checkpoint_interval_steps: input.checkpointIntervalSteps }
-      : {}),
-    ...(input.maxWallSecs != null && input.maxWallSecs >= 60
-      ? { max_wall_secs: input.maxWallSecs }
-      : {}),
-    export_gguf: input.exportGguf,
-    dry_run: input.dryRun,
-  };
-
-  let withSource: DistillOpPayload = base;
-  if (input.mode === "open_traffic") {
-    const holdout = input.holdoutTasksPath.trim();
-    if (holdout) withSource = { ...base, holdout_tasks_path: holdout };
-  } else {
-    const tasks = input.tasksPath.trim();
-    if (tasks) withSource = { ...base, tasks_path: tasks };
-  }
-
-  if (input.exportGguf && input.promoteAutoServe) {
-    const baseReport = input.promoteBaseReportPath.trim();
-    const promoteTasks = input.promoteTasksPath.trim();
-    if (!baseReport || !promoteTasks) {
-      throw new Error(
-        "Auto-serve promotion requires both base report path and benchmark tasks path.",
-      );
-    }
-    const slotDir = input.promoteSlotDir.trim();
-    return {
-      ...withSource,
-      promote_auto_serve: true,
-      promote_base_report_path: baseReport,
-      promote_tasks_path: promoteTasks,
-      ...(slotDir ? { promote_slot_dir: slotDir } : {}),
-    };
-  }
-
-  return withSource;
-}
-
-export function buildCapturePrunePayload(input: CapturePruneFormInput): CapturePruneOpPayload {
-  const path = input.path.trim();
-  if (!path) throw new Error("Capture JSONL path is required.");
-  const maxAgeTrimmed = String(input.maxAgeDays ?? "").trim();
-  let maxAgeDays: number | undefined;
-  if (maxAgeTrimmed.length > 0) {
-    const parsed = Number(maxAgeTrimmed);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      throw new Error("Max age (days) must be a positive integer.");
-    }
-    maxAgeDays = parsed;
-  }
-  if (maxAgeDays === undefined && !input.dropSecrets) {
-    throw new Error("Specify max age (days) or enable dropping secret-bearing turns.");
-  }
-  return {
-    path,
-    ...(maxAgeDays !== undefined ? { max_age_days: maxAgeDays } : {}),
-    drop_secrets: input.dropSecrets,
-    check_emails: input.checkEmails,
-    dry_run: input.dryRun,
-  };
-}
-
-export function buildIngestPayload(input: IngestFormInput): IngestOpPayload {
-  const inputPaths = splitPathLines(input.inputPathsRaw);
-  const outDir = input.outDir.trim();
-  if (inputPaths.length === 0) throw new Error("At least one input dataset path is required.");
-  if (!outDir) throw new Error("Dataset output directory is required.");
-  const valPath = input.valPath.trim();
-  const testPath = input.testPath.trim();
-  return {
-    input_paths: inputPaths,
-    out_dir: outDir,
-    format: input.format,
-    ...(valPath ? { val_path: valPath } : {}),
-    ...(testPath ? { test_path: testPath } : {}),
-    secret_policy: input.secretPolicy,
-    redact_emails: input.redactEmails,
-  };
-}
-
-export function buildComparePayload(input: CompareFormInput): CompareOpPayload {
-  const basePath = input.baseReportPath.trim();
-  const tunedPath = input.tunedReportPath.trim();
-  if (!basePath || !tunedPath) {
-    throw new Error("Both base and tuned evaluation report paths are required.");
-  }
-  const minSliceRaw = String(input.minSliceCount ?? "").trim();
-  let minSlice: number | undefined;
-  if (minSliceRaw.length > 0) {
-    const parsed = Number(minSliceRaw);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      throw new Error("Min slice count must be a positive integer.");
-    }
-    minSlice = parsed;
-  }
-  return {
-    base_report_path: basePath,
-    tuned_report_path: tunedPath,
-    ...(minSlice !== undefined ? { min_slice_count: minSlice } : {}),
-  };
-}
-
-export function buildGradePayload(input: GradeFormInput): GradeOpPayload {
-  const baseUrl = input.baseUrl.trim();
-  const model = input.model.trim();
-  const tasksPath = input.tasksPath.trim();
-  const outPath = input.outPath.trim();
-  const splits = input.splits.trim() || "eval,control";
-  if (!baseUrl) throw new Error("Endpoint base URL is required.");
-  if (!model) throw new Error("Model identifier is required.");
-  if (!tasksPath) throw new Error("Benchmark tasks JSONL path is required.");
-  if (!outPath) throw new Error("Output report JSON path is required.");
-  const modelGguf = input.modelGguf.trim();
-  return {
-    base_url: baseUrl,
-    model,
-    tasks_path: tasksPath,
-    out_path: outPath,
-    ...(modelGguf ? { model_gguf: modelGguf } : {}),
-    splits,
-    max_tokens: input.maxTokens,
-    timeout_secs: input.timeoutSecs,
-  };
-}
-
-export function buildExportPlanPayload(input: ExportPlanFormInput): ExportPlanOpPayload {
-  const baseModel = input.baseModel.trim();
-  const adapterDir = input.adapterDir.trim();
-  const workDir = input.workDir.trim();
-  const quantType = input.quantType.trim() || "Q4_K_M";
-  if (!baseModel || !adapterDir || !workDir) {
-    throw new Error("Base model, adapter directory, and work directory are required.");
-  }
-  return {
-    base_model: baseModel,
-    adapter_dir: adapterDir,
-    work_dir: workDir,
-    quant_type: quantType,
-  };
-}
+export {
+  buildCapturePrunePayload,
+  buildComparePayload,
+  buildDistillPayload,
+  buildExportPlanPayload,
+  buildGradePayload,
+  buildIngestPayload,
+  buildPlanJobPayload,
+  buildPreparePayload,
+  buildTestEndpointPayload,
+  splitPathLines,
+} from "./payloads";
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

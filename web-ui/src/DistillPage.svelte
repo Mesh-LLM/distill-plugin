@@ -8,6 +8,7 @@
     type CaptureInspection,
     type CapturePruneOpPayload,
     type CapturePruneSummary,
+    type ChatProbeResult,
     type CompareOpPayload,
     type CompareResponse,
     type DeleteProfileResponse,
@@ -15,14 +16,17 @@
     type DistillOpPayload,
     type DistillProfileConfig,
     type DistillReport,
+    type EvalReportSummaryRow,
     type ExportPlan,
     type ExportPlanOpPayload,
     type GradeOpPayload,
     type GradeResponse,
+    type HfSearchItem,
     type IngestManifest,
     type IngestOpPayload,
     type JobLogsSnapshot,
     type JobRecord,
+    type ListReportsResponse,
     type PlanJobOpPayload,
     type PreflightReport,
     type PrepareOpPayload,
@@ -30,8 +34,10 @@
     type PromotedSlotStatus,
     type SaveProfileOpPayload,
     type SaveProfileResponse,
+    type SearchHfResponse,
     type SetupWorkerPlan,
     type StatusResponse,
+    type TestEndpointOpPayload,
   } from "./lib/api";
   import {
     DEFAULT_PROFILES,
@@ -95,6 +101,10 @@
   let ingestManifest = $state.raw<IngestManifest | null>(null);
   let compareResult = $state.raw<CompareResponse | null>(null);
   let gradeResult = $state.raw<GradeResponse | null>(null);
+  let reports = $state.raw<readonly EvalReportSummaryRow[]>([]);
+  let gradedReportPaths = $state<readonly string[]>([]);
+  let probeResult = $state.raw<ChatProbeResult | null>(null);
+  let hfResults = $state.raw<readonly HfSearchItem[]>([]);
   let exportPlan = $state.raw<ExportPlan | null>(null);
   let gatePrefill = $state.raw<{
     readonly id: number;
@@ -137,8 +147,16 @@
             () => null,
           ),
         );
+        reqs.push(
+          callTool<ListReportsResponse>(
+            host,
+            "list_reports",
+            gradedReportPaths.length > 0 ? { extra_paths: gradedReportPaths } : {},
+            controller.signal,
+          ).catch(() => null),
+        );
       }
-      const [st, jl, sl, ck, profResp, discResp] = await Promise.all(reqs);
+      const [st, jl, sl, ck, profResp, discResp, reportsResp] = await Promise.all(reqs);
       if (!mounted || controller.signal.aborted) return;
 
       status = st as StatusResponse;
@@ -151,6 +169,10 @@
       }
       if (discResp) {
         discovered = discResp as DiscoveredPaths;
+      }
+      const loadedReports = (reportsResp as ListReportsResponse | null)?.reports;
+      if (loadedReports) {
+        reports = loadedReports.slice();
       }
 
       const pollTargetId = selectedJobId;
@@ -398,11 +420,56 @@
   async function handleGrade(payload: GradeOpPayload): Promise<boolean> {
     return runAction("Grade endpoint", async () => {
       gradeResult = await callTool<GradeResponse>(host, "grade", payload);
+      if (!gradedReportPaths.includes(payload.out_path)) {
+        gradedReportPaths = [...gradedReportPaths, payload.out_path];
+      }
+      const rep = await callTool<ListReportsResponse>(host, "list_reports", {
+        extra_paths: gradedReportPaths,
+      }).catch(() => null);
+      if (rep?.reports) {
+        reports = rep.reports.slice();
+      }
       host.notifications.show({
         title: "Endpoint graded",
         description: payload.out_path,
         tone: "success",
       });
+    });
+  }
+
+  function handleRefreshReports(): void {
+    void runAction("Refresh reports", async () => {
+      const rep = await callTool<ListReportsResponse>(
+        host,
+        "list_reports",
+        gradedReportPaths.length > 0 ? { extra_paths: gradedReportPaths } : {},
+      );
+      reports = rep.reports.slice();
+    });
+  }
+
+  function handleTestEndpoint(payload: TestEndpointOpPayload): void {
+    void runAction("Test endpoint", async () => {
+      probeResult = await callTool<ChatProbeResult>(host, "test_endpoint", payload);
+      notifyFeedback(
+        "good",
+        "Model responded",
+        `${probeResult.model} · ${probeResult.latency_ms.toFixed(1)} ms`,
+      );
+    });
+  }
+
+  function handleSearchHf(query: string): void {
+    void runAction("Search Hugging Face", async () => {
+      const res = await callTool<SearchHfResponse>(host, "search_hf", {
+        query,
+        kind: "models",
+        limit: 8,
+      });
+      hfResults = res.items.slice();
+      if (hfResults.length === 0) {
+        notifyFeedback("warn", "No Hugging Face models found", query);
+      }
     });
   }
 
@@ -698,11 +765,13 @@
     <EvaluateGateTab
       {busyOp}
       {discovered}
+      {reports}
       prefillRequest={gatePrefill}
       {compareResult}
       {gradeResult}
       onCompare={handleCompare}
       onGrade={handleGrade}
+      onRefreshReports={handleRefreshReports}
     />
   </div>
 
@@ -713,6 +782,7 @@
       {preflight}
       {profiles}
       {discovered}
+      {hfResults}
       {captureSummary}
       {pruneSummary}
       {distillReport}
@@ -720,6 +790,7 @@
       onDistill={handleDistill}
       onSaveProfile={handleSaveProfile}
       onDeleteProfile={handleDeleteProfile}
+      onSearchHf={handleSearchHf}
       onInspectCapture={handleInspectCapture}
       onPruneCapture={handlePruneCapture}
       onIngestDataset={handleIngestDataset}
@@ -733,8 +804,10 @@
       {slot}
       {busyOp}
       {exportPlan}
+      {probeResult}
       onRollback={handleRollback}
       onPreviewExportPlan={handlePreviewExportPlan}
+      onTestEndpoint={handleTestEndpoint}
     />
   </div>
 </div>

@@ -153,14 +153,18 @@ fi
 
 expected_ver="$(awk -F'"' '/^version =/{print $2; exit}' "$REPO_ROOT/plugin.toml")"
 
-# 1. Verify plugin registration, 27 ops, delete_job/profile/discover/setup tools, and Web UI availability.
+# 1. Verify plugin registration, 31 ops, new AI/eval/hub tools, and Web UI availability.
 plugin_json="$(curl -fsS "http://127.0.0.1:${CONSOLE_PORT}/api/plugins" | jq '.[] | select(.name == "mesh-distill")')"
 plugin_ver="$(printf '%s' "$plugin_json" | jq -r '.version')"
 ops_count="$(printf '%s' "$plugin_json" | jq -r '.manifest.operations')"
 web_ui_avail="$(printf '%s' "$plugin_json" | jq -r '.web_ui.available')"
 web_ui_state="$(printf '%s' "$plugin_json" | jq -r '.web_ui.state')"
 test "$plugin_ver" = "$expected_ver"
-test "$ops_count" -eq 27
+test "$ops_count" -eq 31
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "workflow_guide")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "list_reports")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "test_endpoint")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "search_hf")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "delete_job")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "save_profile")' >/dev/null
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "discover_paths")' >/dev/null
@@ -240,5 +244,13 @@ setup_plan_json="$(call_tool setup_worker '{"dry_run":true}')"
 setup_backend="$(printf '%s' "$setup_plan_json" | jq -r '.backend')"
 test "$setup_backend" = "cuda" -o "$setup_backend" = "mlx"
 echo "e2e: setup_worker dry_run OK (backend=${setup_backend})"
+
+guide_json="$(call_tool workflow_guide '{"include_guide_markdown":true}')"
+printf '%s' "$guide_json" | jq -e '(.summary | length > 0) and (.recommended_next_steps | length > 0) and (.guide_markdown | length > 100)' >/dev/null
+echo "e2e: workflow_guide OK"
+
+reports_json="$(call_tool list_reports '{}')"
+printf '%s' "$reports_json" | jq -e 'has("reports") and (.reports | type == "array")' >/dev/null
+echo "e2e: list_reports OK"
 
 echo "e2e: all host integration smoke checks passed"

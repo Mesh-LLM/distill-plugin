@@ -2,24 +2,31 @@
   import {
     buildExportPlanPayload,
     formatBytes,
+    type ChatProbeResult,
     type ExportPlan,
     type ExportPlanOpPayload,
     type PromotedSlotStatus,
+    type TestEndpointOpPayload,
   } from "../lib/api";
   import { SUGGESTED_BASE_MODELS, SUGGESTED_QUANT_TYPES } from "../lib/profiles";
+  import ModelTestPlayground from "./ModelTestPlayground.svelte";
 
   let {
     slot,
     busyOp,
     exportPlan,
+    probeResult = null,
     onRollback,
     onPreviewExportPlan,
+    onTestEndpoint,
   }: {
     slot: PromotedSlotStatus | null;
     busyOp: string | null;
     exportPlan: ExportPlan | null;
+    probeResult?: ChatProbeResult | null;
     onRollback: () => void;
     onPreviewExportPlan: (payload: ExportPlanOpPayload) => void;
+    onTestEndpoint?: (payload: TestEndpointOpPayload) => void;
   } = $props();
 
   let planBaseModel = $state("Qwen/Qwen3-4B");
@@ -108,6 +115,10 @@
       </p>
     {/if}
   </section>
+
+  {#if onTestEndpoint}
+    <ModelTestPlayground {slot} {busyOp} {probeResult} {onTestEndpoint} />
+  {/if}
 
   <section class="panel" aria-label="GGUF export plan preview">
     <h3>GGUF Export Plan Preview</h3>

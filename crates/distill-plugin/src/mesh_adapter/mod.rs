@@ -1,6 +1,7 @@
 //! Native Mesh-LLM v3 plugin (`model-trainer.v1`) wiring `local_inference_observation.v1`,
 //! `plugin_status.v1`, config schema, and JSON-schema MCP/plugin operations.
 
+mod ai_guide;
 mod args;
 #[cfg(test)]
 mod contract_fixtures_test;
@@ -25,13 +26,14 @@ use crate::supervisor::{PreemptPolicy, TrainerSupervisor};
 pub use manifest::build_manifest;
 pub use telemetry::ObservationHandle;
 
+use ai_guide::SERVER_INSTRUCTIONS;
 use args::NegotiatedCaps;
 use ops_jobs::{
     register_compare_op, register_job_logs_op, register_job_ops, register_prepare_op,
     register_status_and_check_ops,
 };
 use ops_pipeline::{
-    register_discover_and_setup_ops, register_distill_op, register_export_and_eval_ops,
+    register_ai_and_discovery_ops, register_distill_op, register_export_and_eval_ops,
     register_profile_ops,
 };
 use telemetry::{spawn_observation_preemptor, spawn_status_publisher};
@@ -68,10 +70,8 @@ pub fn build_plugin(
             plugin_name.clone(),
             VERSION,
             "Mesh-LLM MoA Distillation & Idle-GPU Trainer Plugin",
-            "Ingests #3298 MoA captures, verifies outputs deterministically, runs bounded QLoRA/DPO in an isolated preemptible worker (0 MB idle VRAM), and gates promotion on #2575 Go/No-Go metrics.",
-            Some(
-                "Configure [[plugin]] name = \"mesh-distill\" with allow_inference_observation = true so active training workers immediately yield the GPU on incoming local inference.",
-            ),
+            "Ingests MoA captures, verifies outputs deterministically, runs bounded QLoRA/DPO in an isolated preemptible worker (0 MB idle VRAM), and gates model promotion on anti-regression Go/No-Go metrics.",
+            Some(SERVER_INSTRUCTIONS),
         ),
     )
     .with_startup_policy(PluginStartupPolicy::Any)
@@ -94,7 +94,7 @@ pub fn build_plugin(
     register_export_and_eval_ops(&mut router);
     register_distill_op(&mut router, supervisor.clone());
     register_profile_ops(&mut router, supervisor.clone());
-    register_discover_and_setup_ops(&mut router, supervisor.clone());
+    register_ai_and_discovery_ops(&mut router, supervisor.clone(), args.mesh_llm.clone());
 
     let init_caps = caps;
     let init_settings_sup = supervisor.clone();
