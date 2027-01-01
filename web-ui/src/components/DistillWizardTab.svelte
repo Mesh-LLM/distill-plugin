@@ -376,20 +376,18 @@
               type="button"
               class="btn"
               disabled={busyOp !== null}
+              onclick={() => openProfileEditor(false)}
+            >
+              Edit "{activeProfileSpec.label}"
+            </button>
+            <button
+              type="button"
+              class="btn"
+              disabled={busyOp !== null}
               onclick={() => openProfileEditor(true)}
             >
               Save as New Profile…
             </button>
-            {#if profileCustomized || !activeProfileSpec.builtin}
-              <button
-                type="button"
-                class="btn"
-                disabled={busyOp !== null}
-                onclick={() => openProfileEditor(false)}
-              >
-                Update "{activeProfileSpec.label}"
-              </button>
-            {/if}
           {/if}
           {#if onDeleteProfile && canDeleteSelectedProfile}
             {#if confirmDeleteProfileId === activeProfileSpec.id}

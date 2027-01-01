@@ -648,6 +648,10 @@ fn web_ui_response_fixtures_match_rust_serde_types() {
         fixture["delete_job"],
         json!({ "deleted": true, "job": sample_jobs()[0] })
     );
+    assert_eq!(
+        fixture["list_profiles"],
+        json!({ "profiles": distill_core::builtin_profiles() })
+    );
 }
 
 #[test]
