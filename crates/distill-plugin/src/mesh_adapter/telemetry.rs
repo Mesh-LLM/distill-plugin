@@ -14,8 +14,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::Mutex;
-use tokio::task::JoinHandle;
+use tokio::sync::{Mutex, Semaphore};
+use tokio::task::{JoinHandle, JoinSet};
 
 use crate::hw_probe::probe_max_temp_celsius;
 use crate::paths::default_promoted_slot_dir;
@@ -385,6 +385,74 @@ fn write_metrics_textfile_atomic(path: &Path, body: &str) -> std::io::Result<()>
     std::fs::rename(&tmp, path)
 }
 
+const METRICS_MAX_HEADER_BYTES: usize = 8192;
+const METRICS_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const METRICS_MAX_CONCURRENT_CONNS: usize = 16;
+
+async fn withdraw_and_cleanup(
+    context: &mut PluginContext<'static>,
+    publish_ipc: bool,
+    metrics_textfile: Option<&Path>,
+) {
+    if publish_ipc {
+        let _ = context.withdraw_status().await;
+    }
+    if let Some(path) = metrics_textfile {
+        let owned = path.to_path_buf();
+        let _ = tokio::task::spawn_blocking(move || match std::fs::remove_file(&owned) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                tracing::warn!(
+                    path = %owned.display(),
+                    "failed to remove prometheus textfile on shutdown: {err}"
+                );
+            }
+        })
+        .await;
+    }
+}
+
+async fn write_textfile_with_transition_log(
+    textfile_path: &Path,
+    prom_text: String,
+    textfile_failing: &mut bool,
+) {
+    let path_clone = textfile_path.to_path_buf();
+    let write_res =
+        tokio::task::spawn_blocking(move || write_metrics_textfile_atomic(&path_clone, &prom_text))
+            .await;
+    match write_res {
+        Ok(Ok(())) => {
+            if *textfile_failing {
+                *textfile_failing = false;
+                tracing::info!(
+                    path = %textfile_path.display(),
+                    "prometheus textfile write recovered"
+                );
+            }
+        }
+        Ok(Err(err)) => {
+            if !*textfile_failing {
+                *textfile_failing = true;
+                tracing::warn!(
+                    path = %textfile_path.display(),
+                    "prometheus textfile write failed: {err}"
+                );
+            }
+        }
+        Err(err) => {
+            if !*textfile_failing {
+                *textfile_failing = true;
+                tracing::warn!(
+                    path = %textfile_path.display(),
+                    "prometheus textfile write task failed: {err}"
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn spawn_status_publisher(
     mut context: PluginContext<'static>,
     supervisor: TrainerSupervisor,
@@ -397,11 +465,10 @@ pub(super) fn spawn_status_publisher(
         let notify = supervisor.status_notifier();
         let mut last_publish: Option<Instant> = None;
         let mut cached_temp: Option<(Instant, Option<u32>)> = None;
+        let mut textfile_failing = false;
         loop {
             if *stop_rx.borrow() {
-                if publish_ipc {
-                    let _ = context.withdraw_status().await;
-                }
+                withdraw_and_cleanup(&mut context, publish_ipc, metrics_textfile.as_deref()).await;
                 return;
             }
             if let Some(prev) = last_publish {
@@ -410,9 +477,7 @@ pub(super) fn spawn_status_publisher(
                     tokio::select! {
                         biased;
                         () = wait_for_latched_stop(&mut stop_rx) => {
-                            if publish_ipc {
-                                let _ = context.withdraw_status().await;
-                            }
+                            withdraw_and_cleanup(&mut context, publish_ipc, metrics_textfile.as_deref()).await;
                             return;
                         }
                         () = tokio::time::sleep(wait) => {}
@@ -435,9 +500,7 @@ pub(super) fn spawn_status_publisher(
             let (job_counts, promoted_slot, probed_temp) = tokio::select! {
                 biased;
                 () = wait_for_latched_stop(&mut stop_rx) => {
-                    if publish_ipc {
-                        let _ = context.withdraw_status().await;
-                    }
+                    withdraw_and_cleanup(&mut context, publish_ipc, metrics_textfile.as_deref()).await;
                     return;
                 }
                 res = telemetry_fut => res.unwrap_or_else(|_| (JobPhaseCounts::default(), None, None)),
@@ -460,17 +523,8 @@ pub(super) fn spawn_status_publisher(
                 (*guard).clone_from(&prom_text);
             }
             if let Some(ref textfile_path) = metrics_textfile {
-                let path_clone = textfile_path.clone();
-                let prom_clone = prom_text;
-                let _ = tokio::task::spawn_blocking(move || {
-                    if let Err(err) = write_metrics_textfile_atomic(&path_clone, &prom_clone) {
-                        tracing::debug!(
-                            path = %path_clone.display(),
-                            "prometheus textfile write skipped: {err}"
-                        );
-                    }
-                })
-                .await;
+                write_textfile_with_transition_log(textfile_path, prom_text, &mut textfile_failing)
+                    .await;
             }
             if publish_ipc {
                 let payload = snapshot.to_plugin_status_json();
@@ -483,9 +537,7 @@ pub(super) fn spawn_status_publisher(
             tokio::select! {
                 biased;
                 () = wait_for_latched_stop(&mut stop_rx) => {
-                    if publish_ipc {
-                        let _ = context.withdraw_status().await;
-                    }
+                    withdraw_and_cleanup(&mut context, publish_ipc, metrics_textfile.as_deref()).await;
                     return;
                 }
                 () = &mut notified => {}
@@ -495,33 +547,91 @@ pub(super) fn spawn_status_publisher(
     })
 }
 
-async fn handle_metrics_conn(mut stream: tokio::net::TcpStream, latest_prom: Arc<RwLock<String>>) {
-    let mut buf = [0_u8; 1024];
-    let Ok(n) = stream.read(&mut buf).await else {
-        return;
-    };
-    if n == 0 {
-        return;
-    }
-    let req_line = std::str::from_utf8(&buf[..n])
-        .ok()
-        .and_then(|s| s.lines().next())
-        .unwrap_or_default();
-    let mut parts = req_line.split_whitespace();
-    let method = parts.next().unwrap_or_default();
-    let path = parts.next().unwrap_or_default();
+enum ReadRequestResult {
+    Complete(Vec<u8>),
+    TooLarge,
+    ClosedOrInvalid,
+}
 
-    let (status, content_type, body) = match (method, path) {
-        ("GET", "/metrics") => {
-            let text = latest_prom.read().map_or_default(|g| g.clone());
-            ("200 OK", "text/plain; version=0.0.4; charset=utf-8", text)
+async fn read_http_headers(stream: &mut tokio::net::TcpStream) -> ReadRequestResult {
+    let mut buf = Vec::with_capacity(512);
+    let mut chunk = [0_u8; 1024];
+    loop {
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            return ReadRequestResult::Complete(buf);
         }
-        ("GET", "/health") => ("200 OK", "text/plain; charset=utf-8", "ok\n".to_string()),
-        _ => (
-            "404 Not Found",
+        if buf.len() >= METRICS_MAX_HEADER_BYTES {
+            return ReadRequestResult::TooLarge;
+        }
+        let Ok(n) = stream.read(&mut chunk).await else {
+            return ReadRequestResult::ClosedOrInvalid;
+        };
+        if n == 0 {
+            return ReadRequestResult::ClosedOrInvalid;
+        }
+        let take = n.min(METRICS_MAX_HEADER_BYTES - buf.len());
+        buf.extend_from_slice(&chunk[..take]);
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            return ReadRequestResult::Complete(buf);
+        }
+        if n > take || buf.len() >= METRICS_MAX_HEADER_BYTES {
+            return ReadRequestResult::TooLarge;
+        }
+    }
+}
+
+async fn handle_metrics_conn(mut stream: tokio::net::TcpStream, latest_prom: Arc<RwLock<String>>) {
+    let (status, content_type, body) = match tokio::time::timeout(
+        METRICS_READ_TIMEOUT,
+        read_http_headers(&mut stream),
+    )
+    .await
+    {
+        Err(_) => (
+            "408 Request Timeout",
             "text/plain; charset=utf-8",
-            "not found\n".to_string(),
+            "request timeout\n".to_string(),
         ),
+        Ok(ReadRequestResult::ClosedOrInvalid) => return,
+        Ok(ReadRequestResult::TooLarge) => (
+            "431 Request Header Fields Too Large",
+            "text/plain; charset=utf-8",
+            "headers too large\n".to_string(),
+        ),
+        Ok(ReadRequestResult::Complete(buf)) => {
+            let Ok(header_str) = std::str::from_utf8(&buf) else {
+                let resp = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 12\r\nConnection: close\r\n\r\nbad request\n";
+                let _ = stream.write_all(resp.as_bytes()).await;
+                return;
+            };
+            let req_line = header_str.lines().next().unwrap_or_default();
+            let mut parts = req_line.split_whitespace();
+            let method = parts.next().unwrap_or_default();
+            let path = parts.next().unwrap_or_default();
+            let version = parts.next().unwrap_or_default();
+            if method.is_empty() || path.is_empty() || !version.starts_with("HTTP/") {
+                (
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    "bad request\n".to_string(),
+                )
+            } else {
+                match (method, path) {
+                    ("GET", "/metrics") => {
+                        let text = latest_prom.read().map_or_default(|g| g.clone());
+                        ("200 OK", "text/plain; version=0.0.4; charset=utf-8", text)
+                    }
+                    ("GET", "/health") => {
+                        ("200 OK", "text/plain; charset=utf-8", "ok\n".to_string())
+                    }
+                    _ => (
+                        "404 Not Found",
+                        "text/plain; charset=utf-8",
+                        "not found\n".to_string(),
+                    ),
+                }
+            }
+        }
     };
     let resp = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -536,15 +646,26 @@ pub(super) async fn spawn_metrics_http_server(
     mut stop_rx: tokio::sync::watch::Receiver<bool>,
 ) -> std::io::Result<JoinHandle<()>> {
     let listener = TcpListener::bind(addr).await?;
+    let semaphore = Arc::new(Semaphore::new(METRICS_MAX_CONCURRENT_CONNS));
     Ok(tokio::spawn(async move {
+        let mut active_conns = JoinSet::new();
         loop {
+            while active_conns.try_join_next().is_some() {}
             tokio::select! {
                 biased;
-                () = wait_for_latched_stop(&mut stop_rx) => return,
+                () = wait_for_latched_stop(&mut stop_rx) => {
+                    active_conns.abort_all();
+                    return;
+                }
                 accepted = listener.accept() => {
                     if let Ok((stream, _)) = accepted {
+                        let Ok(permit) = semaphore.clone().try_acquire_owned() else {
+                            drop(stream);
+                            continue;
+                        };
                         let prom = latest_prom.clone();
-                        tokio::spawn(async move {
+                        active_conns.spawn(async move {
+                            let _permit = permit;
                             handle_metrics_conn(stream, prom).await;
                         });
                     }
