@@ -933,4 +933,55 @@ mod tests {
         assert_eq!(after.total_lines, 1);
         assert_eq!(after.turns_with_secrets, 0);
     }
+
+    #[test]
+    fn messages_kv_and_nested_json_container_secret_predicates_reject_false_positives() {
+        let clean = vec![
+            ChatMessage {
+                role: "user".to_string(),
+                content: "Select top 5 rows from metrics".to_string(),
+            },
+            ChatMessage {
+                role: "assistant".to_string(),
+                content: "SELECT * FROM metrics LIMIT 5;".to_string(),
+            },
+        ];
+        assert!(!messages_have_secrets(&clean, false));
+        assert!(!messages_have_secrets(&clean, true));
+
+        let with_email = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "Contact ops@example.org for status".to_string(),
+        }];
+        assert!(!messages_have_secrets(&with_email, false));
+        assert!(messages_have_secrets(&with_email, true));
+
+        let with_secret = vec![ChatMessage {
+            role: "user".to_string(),
+            content: "ghp_abcdefghijklmnopqrstuvwxyz123456".to_string(),
+        }];
+        assert!(messages_have_secrets(&with_secret, false));
+
+        assert!(kv_pair_has_secret(
+            "api_key",
+            "supersecretvalue987654",
+            false
+        ));
+        assert!(!kv_pair_has_secret("model", "Qwen/Qwen3-4B", false));
+
+        assert!(json_string_maybe_container(" {\"a\": 1} "));
+        assert!(json_string_maybe_container(" [1, 2] "));
+        assert!(!json_string_maybe_container("{\"unclosed\""));
+        assert!(!json_string_maybe_container("[1, 2"));
+        assert!(!json_string_maybe_container("plain text"));
+
+        let nested_obj = serde_json::json!({
+            "payload": "{\"api_key\":\"supersecretvalue987654\"}"
+        });
+        assert!(value_has_secrets(&nested_obj, false));
+        let nested_clean = serde_json::json!({
+            "payload": "{\"query\":\"SELECT 1\"}"
+        });
+        assert!(!value_has_secrets(&nested_clean, false));
+    }
 }

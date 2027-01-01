@@ -447,3 +447,57 @@ pub fn inspect_promoted_slot(
         rollback_available,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_active_json_bounded_handles_missing_oversize_and_non_file_errors() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        // Missing active.json returns Ok(None).
+        let missing = dir.path().join("active.json");
+        assert!(
+            read_active_json_bounded(&missing)
+                .expect("missing")
+                .is_none()
+        );
+
+        // A directory at active.json is a non-NotFound error and must NOT be treated as Ok(None).
+        let dir_as_active = dir.path().join("dir-active.json");
+        fs::create_dir(&dir_as_active).expect("mkdir");
+        assert!(read_active_json_bounded(&dir_as_active).is_err());
+
+        // A directory at .slot.lock must also fail closed in read_slot_active_json.
+        let bad_lock_slot = dir.path().join("bad-lock-slot");
+        fs::create_dir_all(bad_lock_slot.join(".slot.lock")).expect("mkdir lock");
+        assert!(read_slot_active_json(&bad_lock_slot).is_err());
+
+        // Exact MAX_ACTIVE_SLOT_JSON_BYTES valid JSON is accepted; MAX + 1 is rejected.
+        let max_len = usize::try_from(MAX_ACTIVE_SLOT_JSON_BYTES).expect("fits usize");
+        let base_json = serde_json::to_string(&PromotedSlot {
+            active_gguf: PathBuf::from("model.gguf"),
+            active_sha256: "a".repeat(64),
+            previous_gguf: None,
+            previous_sha256: None,
+            promoted_by_job_id: None,
+            promoted_by_claim_token: None,
+        })
+        .expect("serialize");
+        let exact_path = dir.path().join("exact.json");
+        let mut exact_bytes = base_json.into_bytes();
+        exact_bytes.resize(max_len, b' ');
+        fs::write(&exact_path, &exact_bytes).expect("write exact");
+        let parsed = read_active_json_bounded(&exact_path)
+            .expect("exact limit should succeed")
+            .expect("slot present");
+        assert_eq!(parsed.active_gguf, PathBuf::from("model.gguf"));
+
+        let over_path = dir.path().join("over.json");
+        exact_bytes.push(b' ');
+        fs::write(&over_path, &exact_bytes).expect("write over");
+        let err = read_active_json_bounded(&over_path).expect_err("over limit must fail");
+        assert!(err.to_string().contains("1 MiB"), "unexpected err: {err}");
+    }
+}
