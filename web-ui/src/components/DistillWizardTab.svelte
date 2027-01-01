@@ -10,6 +10,7 @@
     type CapturePruneOpPayload,
     type CapturePruneSummary,
     type DatasetFormat,
+    type DiscoveredPaths,
     type DistillOpPayload,
     type DistillProfileConfig,
     type DistillReport,
@@ -25,6 +26,7 @@
   import {
     DEFAULT_PROFILES,
     SUGGESTED_BASE_MODELS,
+    basenameOf,
     findProfile,
     formatWallDuration,
     isBuiltinOverridden,
@@ -40,6 +42,7 @@
     simpleMode = false,
     preflight = null,
     profiles = DEFAULT_PROFILES,
+    discovered = null,
     captureSummary,
     pruneSummary,
     distillReport,
@@ -57,6 +60,7 @@
     simpleMode?: boolean;
     preflight?: PreflightReport | null;
     profiles?: readonly DistillProfileConfig[];
+    discovered?: DiscoveredPaths | null;
     captureSummary: CaptureInspection | null;
     pruneSummary: CapturePruneSummary | null;
     distillReport: DistillReport | null;
@@ -281,6 +285,12 @@
     await onIngestDataset(payload);
   }
 
+  function appendPathLine(current: string, path: string): string {
+    const existing = splitPathLines(current);
+    if (existing.includes(path)) return current;
+    return existing.length === 0 ? path : `${existing.join("\n")}\n${path}`;
+  }
+
   function distillTone(status: DistillReport["status"]): "good" | "warn" | "bad" {
     if (status === "dry_run_ready" || status === "started" || status === "completed") return "good";
     if (status === "insufficient_yield" || status === "preempted") return "warn";
@@ -462,6 +472,21 @@
             placeholder="/path/to/moa-captures.jsonl"
           ></textarea>
         </label>
+        {#if discovered && discovered.capture_paths.length > 0}
+          <div class="chip-bar" aria-label="Detected capture files">
+            <span class="chip-label">Detected:</span>
+            {#each discovered.capture_paths.slice(0, 6) as path (path)}
+              <button
+                type="button"
+                class="chip"
+                title={path}
+                onclick={() => (distillCaptures = appendPathLine(distillCaptures, path))}
+              >
+                {basenameOf(path)}
+              </button>
+            {/each}
+          </div>
+        {/if}
 
         {#if simpleMode}
           <div class="customize-row">
@@ -557,6 +582,27 @@
                 placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
               />
             </label>
+          {/if}
+          {#if discovered && discovered.task_suite_paths.length > 0}
+            <div class="chip-bar" aria-label="Detected task suites">
+              <span class="chip-label">Detected suites:</span>
+              {#each discovered.task_suite_paths.slice(0, 6) as path (path)}
+                <button
+                  type="button"
+                  class="chip"
+                  title={path}
+                  onclick={() => {
+                    if (distillSource === "benchmark_tasks") {
+                      distillTasksPath = path;
+                    } else {
+                      distillHoldoutPath = path;
+                    }
+                  }}
+                >
+                  {basenameOf(path)}
+                </button>
+              {/each}
+            </div>
           {/if}
 
           <label class="chk">
@@ -681,6 +727,21 @@
           Capture JSONL path
           <input bind:value={hygienePath} placeholder="/path/to/moa-captures.jsonl" />
         </label>
+        {#if discovered && discovered.capture_paths.length > 0}
+          <div class="chip-bar" aria-label="Detected capture files for hygiene">
+            <span class="chip-label">Detected:</span>
+            {#each discovered.capture_paths.slice(0, 6) as path (path)}
+              <button
+                type="button"
+                class="chip"
+                title={path}
+                onclick={() => (hygienePath = path)}
+              >
+                {basenameOf(path)}
+              </button>
+            {/each}
+          </div>
+        {/if}
         <div class="field-row">
           <label>
             Max age in days (optional)
@@ -1071,5 +1132,29 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .chip-bar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip-label {
+    color: var(--md-muted);
+    font-size: 0.78rem;
+  }
+  .chip {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border);
+    border-radius: 999px;
+    color: var(--md-fg);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 3px 10px;
+  }
+  .chip:focus-visible {
+    outline: 2px solid var(--md-accent);
+    outline-offset: 2px;
   }
 </style>

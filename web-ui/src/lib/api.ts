@@ -489,6 +489,22 @@ export type DeleteProfileResponse = {
   readonly profiles: readonly DistillProfileConfig[];
 };
 
+export type DiscoveredPaths = {
+  readonly configured_capture_path?: string | null;
+  readonly capture_paths: readonly string[];
+  readonly eval_report_paths: readonly string[];
+  readonly task_suite_paths: readonly string[];
+};
+
+export type SetupWorkerPlan = {
+  readonly backend: string;
+  readonly venv_dir: string;
+  readonly venv_python: string;
+  readonly installer: string;
+  readonly packages: readonly string[];
+  readonly commands: readonly (readonly string[])[];
+};
+
 export type CapturePruneFormInput = {
   readonly path: string;
   readonly maxAgeDays: string;

@@ -15,7 +15,7 @@ use super::args::{
     CaptureInspectOpArgs, CapturePruneOpArgs, CompareOpArgs, DeleteProfileOpArgs, DistillOpArgs,
     EmptyArgs, ExportPlanOpArgs, GradeOpArgs, IngestDatasetOpArgs, JobIdOpArgs, JobLogsOpArgs,
     PlanJobOpArgs, PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs, RollbackOpArgs,
-    SaveProfileOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs,
+    SaveProfileOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs,
 };
 
 fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchemaBuilder {
@@ -70,7 +70,7 @@ fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchema
         .setting(
             config_setting("max_power_mw", config_integer())
                 .description(
-                    "Optional maximum Jetson INA3221 board power in milliwatts (0 disables, or 1000..=1000000) before deferring training admission.",
+                    "Optional maximum Jetson INA3221 board or desktop NVIDIA GPU power in milliwatts (0 disables, or 1000..=1000000) before deferring training admission.",
                 )
                 .default_value(&json!(0)),
         )
@@ -107,7 +107,7 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
 #[must_use]
 #[expect(
     clippy::too_many_lines,
-    reason = "declarative plugin manifest listing all 25 MCP/IPC operations"
+    reason = "declarative plugin manifest listing all 27 MCP/IPC operations"
 )]
 pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
     let schema = build_config_schema(plugin_name);
@@ -218,6 +218,14 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
         .item(operation::<DeleteProfileOpArgs>(
             "delete_profile",
             "Delete a custom profile or reset an overridden built-in profile back to factory defaults.",
+        ))
+        .item(operation::<EmptyArgs>(
+            "discover_paths",
+            "Discover local MoA capture JSONL files, evaluation report JSON files, and benchmark task suites under safe bounded roots.",
+        ))
+        .item(operation::<SetupWorkerOpArgs>(
+            "setup_worker",
+            "Bootstrap or inspect the managed isolated Python training virtual environment (CUDA or Apple Silicon MLX).",
         ))
         .build()
 }

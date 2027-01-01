@@ -338,10 +338,45 @@ pub fn probe_max_temp_celsius() -> Option<u32> {
     }
 }
 
-/// Probe instantaneous Jetson INA3221 board power draw in milliwatts, if available.
+fn parse_nvidia_power_watts_to_mw(stdout: &str) -> Option<u64> {
+    let mut total_mw: u64 = 0;
+    let mut found_any = false;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(watts) = trimmed.parse::<f64>() else {
+            continue;
+        };
+        if !watts.is_finite() || !(0.0..=5_000.0).contains(&watts) {
+            continue;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "watts is bounded to finite 0.0..=5000.0 so watts * 1000.0 fits safely in u64"
+        )]
+        let mw = (watts * 1_000.0).round() as u64;
+        total_mw = total_mw.saturating_add(mw);
+        found_any = true;
+    }
+    found_any.then_some(total_mw)
+}
+
+fn probe_nvidia_gpu_power_mw() -> Option<u64> {
+    let stdout = run_probe_stdout(
+        "nvidia-smi",
+        &["--query-gpu=power.draw", "--format=csv,noheader,nounits"],
+    )?;
+    parse_nvidia_power_watts_to_mw(&stdout)
+}
+
+/// Probe instantaneous Jetson INA3221 board power draw or desktop NVIDIA GPU power draw
+/// (`nvidia-smi --query-gpu=power.draw`) in milliwatts, if available.
 #[must_use]
 pub fn probe_board_power_mw() -> Option<u64> {
-    probe_jetson_ina3221_mw()
+    probe_jetson_ina3221_mw().or_else(probe_nvidia_gpu_power_mw)
 }
 
 /// Probe available free disk space in MiB for the filesystem containing `path`
@@ -719,11 +754,7 @@ pub fn run_preflight(mesh_llm_bin: &str, worker_python: &str) -> PreflightReport
     let jetson_tegra = Path::new("/etc/nv_tegra_release").is_file()
         || fs::read_to_string("/proc/device-tree/compatible")
             .is_ok_and(|c| c.contains("nvidia,tegra"));
-    let board_power_mw = if jetson_tegra {
-        probe_jetson_ina3221_mw()
-    } else {
-        None
-    };
+    let board_power_mw = probe_board_power_mw();
     let max_temp_celsius = probe_max_temp_celsius();
     let free_disk_mib = probe_free_disk_mib(&crate::paths::default_jobs_dir());
     let mut gpus = probe_nvidia_gpus(jetson_tegra, mem_total_mib, mem_available_mib);
@@ -836,6 +867,21 @@ mod tests {
         assert_eq!(parse_thermal_millidegrees("-1000"), None);
         assert_eq!(parse_thermal_millidegrees("250000"), None);
         assert_eq!(parse_thermal_millidegrees("not-a-number"), None);
+    }
+
+    #[test]
+    fn nvidia_power_watts_parser_sums_gpus_and_skips_unavailable_lines() {
+        assert_eq!(parse_nvidia_power_watts_to_mw("212.75\n"), Some(212_750));
+        assert_eq!(
+            parse_nvidia_power_watts_to_mw("110.5\n95.25\n"),
+            Some(205_750)
+        );
+        assert_eq!(
+            parse_nvidia_power_watts_to_mw("[N/A]\n42.0\n"),
+            Some(42_000)
+        );
+        assert_eq!(parse_nvidia_power_watts_to_mw("[Not Supported]\n"), None);
+        assert_eq!(parse_nvidia_power_watts_to_mw("-5.0\nNaN\n"), None);
     }
 
     #[cfg(unix)]

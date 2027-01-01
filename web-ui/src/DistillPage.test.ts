@@ -21,6 +21,8 @@ function makeMockHost(overrides: {
   ingest_dataset?: unknown;
   verify_bundle?: unknown;
   export_plan?: unknown;
+  discover_paths?: unknown;
+  setup_worker?: unknown;
 } = {}): { host: MeshPluginUiHost; calls: ToolCallRecord[]; toasts: unknown[] } {
   const calls: ToolCallRecord[] = [];
   const toasts: unknown[] = [];
@@ -47,6 +49,20 @@ function makeMockHost(overrides: {
     promote_job: { slot: rustContracts.slot_status_active },
     rollback: rustContracts.slot_status_active,
     list_profiles: { profiles: DEFAULT_PROFILES },
+    discover_paths: overrides.discover_paths ?? {
+      configured_capture_path: "/tmp/demo/moa-captures.jsonl",
+      capture_paths: ["/tmp/demo/moa-captures.jsonl"],
+      eval_report_paths: ["/tmp/demo/eval-base.json", "/tmp/demo/eval-tuned.json"],
+      task_suite_paths: ["benchmarks/gate0/prompts/exec_tasks.jsonl"],
+    },
+    setup_worker: overrides.setup_worker ?? {
+      backend: "cuda",
+      venv_dir: "/tmp/demo/worker-venv",
+      venv_python: "/tmp/demo/worker-venv/bin/python",
+      installer: "uv",
+      packages: ["torch", "peft"],
+      commands: [["uv", "venv", "/tmp/demo/worker-venv"]],
+    },
   };
 
   const host: MeshPluginUiHost = {
@@ -468,6 +484,109 @@ describe("DistillPage", () => {
       resolveCheck(rustContracts.check);
       await waitFor(() => {
         expect(screen.getByText("NVIDIA GeForce RTX 4090")).toBeInTheDocument();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("runs one-click setup_worker from SetupChecklist and refreshes preflight", async () => {
+    const missingCheck = {
+      ...rustContracts.check,
+      worker_deps: {
+        ...rustContracts.check.worker_deps,
+        ready_to_train: false,
+        missing_deps: ["torch", "peft"],
+      },
+    };
+    const { host, calls } = makeMockHost({ check: missingCheck });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Run Setup Worker" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Run Setup Worker" }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.tool === "setup_worker" &&
+            c.args.backend === "auto" &&
+            c.args.dry_run === false,
+        ),
+      ).toBe(true);
+    });
+    expect(screen.getByText("Worker environment ready")).toBeInTheDocument();
+    expect(calls.filter((c) => c.tool === "check").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("fills capture, task suite, and eval report paths from discover_paths chips", async () => {
+    const { host } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+
+    const quickDistill = screen.getByRole("region", { name: "One-shot distillation wizard" });
+    await fireEvent.click(within(quickDistill).getByRole("button", { name: "moa-captures.jsonl" }));
+    expect(within(quickDistill).getByLabelText(/Capture JSONL paths/)).toHaveValue(
+      "/tmp/demo/moa-captures.jsonl",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Evaluate & Gate/ }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Use eval-base.json as base report" }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Use eval-tuned.json as tuned report" }),
+    );
+    expect(screen.getByLabelText("Base report JSON path")).toHaveValue("/tmp/demo/eval-base.json");
+    expect(screen.getByLabelText("Tuned report JSON path")).toHaveValue(
+      "/tmp/demo/eval-tuned.json",
+    );
+  });
+
+  it("tolerates one transient periodic poll error silently and clears after recovery", async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = makeMockHost();
+      const origJson = host.network.json;
+      let failPolls = false;
+      (host.network as { json: MeshPluginUiHost["network"]["json"] }).json = vi.fn(
+        async (path: string, init?: RequestInit) => {
+          if (failPolls && path === "tools/status") {
+            throw new Error("Failed to fetch");
+          }
+          return origJson(path, init);
+        },
+      );
+
+      render(DistillPage, { props: { host, page: PAGE } });
+      await waitFor(() => {
+        expect(screen.getByText("NVIDIA GeForce RTX 4090")).toBeInTheDocument();
+      });
+
+      // 1st periodic failure is silently tolerated.
+      failPolls = true;
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(screen.queryByText("Connection interrupted")).not.toBeInTheDocument();
+      expect(screen.queryByText("Refresh failed")).not.toBeInTheDocument();
+
+      // 2nd consecutive periodic failure surfaces a soft warning banner.
+      await vi.advanceTimersByTimeAsync(3100);
+      await waitFor(() => {
+        expect(screen.getByText("Connection interrupted")).toBeInTheDocument();
+      });
+
+      // Next successful poll clears the warning banner automatically.
+      failPolls = false;
+      await vi.advanceTimersByTimeAsync(3100);
+      await waitFor(() => {
+        expect(screen.queryByText("Connection interrupted")).not.toBeInTheDocument();
       });
     } finally {
       vi.useRealTimers();
