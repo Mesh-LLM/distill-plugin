@@ -31,7 +31,6 @@
     findProfile,
     formatWallDuration,
     isBuiltinOverridden,
-    isMlxHost,
     isProfileCustomized,
     recommendProfile,
   } from "../lib/profiles";
@@ -93,7 +92,6 @@
   const recommendationReason = $derived(recommendProfile(preflight).reason);
   let selectedProfile = $derived<string>(recommendedProfileId);
   const activeProfileSpec = $derived(findProfile(profiles, selectedProfile));
-  const mlxHost = $derived(isMlxHost(preflight));
 
   // One-shot distill wizard state (profile-backed fields use writable $derived)
   let distillCaptures = $state("");
@@ -484,14 +482,6 @@
               Save Profile
             </button>
           </div>
-        </div>
-      {/if}
-
-      {#if mlxHost && distillRecipe === "sft-dpo-lora"}
-        <div class="inline-warn" role="status">
-          Apple Silicon MLX currently supports <code>sft-lora</code> only — select
-          <strong>Apple Silicon (MLX)</strong> or switch recipe to <code>sft-lora</code> before
-          launching training.
         </div>
       {/if}
 
@@ -1191,14 +1181,6 @@
   }
   .warn-text {
     color: var(--md-warn);
-  }
-  .inline-warn {
-    background: var(--md-panel);
-    border: 1px solid var(--md-warn);
-    border-radius: var(--md-radius);
-    color: var(--md-warn);
-    font-size: 0.85rem;
-    padding: 8px 12px;
   }
   .customize-row {
     display: flex;

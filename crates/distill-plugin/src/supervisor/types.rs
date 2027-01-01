@@ -119,6 +119,14 @@ pub enum PreemptPolicy {
     AllowConcurrent,
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires fn(&bool) -> bool"
+)]
+const fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 /// Snapshot of [`super::TrainerSupervisor`] state exposed via `status` and `plugin_status.v1`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SupervisorStatus {
@@ -151,12 +159,18 @@ pub struct SupervisorStatus {
     /// Configured minimum free disk headroom in GiB required on `output_dir` (`None` when disabled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_free_disk_gib: Option<u32>,
-    /// Configured maximum Jetson INA3221 board power in milliwatts before deferring training (`None` when disabled).
+    /// Configured maximum Jetson INA3221 board or desktop NVIDIA GPU power in milliwatts (`None` when disabled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_power_mw: Option<u64>,
     /// Configured default per-job wall-time ceiling in seconds (`None` when disabled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_wall_secs: Option<u64>,
+    /// Whether opt-in autonomous idle-GPU auto-distillation is enabled.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_distill_enabled: bool,
+    /// Summary of the most recent autonomous idle-GPU auto-distillation check or launch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_distill_last_status: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -177,6 +191,40 @@ pub(super) struct HostPluginSettings {
     pub(super) min_free_disk_gib: Option<u32>,
     pub(super) max_power_mw: Option<u64>,
     pub(super) max_wall_secs: Option<u64>,
+    pub(super) auto_distill_enabled: Option<bool>,
+    pub(super) auto_distill_capture_path: Option<String>,
+    pub(super) auto_distill_min_examples: Option<u32>,
+    pub(super) auto_distill_profile: Option<String>,
+    pub(super) auto_distill_cooldown_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct AutoDistillPolicy {
+    pub(super) enabled: bool,
+    pub(super) capture_path: Option<PathBuf>,
+    pub(super) min_examples: usize,
+    pub(super) profile: String,
+    pub(super) cooldown_secs: u64,
+    pub(super) last_attempt_unix_secs: Option<u64>,
+    pub(super) last_capture_stamp: Option<(u64, u64)>,
+    pub(super) last_status: Option<String>,
+    pub(super) in_flight: bool,
+}
+
+impl Default for AutoDistillPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            capture_path: None,
+            min_examples: 25,
+            profile: "edge".to_string(),
+            cooldown_secs: 3600,
+            last_attempt_unix_secs: None,
+            last_capture_stamp: None,
+            last_status: None,
+            in_flight: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -300,6 +348,7 @@ pub(super) struct SupervisorInner {
     pub(super) min_free_disk_gib: Option<u32>,
     pub(super) max_power_mw: Option<u64>,
     pub(super) max_wall_secs: Option<u64>,
+    pub(super) auto_distill: AutoDistillPolicy,
 }
 
 #[derive(Debug, Clone)]

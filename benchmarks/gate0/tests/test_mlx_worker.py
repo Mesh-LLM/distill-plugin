@@ -99,7 +99,8 @@ class MlxLoraWorkerTests(unittest.TestCase):
             )
 
             out_dir = root / "mlx-out"
-            calls = {"lora": 0, "fuse": 0}
+            calls = {"lora": 0, "dpo": 0, "fuse": 0}
+            fused_sources: list[Path] = []
 
             def _fake_lora(cfg_path: Path, *_args: Any, **_kwargs: Any) -> int:
                 calls["lora"] += 1
@@ -110,8 +111,19 @@ class MlxLoraWorkerTests(unittest.TestCase):
                 (ad_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
                 return 0
 
-            def _fake_fuse(_base: str, _ad: Path, fused_dir: Path) -> int:
+            def _fake_dpo(
+                *, dpo_adapter_dir: Path, pairs: list[dict[str, object]], **_kwargs: Any
+            ) -> int:
+                calls["dpo"] += 1
+                self.assertEqual(len(pairs), 1)
+                dpo_adapter_dir.mkdir(parents=True, exist_ok=True)
+                (dpo_adapter_dir / "adapters.safetensors").write_bytes(b"mlx-dpo-weights")
+                (dpo_adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+                return 0
+
+            def _fake_fuse(_base: str, ad_dir: Path, fused_dir: Path) -> int:
                 calls["fuse"] += 1
+                fused_sources.append(ad_dir)
                 fused_dir.mkdir(parents=True, exist_ok=True)
                 (fused_dir / "model.safetensors").write_bytes(b"fused-weights")
                 return 0
@@ -133,10 +145,12 @@ class MlxLoraWorkerTests(unittest.TestCase):
                 },
             }
 
+            dpo_out_dir = root / "mlx-dpo-out"
             dpo_envelope = {
                 "job_id": "mlx-job-dpo",
                 "spec": {
                     **envelope["spec"],
+                    "output_dir": str(dpo_out_dir),
                     "train_dpo_path": str(dpo_file),
                     "dpo_epochs": 1,
                 },
@@ -144,12 +158,39 @@ class MlxLoraWorkerTests(unittest.TestCase):
 
             with (
                 mock.patch.object(mod, "run_mlx_lora", side_effect=_fake_lora),
+                mock.patch.object(mod, "run_mlx_dpo", side_effect=_fake_dpo),
                 mock.patch.object(mod, "run_mlx_fuse", side_effect=_fake_fuse),
             ):
-                # MLX worker must reject Stage-2 DPO explicitly instead of faking chosen-only SFT.
-                with self.assertRaisesRegex(ValueError, "Stage-2 DPO"):
-                    mod.run_worker_job(dpo_envelope)
-                self.assertEqual(calls, {"lora": 0, "fuse": 0})
+                # Missing DPO file fails before launching SFT.
+                with self.assertRaises(FileNotFoundError):
+                    mod.run_worker_job(
+                        {
+                            **dpo_envelope,
+                            "spec": {
+                                **dpo_envelope["spec"],
+                                "train_dpo_path": str(root / "missing_dpo.jsonl"),
+                            },
+                        }
+                    )
+                self.assertEqual(calls, {"lora": 0, "dpo": 0, "fuse": 0})
+
+                # Stage-1 SFT -> Stage-2 DPO -> Fuse runs and records train_dpo_sha256.
+                mod.run_worker_job(dpo_envelope)
+                self.assertEqual(calls, {"lora": 1, "dpo": 1, "fuse": 1})
+                self.assertEqual(fused_sources[-1], dpo_out_dir / "dpo" / "adapter")
+                dpo_metrics = json.loads(
+                    (dpo_out_dir / "worker-metrics.json").read_text(encoding="utf-8")
+                )
+                self.assertIsNotNone(dpo_metrics["train_dpo_sha256"])
+
+                # Resuming completed SFT + DPO skips both stages via stage stamps.
+                mod.run_worker_job(dpo_envelope)
+                self.assertEqual(calls, {"lora": 1, "dpo": 1, "fuse": 2})
+
+                # Reset counters for SFT-only path checks below.
+                calls["lora"] = 0
+                calls["dpo"] = 0
+                calls["fuse"] = 0
 
                 # Pre-existing DPO output must remain intact if validation fails before SFT succeeds.
                 stale_dpo_adapter = out_dir / "dpo" / "adapter"
@@ -167,7 +208,7 @@ class MlxLoraWorkerTests(unittest.TestCase):
                 self.assertTrue((stale_dpo_adapter / "adapter_config.json").is_file())
 
                 mod.run_worker_job(envelope)
-                self.assertEqual(calls, {"lora": 1, "fuse": 1})
+                self.assertEqual(calls, {"lora": 1, "dpo": 0, "fuse": 1})
                 self.assertTrue(
                     (out_dir / "sft" / "adapter" / "adapter_model.safetensors").is_file()
                 )
@@ -175,11 +216,11 @@ class MlxLoraWorkerTests(unittest.TestCase):
 
                 # Resuming the preempted job skips completed SFT stage.
                 mod.run_worker_job(envelope)
-                self.assertEqual(calls, {"lora": 1, "fuse": 2})
+                self.assertEqual(calls, {"lora": 1, "dpo": 0, "fuse": 2})
 
                 # Different job_id invalidates stale stage stamps.
                 mod.run_worker_job({**envelope, "job_id": "mlx-job-2"})
-                self.assertEqual(calls, {"lora": 2, "fuse": 3})
+                self.assertEqual(calls, {"lora": 2, "dpo": 0, "fuse": 3})
 
             with mock.patch.object(sys, "stdin", io.StringIO("")):
                 self.assertEqual(mod.main(), 2)

@@ -55,6 +55,8 @@ fn sample_status() -> Value {
         min_free_disk_gib: Some(25),
         max_power_mw: Some(15_000),
         max_wall_secs: Some(3_600),
+        auto_distill_enabled: false,
+        auto_distill_last_status: None,
     };
     json!({
         "plugin_name": "mesh-distill",
@@ -84,6 +86,8 @@ fn sample_status_not_granted() -> Value {
         min_free_disk_gib: None,
         max_power_mw: None,
         max_wall_secs: None,
+        auto_distill_enabled: false,
+        auto_distill_last_status: None,
     };
     json!({
         "plugin_name": "mesh-distill",

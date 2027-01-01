@@ -1,17 +1,28 @@
 //! Idle-GPU auto-resume scheduler, worker stdout progress reader, and exit watcher tasks.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use distill_core::{JobError, JobId, JobPhase, JobProgress, JobRecord, JobStore};
+use distill_core::{
+    DraftRecovery, JobError, JobId, JobPhase, JobProgress, JobRecord, JobStore, PrepareOptions,
+    ProfileStore, VerificationMode, builtin_profile_config,
+};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::ChildStdout;
 
+use crate::distill_flow::{
+    DistillExecMode, DistillOptions, DistillRunMode, DistillSource, DistillStatus,
+    run_distill_async,
+};
+use crate::post_train::PostTrainOptions;
 use crate::worker_log::parse_worker_progress_line;
 use crate::worker_proc::is_recorded_worker_live;
 
 use super::TrainerSupervisor;
 use super::types::{ActiveProgressState, ObservationFreshness, PreemptPolicy, SupervisorError};
+
+const DEFAULT_AUTO_DISTILL_IDLE_WAIT: Duration = Duration::from_secs(60);
 
 impl TrainerSupervisor {
     pub(super) async fn schedule_auto_resume_if_idle(&self) {
@@ -19,7 +30,13 @@ impl TrainerSupervisor {
             let mut guard = self.inner.lock().await;
             let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
                 || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
-            match guard.auto_resume_cooldown {
+            let effective_delay = guard.auto_resume_cooldown.or_else(|| {
+                guard
+                    .auto_distill
+                    .enabled
+                    .then_some(DEFAULT_AUTO_DISTILL_IDLE_WAIT)
+            });
+            match effective_delay {
                 Some(delay)
                     if !guard.shutting_down
                         && observation_ready
@@ -209,88 +226,239 @@ impl TrainerSupervisor {
 
     async fn try_auto_resume_generation(&self, expected_gen: u64) {
         self.reconcile_unreaped_if_exited().await;
-        let (deferred_snapshot, supervisor_max_wall) = {
+        let (deferred_snapshot, supervisor_max_wall, should_resume, should_auto_distill) = {
             let guard = self.inner.lock().await;
             let observation_ready = guard.freshness != ObservationFreshness::AwaitingSnapshot
                 || guard.preempt_policy == PreemptPolicy::AllowConcurrent;
-            let eligible = !guard.shutting_down
+            let idle_eligible = !guard.shutting_down
                 && guard.auto_resume_generation == expected_gen
-                && guard.auto_resume_cooldown.is_some()
+                && (guard.auto_resume_cooldown.is_some() || guard.auto_distill.enabled)
                 && observation_ready
                 && guard.active_inferences.is_empty()
                 && guard.running.is_none()
                 && guard.unreaped_worker.is_none()
                 && guard.admitting.is_none()
                 && guard.finalizing.is_empty();
-            if !eligible {
+            if !idle_eligible {
                 return;
             }
-            (guard.auto_resume_deferred.clone(), guard.max_wall_secs)
+            (
+                guard.auto_resume_deferred.clone(),
+                guard.max_wall_secs,
+                guard.auto_resume_cooldown.is_some(),
+                guard.auto_distill.enabled,
+            )
         };
         let Ok(store) = self.open_store() else {
             return;
         };
-        let Some(records) =
-            Self::load_auto_resume_candidates(&store, &deferred_snapshot, supervisor_max_wall)
-                .await
-        else {
-            return;
-        };
-        let mut active_gen = expected_gen;
-        for rec in records {
-            match self.start_job_internal(&rec.id, Some(active_gen)).await {
-                Ok(_) => return,
-                Err(
-                    SupervisorError::ThermalThrottled { .. }
-                    | SupervisorError::PowerBudgetExceeded { .. },
-                ) => {
-                    tracing::info!(
-                        "deferring auto-resume of {} due to host-wide resource guardrail",
-                        rec.id
-                    );
-                    // `enforce_resource_guardrails` already released admission and rescheduled auto-resume.
-                    return;
-                }
-                Err(
-                    SupervisorError::InsufficientDisk { .. }
-                    | SupervisorError::WallTimeExhausted { .. }
-                    | SupervisorError::Job(JobError::OutputDirBusy { .. }),
-                ) => {
-                    tracing::info!(
-                        "skipping auto-resume of {} due to per-job guardrail/output-dir conflict; trying remaining candidates",
-                        rec.id
-                    );
-                    let Some(next_gen) = self.current_auto_resume_gen().await else {
+        if should_resume
+            && let Some(records) =
+                Self::load_auto_resume_candidates(&store, &deferred_snapshot, supervisor_max_wall)
+                    .await
+        {
+            let mut active_gen = expected_gen;
+            for rec in records {
+                match self.start_job_internal(&rec.id, Some(active_gen)).await {
+                    Ok(_) => return,
+                    Err(
+                        SupervisorError::ThermalThrottled { .. }
+                        | SupervisorError::PowerBudgetExceeded { .. },
+                    ) => {
+                        tracing::info!(
+                            "deferring auto-resume of {} due to host-wide resource guardrail",
+                            rec.id
+                        );
+                        // `enforce_resource_guardrails` already released admission and rescheduled auto-resume.
                         return;
-                    };
-                    active_gen = next_gen;
-                }
-                Err(
-                    SupervisorError::InvalidStartPhase { .. }
-                    | SupervisorError::Job(JobError::NotFound(_)),
-                ) => {}
-                Err(
-                    SupervisorError::WorkerSpawn { .. }
-                    | SupervisorError::Json(_)
-                    | SupervisorError::Job(
-                        JobError::InvalidSpec(_)
-                        | JobError::MismatchedId { .. }
-                        | JobError::RecordJson { .. },
-                    ),
-                ) => {
-                    tracing::warn!("deferring failed auto-resume candidate {}", rec.id);
-                    let Some(next_gen) = self.defer_auto_resume_candidate(&store, &rec).await
-                    else {
+                    }
+                    Err(
+                        SupervisorError::InsufficientDisk { .. }
+                        | SupervisorError::WallTimeExhausted { .. }
+                        | SupervisorError::Job(JobError::OutputDirBusy { .. }),
+                    ) => {
+                        tracing::info!(
+                            "skipping auto-resume of {} due to per-job guardrail/output-dir conflict; trying remaining candidates",
+                            rec.id
+                        );
+                        let Some(next_gen) = self.current_auto_resume_gen().await else {
+                            return;
+                        };
+                        active_gen = next_gen;
+                    }
+                    Err(
+                        SupervisorError::InvalidStartPhase { .. }
+                        | SupervisorError::Job(JobError::NotFound(_)),
+                    ) => {}
+                    Err(
+                        SupervisorError::WorkerSpawn { .. }
+                        | SupervisorError::Json(_)
+                        | SupervisorError::Job(
+                            JobError::InvalidSpec(_)
+                            | JobError::MismatchedId { .. }
+                            | JobError::RecordJson { .. },
+                        ),
+                    ) => {
+                        tracing::warn!("deferring failed auto-resume candidate {}", rec.id);
+                        let Some(next_gen) = self.defer_auto_resume_candidate(&store, &rec).await
+                        else {
+                            return;
+                        };
+                        active_gen = next_gen;
+                    }
+                    Err(err) => {
+                        tracing::debug!("auto-resume stopped on {}: {err}", rec.id);
                         return;
-                    };
-                    active_gen = next_gen;
-                }
-                Err(err) => {
-                    tracing::debug!("auto-resume stopped on {}: {err}", rec.id);
-                    return;
+                    }
                 }
             }
         }
+        if should_auto_distill {
+            self.try_auto_distill_once().await;
+        }
+    }
+
+    fn build_auto_distill_options(
+        &self,
+        capture_path: PathBuf,
+        profile_id: &str,
+        min_examples: usize,
+    ) -> DistillOptions {
+        let jobs_dir = self.jobs_dir();
+        let profile = ProfileStore::for_jobs_dir(&jobs_dir)
+            .get(profile_id)
+            .ok()
+            .unwrap_or_else(|| builtin_profile_config(distill_core::DistillProfile::Edge));
+        let work_dir = jobs_dir
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map_or_else(|| jobs_dir.join("auto-distill"), |p| p.join("auto-distill"));
+        DistillOptions {
+            captures: vec![capture_path],
+            source: DistillSource::OpenTraffic {
+                holdout_tasks: None,
+            },
+            prepare: PrepareOptions {
+                min_drafts: 2,
+                verification: VerificationMode::RequireScore { min_score: 100 },
+                draft_recovery: if profile.recover_verified_drafts {
+                    DraftRecovery::RecoverVerified
+                } else {
+                    DraftRecovery::Disabled
+                },
+                secret_policy: profile.secret_policy,
+                redact_emails: false,
+            },
+            work_dir,
+            base_model: profile.base_model,
+            base_model_revision: None,
+            recipe: Some(profile.recipe),
+            min_examples,
+            max_seq_len: profile.max_seq_len,
+            lora_r: profile.lora_r,
+            lora_alpha: profile.lora_alpha,
+            checkpoint_interval_steps: Some(profile.checkpoint_interval_steps),
+            max_wall_secs: Some(profile.max_wall_secs),
+            license: None,
+            post_train: PostTrainOptions {
+                export_gguf: profile.export_gguf,
+                ..PostTrainOptions::default()
+            },
+            run_mode: DistillRunMode::Execute,
+        }
+    }
+
+    async fn try_auto_distill_once(&self) {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let (capture_path, min_examples, profile_id, last_stamp) = {
+            let mut guard = self.inner.lock().await;
+            if !guard.auto_distill.enabled
+                || guard.auto_distill.in_flight
+                || guard.shutting_down
+                || !guard.active_inferences.is_empty()
+                || guard.running.is_some()
+                || guard.admitting.is_some()
+                || !guard.finalizing.is_empty()
+            {
+                return;
+            }
+            if let Some(last) = guard.auto_distill.last_attempt_unix_secs
+                && now_secs.saturating_sub(last) < guard.auto_distill.cooldown_secs
+            {
+                return;
+            }
+            let cap = guard.auto_distill.capture_path.clone().or_else(|| {
+                std::env::var("MESH_MOA_CAPTURE_PATH")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            });
+            let Some(capture_path) = cap else {
+                guard.auto_distill.last_status =
+                    Some("skipped: no capture path configured".to_string());
+                return;
+            };
+            guard.auto_distill.in_flight = true;
+            (
+                capture_path,
+                guard.auto_distill.min_examples,
+                guard.auto_distill.profile.clone(),
+                guard.auto_distill.last_capture_stamp,
+            )
+        };
+
+        let stamp = match std::fs::metadata(&capture_path) {
+            Ok(meta) if meta.is_file() => {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                (meta.len(), mtime)
+            }
+            _ => {
+                let mut guard = self.inner.lock().await;
+                guard.auto_distill.in_flight = false;
+                guard.auto_distill.last_attempt_unix_secs = Some(now_secs);
+                guard.auto_distill.last_status = Some(format!(
+                    "waiting: capture file not found ({})",
+                    capture_path.display()
+                ));
+                return;
+            }
+        };
+        if last_stamp == Some(stamp) {
+            let mut guard = self.inner.lock().await;
+            guard.auto_distill.in_flight = false;
+            guard.auto_distill.last_status = Some("idle: no new capture turns".to_string());
+            return;
+        }
+
+        let opts = self.build_auto_distill_options(capture_path, &profile_id, min_examples);
+        let outcome = run_distill_async(opts, self.clone(), DistillExecMode::StartDetached).await;
+        let mut guard = self.inner.lock().await;
+        guard.auto_distill.in_flight = false;
+        guard.auto_distill.last_attempt_unix_secs = Some(now_secs);
+        guard.auto_distill.last_capture_stamp = Some(stamp);
+        guard.auto_distill.last_status = Some(match outcome {
+            Ok(report) if report.status == DistillStatus::Started => {
+                let jid = report
+                    .job
+                    .as_ref()
+                    .map_or_else(|| "job".to_string(), |j| j.id.to_string());
+                format!("started {jid}")
+            }
+            Ok(report) => format!(
+                "{:?} ({}/{} verified)",
+                report.status, report.prepare_stats.kept_examples, report.min_examples
+            ),
+            Err(err) => format!("error: {err}"),
+        });
+        drop(guard);
+        self.status_notify.notify_waiters();
     }
 
     async fn defer_auto_resume_candidate(&self, store: &JobStore, rec: &JobRecord) -> Option<u64> {

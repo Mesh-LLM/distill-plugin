@@ -81,6 +81,40 @@ fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchema
                 )
                 .default_value(&json!(0)),
         )
+        .setting(
+            config_setting("auto_distill_enabled", config_boolean())
+                .description(
+                    "Opt-in autonomous idle-GPU distillation: automatically prepare and launch bounded open-traffic training when captures grow while GPU is idle.",
+                )
+                .default_value(&json!(false)),
+        )
+        .setting(
+            config_setting("auto_distill_capture_path", config_path())
+                .description(
+                    "Capture JSONL file watched by autonomous idle-GPU auto-distill (falls back to MESH_MOA_CAPTURE_PATH when unset).",
+                ),
+        )
+        .setting(
+            config_setting("auto_distill_min_examples", config_integer())
+                .description(
+                    "Minimum verified SFT examples required before autonomous auto-distill launches a job (1..=100000, default 25).",
+                )
+                .default_value(&json!(25)),
+        )
+        .setting(
+            config_setting("auto_distill_profile", config_string())
+                .description(
+                    "Hardware profile ID used by autonomous auto-distill (default `edge`).",
+                )
+                .default_value(&json!("edge")),
+        )
+        .setting(
+            config_setting("auto_distill_cooldown_secs", config_integer())
+                .description(
+                    "Minimum cooldown in seconds between autonomous auto-distill attempts (60..=604800, default 3600).",
+                )
+                .default_value(&json!(3600)),
+        )
 }
 
 fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {

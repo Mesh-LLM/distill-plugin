@@ -105,6 +105,22 @@ fn tool_on_path(bin: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+const WINDOWS_DEFAULT_CUDA_INDEX_URL: &str = "https://download.pytorch.org/whl/cu124";
+
+fn effective_torch_index_url(
+    explicit: Option<&str>,
+    backend: SetupBackend,
+    is_windows: bool,
+) -> Option<String> {
+    if let Some(url) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(url.to_string());
+    }
+    if is_windows && matches!(backend, SetupBackend::Cuda | SetupBackend::Auto) {
+        return Some(WINDOWS_DEFAULT_CUDA_INDEX_URL.to_string());
+    }
+    None
+}
+
 /// Build a deterministic [`SetupWorkerPlan`] without mutating the filesystem.
 #[must_use]
 pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) -> SetupWorkerPlan {
@@ -134,6 +150,12 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
 
     let venv_exists = venv_python.is_file() && venv_dir.join("pyvenv.cfg").is_file();
 
+    let effective_index = effective_torch_index_url(
+        opts.torch_index_url.as_deref(),
+        resolved_backend,
+        cfg!(windows),
+    );
+
     let (installer, commands) = if uv_available {
         let mut install_cmd = vec![
             "uv".to_string(),
@@ -142,13 +164,9 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
             "--python".to_string(),
             venv_python.display().to_string(),
         ];
-        if let Some(index) = opts
-            .torch_index_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
+        if let Some(index) = effective_index.as_deref() {
             install_cmd.push("--extra-index-url".to_string());
-            install_cmd.push(index.trim().to_string());
+            install_cmd.push(index.to_string());
         }
         install_cmd.extend(packages.iter().cloned());
         if venv_exists {
@@ -170,13 +188,9 @@ pub fn build_setup_worker_plan(opts: &SetupWorkerOptions, uv_available: bool) ->
             "install".to_string(),
             "--upgrade".to_string(),
         ];
-        if let Some(index) = opts
-            .torch_index_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
+        if let Some(index) = effective_index.as_deref() {
             install_cmd.push("--extra-index-url".to_string());
-            install_cmd.push(index.trim().to_string());
+            install_cmd.push(index.to_string());
         }
         install_cmd.extend(packages.iter().cloned());
         if venv_exists {
@@ -406,6 +420,31 @@ mod tests {
         assert!(
             std::fs::symlink_metadata(&dangling).is_ok(),
             "pre-existing dangling symlink must not be removed on failure"
+        );
+    }
+
+    #[test]
+    fn windows_cuda_defaults_to_cu124_torch_index_unless_overridden() {
+        assert_eq!(
+            effective_torch_index_url(None, SetupBackend::Cuda, true).as_deref(),
+            Some(WINDOWS_DEFAULT_CUDA_INDEX_URL)
+        );
+        assert_eq!(
+            effective_torch_index_url(None, SetupBackend::Cuda, false),
+            None
+        );
+        assert_eq!(
+            effective_torch_index_url(None, SetupBackend::Mlx, true),
+            None
+        );
+        assert_eq!(
+            effective_torch_index_url(
+                Some("https://download.pytorch.org/whl/cu126"),
+                SetupBackend::Cuda,
+                true
+            )
+            .as_deref(),
+            Some("https://download.pytorch.org/whl/cu126")
         );
     }
 }

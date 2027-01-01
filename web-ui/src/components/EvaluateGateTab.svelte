@@ -28,6 +28,9 @@
     onGrade: (payload: GradeOpPayload) => Promise<boolean>;
   } = $props();
 
+  type DiffFilter = "all" | "win" | "loss" | "tie";
+  let diffFilter = $state<DiffFilter>("all");
+
   // Compare form
   let baseReportPath = $state("");
   let tunedReportPath = $state("");
@@ -61,6 +64,17 @@
   const wltTotal = $derived(wlt ? wlt.wins + wlt.losses + wlt.ties : 0);
 
   const sliceEntries = $derived(verdict?.slices ? Object.entries(verdict.slices) : []);
+
+  const taskDiffs = $derived(compareResult?.task_diffs ?? []);
+  const filteredTaskDiffs = $derived(
+    diffFilter === "all" ? taskDiffs : taskDiffs.filter((d) => d.outcome === diffFilter),
+  );
+  const diffCounts = $derived({
+    all: taskDiffs.length,
+    win: taskDiffs.filter((d) => d.outcome === "win").length,
+    loss: taskDiffs.filter((d) => d.outcome === "loss").length,
+    tie: taskDiffs.filter((d) => d.outcome === "tie").length,
+  });
 
   const gradeSplitEntries = $derived(gradeResult ? Object.entries(gradeResult) : []);
 
@@ -350,6 +364,96 @@
           </table>
         </div>
       {/if}
+
+      {#if taskDiffs.length > 0}
+        <div class="diff-section" aria-label="Task-by-task Base vs Tuned diff">
+          <div class="panel-hdr">
+            <span class="k">Task-by-Task Base vs. Tuned Diff</span>
+            <div class="chip-bar" role="group" aria-label="Filter task diffs">
+              <button
+                type="button"
+                class={["chip", diffFilter === "all" && "active"]}
+                aria-pressed={diffFilter === "all"}
+                onclick={() => (diffFilter = "all")}
+              >
+                All ({diffCounts.all})
+              </button>
+              <button
+                type="button"
+                class={["chip", diffFilter === "win" && "active"]}
+                aria-pressed={diffFilter === "win"}
+                onclick={() => (diffFilter = "win")}
+              >
+                Improved ({diffCounts.win})
+              </button>
+              <button
+                type="button"
+                class={["chip", diffFilter === "loss" && "active"]}
+                aria-pressed={diffFilter === "loss"}
+                onclick={() => (diffFilter = "loss")}
+              >
+                Regressed ({diffCounts.loss})
+              </button>
+              <button
+                type="button"
+                class={["chip", diffFilter === "tie" && "active"]}
+                aria-pressed={diffFilter === "tie"}
+                onclick={() => (diffFilter = "tie")}
+              >
+                Tied ({diffCounts.tie})
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Slice</th>
+                  <th>Outcome</th>
+                  <th>Score (Base → Tuned)</th>
+                  <th>Reasoning (/60)</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each filteredTaskDiffs as row (row.task_id)}
+                  <tr>
+                    <td><code>{row.task_id}</code></td>
+                    <td><code>{row.slice ?? "—"}</code></td>
+                    <td>
+                      <span
+                        class={[
+                          "pill",
+                          row.outcome === "win" && "good",
+                          row.outcome === "loss" && "bad",
+                        ]}
+                      >
+                        {row.outcome.toUpperCase()}
+                      </span>
+                    </td>
+                    <td>
+                      {row.base_score} → {row.tuned_score}
+                      ({row.score_delta >= 0 ? `+${row.score_delta}` : row.score_delta})
+                    </td>
+                    <td>{row.base_reasoning} → {row.tuned_reasoning}</td>
+                    <td class="muted">
+                      {#if row.tuned_reasons && row.tuned_reasons.length > 0}
+                        {row.tuned_reasons.join("; ")}
+                      {:else if row.base_reasons && row.base_reasons.length > 0}
+                        Fixed: {row.base_reasons.join("; ")}
+                      {:else}
+                        —
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {/if}
     </section>
   {/if}
 
@@ -495,6 +599,16 @@
     font: inherit;
     font-size: 0.78rem;
     padding: 2px 9px;
+  }
+  .chip.active {
+    background: var(--md-accent);
+    border-color: var(--md-accent);
+    color: var(--md-accent-ink);
+    font-weight: 600;
+  }
+  .diff-section {
+    display: grid;
+    gap: 8px;
   }
   .row-actions,
   .gate-pills {

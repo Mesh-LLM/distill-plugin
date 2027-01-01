@@ -22,6 +22,7 @@
   const needsWorkerDeps = $derived(
     preflight !== null && !preflight.worker_deps.ready_to_train,
   );
+  const cpuOnlyHost = $derived(preflight !== null && preflight.gpus.length === 0);
   const pluginName = $derived(status?.plugin_name ?? "mesh-distill");
   const observationLine = "allow_inference_observation = true";
   const observationStanza = $derived(
@@ -71,10 +72,21 @@
       {#if needsWorkerDeps}
         <div class="item">
           <div class="item-body">
-            <strong>Install isolated Python training worker</strong>
+            <strong>
+              {cpuOnlyHost
+                ? "No local CUDA or Apple Silicon GPU detected (CPU-only workstation)"
+                : "Install isolated Python training worker"}
+            </strong>
             <p>
-              Missing packages: <code>{missingDeps.join(", ") || "training dependencies"}</code>.
-              Bootstrap the managed worker venv with:
+              {#if cpuOnlyHost}
+                Capture inspection/pruning, dataset verification, live endpoint grading, Go/No-Go
+                comparison, and slot promotion all work on CPU. Local LoRA/DPO training requires an
+                NVIDIA CUDA or Apple Silicon GPU (missing packages:
+                <code>{missingDeps.join(", ") || "training dependencies"}</code>).
+              {:else}
+                Missing packages: <code>{missingDeps.join(", ") || "training dependencies"}</code>.
+                Bootstrap the managed worker venv with:
+              {/if}
             </p>
             <pre class="snippet">{setupWorkerCmd}</pre>
           </div>
