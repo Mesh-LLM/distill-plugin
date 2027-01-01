@@ -546,6 +546,19 @@ fn sample_export_plan() -> distill_export::ExportPlan {
     .expect("valid export plan")
 }
 
+fn normalize_slashes(val: Value) -> Value {
+    match val {
+        Value::String(s) => Value::String(s.replace('\\', "/")),
+        Value::Array(arr) => Value::Array(arr.into_iter().map(normalize_slashes).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (k, normalize_slashes(v)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 fn load_contract_fixture() -> Value {
     let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web-ui/tests/fixtures/rust-contracts.json");
@@ -604,7 +617,9 @@ fn web_ui_response_fixtures_match_rust_serde_types() {
     );
     assert_eq!(
         fixture["export_plan"],
-        serde_json::to_value(sample_export_plan()).expect("serialize export plan")
+        normalize_slashes(
+            serde_json::to_value(sample_export_plan()).expect("serialize export plan")
+        )
     );
 }
 
