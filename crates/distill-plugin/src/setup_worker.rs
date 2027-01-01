@@ -363,6 +363,7 @@ fn execute_setup_worker_with_uv(
             );
         }
     }
+    crate::hw_probe::invalidate_worker_deps_cache();
     Ok(plan)
 }
 
