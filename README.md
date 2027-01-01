@@ -29,7 +29,8 @@ Evaluated end-to-end through **unmodified `mesh-llm serve`** (`Q4_K_M`, `2.53 Gi
   - `crates/distill-core`: `#3298` `moa-turns.jsonl` ingestion (both benchmark-suite and `--open-traffic` modes), pure-Rust direct consented JSONL normalization (`ingest`: `chat`/`tools`/`completions`/`text` with train/val/test SHA-256s), deterministic credential/secret redaction (`--secret-policy redact|drop|off`, optional `--redact-emails`), writer-coordinated `capture inspect` / `capture prune`, typed recipes (`sft-lora`, `sft-dpo-lora`), `--recover-verified-drafts` (`+58%` verified yield in Gate 0), `#3298` worker-draft DPO preference mining, closed-world prompt leak guard, and atomic (`temp + fsync + rename`) restart-safe `JobStore`.
   - `crates/distill-verify`: In-memory read-only SQLite execution grader (`rusqlite`, `PRAGMA query_only = ON`), sandboxed `jq` runner, CLI regex & plain-text control graders, open-traffic JSON-Schema / `OpenAI` `tools` / multi-draft consensus verifier, and pre-registered `#2575` `GO / NO-GO` gate.
   - `crates/distill-export`: `skippy-quantize` and `llama.cpp` GGUF export plans, pure-Rust immutable `#1923` `bundle-manifest.json` assembly (model/tokenizer/data hashes, trainer versions, peak memory/temp/power telemetry, licenses), gate-enforced atomic `promote` / `rollback` / `slot status` SHA-256 inspection, and host-path-free Hugging Face Dataset/Model staging.
-  - `crates/distill-plugin`: Dual-mode standalone `mesh-distill` CLI and native Mesh-LLM v3 plugin (`model-trainer.v1`) with optional post-training `ExportingGguf -> EvaluatingGate -> Promoted` automation, `job promote`, bounded per-job `job logs`, and pure-Rust thermal (`max_temp_celsius`), free-disk (`min_free_disk_gib`), board-power (`max_power_mw`), and wall-time (`max_wall_secs`) admission/watchdog guardrails.
+  - `crates/distill-plugin`: Dual-mode standalone `mesh-distill` CLI and native Mesh-LLM v3 plugin (`model-trainer.v1`) with optional post-training `ExportingGguf -> EvaluatingGate -> Promoted` automation, `job promote`, `job delete`, bounded per-job `job logs`, and pure-Rust thermal (`max_temp_celsius`), free-disk (`min_free_disk_gib`), board-power (`max_power_mw`), and wall-time (`max_wall_secs`) admission/watchdog guardrails.
+  - `web-ui/` (`bundle/register-mesh-plugin-ui.js`): Svelte 5 Mesh-LLM Console workbench (**Jobs** with inline Inspector/loss sparkline/safe delete, **Evaluate & Gate**, **Distill & Data** one-shot wizard + capture hygiene + dataset ingest, **Model Slot**, and Settings **Guardrails**) using native host chrome and live `--color-*` theming.
 - **Instant Inference Preemption, Idle Auto-Resume & Multi-Backend Workers (`CUDA` + Apple Silicon `MLX`):**
   - Subscribes to Mesh-LLM's `local_inference_observation.v1` stream.
   - Spawns GPU training (`workers/cuda-qlora/worker.py` on Linux/Windows CUDA, or `workers/mlx-lora/worker.py` on `macos-aarch64` Apple Silicon unified memory) inside a dedicated process group. The instant local inference begins, `TrainerSupervisor` terminates the worker group and reaps it synchronously so the OS kernel reclaims **100%** of VRAM / Metal unified memory (`JobPhase::Preempted`), then automatically resumes `Preempted` jobs once inference stays quiet for `auto_resume_idle_secs`.
@@ -52,7 +53,7 @@ mesh-distill setup-worker      # installs CUDA (torch/peft/trl/bitsandbytes) or 
 mesh-distill init-config       # prints [[plugin]] with allow_inference_observation = true & XDG jobs_dir
 ```
 
-Example `~/.mesh-llm/config.toml` stanza (all `21` plugin operations — `status`, `check`, `prepare`, `ingest_dataset`, `capture_inspect`, `capture_prune`, `plan_job`, `job_status`, `list_jobs`, `run_job`, `cancel_job`, `job_logs`, `promote_job`, `compare`, `grade`, `export_plan`, `promote`, `rollback`, `slot_status`, `verify_bundle`, `distill` — are then callable via `mesh-llm plugins call mesh-distill <op>`, and live state including `job_counts`, `promoted_slot`, `board_temp_celsius`, and resource guardrails is published to `GET /api/status` via `plugin_status.v1`):
+Example `~/.mesh-llm/config.toml` stanza (all `22` plugin operations — `status`, `check`, `prepare`, `ingest_dataset`, `capture_inspect`, `capture_prune`, `plan_job`, `job_status`, `list_jobs`, `run_job`, `cancel_job`, `delete_job`, `job_logs`, `promote_job`, `compare`, `grade`, `export_plan`, `promote`, `rollback`, `slot_status`, `verify_bundle`, `distill` — are then callable via `mesh-llm plugins call mesh-distill <op>`, the Distillation Console UI is served automatically at `/plugins/mesh-distill/jobs`, and live state including `job_counts`, `promoted_slot`, `board_temp_celsius`, and resource guardrails is published to `GET /api/status` via `plugin_status.v1`):
 
 ```toml
 [[plugin]]
@@ -128,6 +129,7 @@ mesh-distill job promote <job-id> \
 mesh-distill slot status
 mesh-distill bundle verify artifacts/v41
 mesh-distill job logs <job-id> --lines 100
+mesh-distill job delete <job-id>   # removes non-active job record while preserving output_dir
 
 # Or run the whole capture -> yield gate -> train -> export -> bundle verify loop in one command:
 mesh-distill distill \
@@ -146,7 +148,7 @@ mesh-distill distill \
 
 ## Release & Verify
 
-Update and commit matching versions in both `Cargo.toml` and `plugin.toml` before creating a `v*` tag (the release workflow rejects tags whose version does not match both manifests), then push the tag (or dispatch the Release workflow from the tagged commit) to build, test, and publish archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64`), and Windows (`x86_64`, `aarch64`). Each release carries a consolidated `SHA256SUMS` file covering all archives and GitHub build-provenance attestations:
+Update and commit matching versions in `Cargo.toml`, `plugin.toml`, and `web-ui/package.json` (`cargo xtask bump <X.Y.Z>`) before creating a `v*` tag (the release workflow rejects tags whose version does not match all three manifests or whose committed Web UI bundle differs from `npm run build`), then push the tag (or dispatch the Release workflow from the tagged commit) to build, test, and publish archives for Linux (`x86_64`, `aarch64`), macOS (`aarch64`), and Windows (`x86_64`, `aarch64`). Each release carries a consolidated `SHA256SUMS` file covering all archives and GitHub build-provenance attestations:
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
@@ -163,6 +165,7 @@ Requires a standard Rust stable toolchain (`cargo`), plus Python 3.11+ and `jq` 
 cargo build --locked --release
 cargo test --workspace --locked
 cargo xtask preflight
+(cd web-ui && npm ci && npm run check && npm test && npm run build)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks, conventions, and pull request guidelines.

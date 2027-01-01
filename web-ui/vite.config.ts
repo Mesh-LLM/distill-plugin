@@ -17,7 +17,7 @@ export default defineConfig({
       formats: ["es"],
       fileName: () => "register-mesh-plugin-ui.js",
     },
-    minify: "esbuild",
+    minify: true,
     sourcemap: false,
   },
 });

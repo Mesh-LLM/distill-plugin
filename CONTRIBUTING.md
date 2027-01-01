@@ -6,6 +6,7 @@ This project is active `v0.x` work in progress (see [Mesh-LLM/mesh-llm#2575](htt
 
 - Rust stable (`edition = "2024"`) with `rustfmt` and `clippy`.
 - Python 3.11+ (CI tests on 3.12) and `jq` on `PATH` for the execution-verified Python and `jq` grader tests (SQLite is compiled in via bundled `rusqlite`).
+- Node.js 22+ (for `web-ui/` changes).
 - Optional: `nix develop` provides the pinned Rust, `cargo-deny`, Python, and `jq` toolchain.
 
 ## Local checks before opening a PR
@@ -18,7 +19,7 @@ cargo test --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked
 ```
 
-`cargo xtask preflight` checks `Cargo.toml`/`plugin.toml` version sync (`check-versions`), the 2,000 LoC file cap (`check-loc`), `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `ruff` (when installed), and `cargo deny --locked check` (when installed).
+`cargo xtask preflight` checks `Cargo.toml`/`plugin.toml`/`web-ui/package.json` version sync (`check-versions`), the 2,000 LoC file cap (`check-loc`), `cargo fmt`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `ruff` (when installed), and `cargo deny --locked check` (when installed).
 
 If you touch benchmark suites or verifiers, verify the reference solutions:
 
@@ -44,19 +45,31 @@ MYPYPATH=benchmarks/gate0/src mypy --strict --ignore-missing-imports --python-ve
 PYTHONPATH=benchmarks/gate0/src python -m unittest discover -s benchmarks/gate0/tests -v
 ```
 
+If you touch `web-ui/`, run the Web UI checks and commit the rebuilt bundle:
+
+```bash
+cd web-ui
+npm ci
+npm audit --audit-level=high
+npm run check
+npm test
+npm run build
+```
+
 ## CI / GitHub Actions
 
 Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 | Job | What it checks | Local command |
 | --- | --- | --- |
-| `Rust` (Linux x86_64/ARM64, macOS ARM64, Windows x64/ARM64) | `fmt`, `clippy -D warnings`, `test`, `build`, plus `cargo-deny`, `check-versions`, `check-loc`, `cargo doc -D warnings`, and `verify-suite` on Linux | `cargo xtask preflight && cargo test --workspace --locked && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked` |
+| `Rust` (Linux x86_64/ARM64, macOS ARM64, Windows x64/ARM64) | `fmt` (Linux), `clippy -D warnings`, `test`, plus `cargo-deny`, `check-versions`, `check-loc`, `cargo doc -D warnings`, and `verify-suite` on Linux | `cargo xtask preflight && cargo test --workspace --locked && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked` |
 | `Python` | `ruff check`, `ruff format --check`, `pyright`, `mypy`, `unittest` | See Python commands above |
+| `Web UI (Svelte)` | `npm ci`, `npm audit --audit-level=high`, `svelte-check`, `check-ui-tokens.mjs`, Vitest, `npm run build`, and `git diff --exit-code bundle/register-mesh-plugin-ui.js` | See Web UI commands above |
 
 ## Code and schema conventions
 
 - **Workspace lints ([`Cargo.toml`](Cargo.toml)):** `clippy::pedantic`, `missing_docs`, `unreachable_pub`, `unwrap_used`, `undocumented_unsafe_blocks`, and `allow_attributes` are enforced with `-D warnings` in CI. Avoid `.unwrap()` outside tests, use `#[expect(..., reason = "...")]` instead of `#[allow(...)]`, and document every `unsafe` block with a `// SAFETY:` comment.
-- **File size cap:** Tracked Rust and Python source files under `crates/`, `xtask/`, `workers/`, and `benchmarks/gate0/{src,tests}/` must stay at or below 2,000 lines (`cargo xtask check-loc`).
+- **File size cap:** Tracked Rust, Python, and Web UI source files under `crates/`, `xtask/`, `workers/`, `benchmarks/gate0/{src,tests}/`, and `web-ui/src/` must stay at or below 2,000 lines (`cargo xtask check-loc`).
 - **Report backward compatibility:** Keep serialized evaluation report types (`EvalReport`, `SplitSummary`, `GradedTaskResult`, `GoNoGoVerdict`) backward-compatible with published eval JSON reports (for example via `#[serde(default)]`).
 - **Dependencies:** New crates must satisfy [`deny.toml`](deny.toml) (licenses and advisories).
 - **External issue/PR links:** Reference other repositories as `Owner/repo#N` prefixed with `upstream:` or `tracking:` rather than GitHub closing keywords, so squash-merges do not auto-close upstream issues.
