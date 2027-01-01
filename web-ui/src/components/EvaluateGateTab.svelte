@@ -137,7 +137,7 @@
         <div class="field-row">
           <label>
             Endpoint base URL
-            <input bind:value={gradeBaseUrl} placeholder="http://127.0.0.1:9337/v1" />
+            <input type="url" bind:value={gradeBaseUrl} placeholder="http://127.0.0.1:9337/v1" />
           </label>
           <label>
             Model ID

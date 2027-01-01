@@ -8,9 +8,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use distill_core::{
-    DraftRecovery, IngestOptions, JobId, JobPhase, JobSpec, JobStore, PrepareOptions, SchemaMode,
-    Split, TaskSpec, VerificationMode, inspect_capture_file, load_tasks,
-    normalize_consented_dataset, prepare_dataset, prepare_open_traffic_dataset, prune_capture_file,
+    DistillProfileConfig, DraftRecovery, IngestOptions, JobId, JobPhase, JobSpec, JobStore,
+    PrepareOptions, ProfileStore, SchemaMode, Split, TaskSpec, VerificationMode,
+    inspect_capture_file, load_tasks, normalize_consented_dataset, prepare_dataset,
+    prepare_open_traffic_dataset, prune_capture_file,
 };
 use distill_export::{
     BundleVerifyStatus, DatasetStageSpec, ExportBackend, ModelStageSpec, build_export_plan,
@@ -26,7 +27,7 @@ use serde_json::json;
 use tracing_subscriber::EnvFilter;
 
 use mesh_distill::cli::{
-    BundleCmd, CaptureCmd, Cli, Command, DistillArgs, JobCmd, SlotCmd, StageHfCmd,
+    BundleCmd, CaptureCmd, Cli, Command, DistillArgs, JobCmd, ProfileCmd, SlotCmd, StageHfCmd,
 };
 use mesh_distill::distill_flow::{
     DistillExecMode, DistillOptions, DistillRunMode, DistillStatus,
@@ -492,19 +493,42 @@ fn cmd_job_plan(
     plugin_args: &mesh_distill::cli::PluginArgs,
     args: mesh_distill::cli::JobPlanArgs,
 ) -> Result<()> {
-    let mut spec = JobSpec::new(args.base_model, args.train_sft, args.output_dir);
+    let prof = args
+        .profile
+        .as_deref()
+        .map(|id| ProfileStore::for_jobs_dir(&plugin_args.resolved_jobs_dir()).get(id))
+        .transpose()?;
+    let base_model = args.base_model.unwrap_or_else(|| {
+        prof.as_ref()
+            .map_or("Qwen/Qwen3-4B", |p| p.base_model.as_str())
+            .to_string()
+    });
+    let export_gguf = args.export_gguf || prof.as_ref().is_some_and(|p| p.export_gguf);
+    let mut spec = JobSpec::new(base_model, args.train_sft, args.output_dir);
     spec.base_model_revision = args.base_model_revision;
-    spec.recipe = args.recipe;
+    spec.recipe = args.recipe.or_else(|| prof.as_ref().map(|p| p.recipe));
     spec.val_sft_path = args.val_sft;
     spec.train_dpo_path = args.train_dpo;
-    spec.max_seq_len = args.max_seq_len;
-    spec.lora_r = args.lora_r;
-    spec.lora_alpha = args.lora_alpha;
-    spec.checkpoint_interval_steps = args.checkpoint_interval_steps;
-    spec.max_wall_secs = args.max_wall_secs;
+    spec.max_seq_len = args.max_seq_len.unwrap_or_else(|| {
+        prof.as_ref()
+            .map_or(JobSpec::DEFAULT_MAX_SEQ_LEN, |p| p.max_seq_len)
+    });
+    spec.lora_r = args
+        .lora_r
+        .unwrap_or_else(|| prof.as_ref().map_or(JobSpec::DEFAULT_LORA_R, |p| p.lora_r));
+    spec.lora_alpha = args.lora_alpha.unwrap_or_else(|| {
+        prof.as_ref()
+            .map_or(JobSpec::DEFAULT_LORA_ALPHA, |p| p.lora_alpha)
+    });
+    spec.checkpoint_interval_steps = args
+        .checkpoint_interval_steps
+        .or_else(|| prof.as_ref().map(|p| p.checkpoint_interval_steps));
+    spec.max_wall_secs = args
+        .max_wall_secs
+        .or_else(|| prof.as_ref().map(|p| p.max_wall_secs));
     spec.license = args.license;
     spec.post_train = build_post_train_pipeline(PostTrainOptions {
-        export_gguf: args.export_gguf,
+        export_gguf,
         skippy_quantize_bin: args.skippy_quantize,
         promote_base_report: args.promote_base_report,
         promote_tuned_report: args.promote_tuned_report,
@@ -719,6 +743,7 @@ fn dispatch_artifact_or_job_command(
         },
         Command::StageHf { target } => cmd_stage_hf(*target),
         Command::Job { action } => run_job_cli(&plugin_args, action),
+        Command::Profile { action } => run_profile_cli(&plugin_args, action),
         Command::Distill(args) => run_standalone_distill(&plugin_args, *args),
         Command::Plugin => run_async_plugin(plugin_args),
         _ => unreachable!("handled by dispatch_command"),
@@ -887,13 +912,75 @@ async fn build_standalone_supervisor_deferred(
     configure_standalone_supervisor(sup, plugin_args).await
 }
 
-fn run_standalone_distill(
+fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileCmd) -> Result<()> {
+    let store = ProfileStore::for_jobs_dir(&plugin_args.resolved_jobs_dir());
+    match action {
+        ProfileCmd::List => {
+            let profiles = store.list()?;
+            println!("{}", serde_json::to_string_pretty(&profiles)?);
+            Ok(())
+        }
+        ProfileCmd::Save {
+            id,
+            label,
+            hardware_hint,
+            base_model,
+            recipe,
+            secret_policy,
+            no_recover_verified_drafts,
+            min_examples,
+            max_seq_len,
+            lora_r,
+            lora_alpha,
+            checkpoint_interval_steps,
+            max_wall_secs,
+            quant_type,
+            no_export_gguf,
+        } => {
+            let cfg = DistillProfileConfig {
+                label: label.unwrap_or_else(|| id.clone()),
+                id,
+                hardware_hint,
+                builtin: false,
+                base_model,
+                recipe,
+                secret_policy,
+                recover_verified_drafts: !no_recover_verified_drafts,
+                min_examples,
+                max_seq_len,
+                lora_r,
+                lora_alpha,
+                checkpoint_interval_steps,
+                max_wall_secs,
+                quant_type,
+                export_gguf: !no_export_gguf,
+            };
+            let saved = store.save(cfg)?;
+            println!("{}", serde_json::to_string_pretty(&saved)?);
+            Ok(())
+        }
+        ProfileCmd::Delete { id } => {
+            let outcome = store.delete(&id)?;
+            println!("{}", serde_json::to_string_pretty(&outcome)?);
+            Ok(())
+        }
+    }
+}
+
+fn build_standalone_distill_options(
     plugin_args: &mesh_distill::cli::PluginArgs,
     args: DistillArgs,
-) -> Result<()> {
-    let json_out = args.json;
+) -> Result<DistillOptions> {
+    let prof = args
+        .profile
+        .as_deref()
+        .map(|id| ProfileStore::for_jobs_dir(&plugin_args.resolved_jobs_dir()).get(id))
+        .transpose()?;
     let source = resolve_distill_source(args.open_traffic, args.tasks, args.holdout_tasks)?;
-    let opts = DistillOptions {
+    let recover_verified_drafts =
+        args.recover_verified_drafts || prof.as_ref().is_some_and(|p| p.recover_verified_drafts);
+    let export_gguf = args.export_gguf || prof.as_ref().is_some_and(|p| p.export_gguf);
+    Ok(DistillOptions {
         captures: args.captures,
         source,
         prepare: PrepareOptions {
@@ -905,7 +992,7 @@ fn run_standalone_distill(
                     min_score: args.min_score,
                 }
             },
-            draft_recovery: if args.recover_verified_drafts {
+            draft_recovery: if recover_verified_drafts {
                 DraftRecovery::RecoverVerified
             } else {
                 DraftRecovery::Disabled
@@ -914,18 +1001,34 @@ fn run_standalone_distill(
             redact_emails: args.redact_emails,
         },
         work_dir: args.work_dir,
-        base_model: args.base_model,
+        base_model: args.base_model.unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or("Qwen/Qwen3-4B", |p| p.base_model.as_str())
+                .to_string()
+        }),
         base_model_revision: args.base_model_revision,
-        recipe: args.recipe,
+        recipe: args.recipe.or_else(|| prof.as_ref().map(|p| p.recipe)),
         min_examples: args.min_examples as usize,
-        max_seq_len: args.max_seq_len,
-        lora_r: args.lora_r,
-        lora_alpha: args.lora_alpha,
-        checkpoint_interval_steps: args.checkpoint_interval_steps,
-        max_wall_secs: args.max_wall_secs,
+        max_seq_len: args.max_seq_len.unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or(JobSpec::DEFAULT_MAX_SEQ_LEN, |p| p.max_seq_len)
+        }),
+        lora_r: args
+            .lora_r
+            .unwrap_or_else(|| prof.as_ref().map_or(JobSpec::DEFAULT_LORA_R, |p| p.lora_r)),
+        lora_alpha: args.lora_alpha.unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or(JobSpec::DEFAULT_LORA_ALPHA, |p| p.lora_alpha)
+        }),
+        checkpoint_interval_steps: args
+            .checkpoint_interval_steps
+            .or_else(|| prof.as_ref().map(|p| p.checkpoint_interval_steps)),
+        max_wall_secs: args
+            .max_wall_secs
+            .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
         license: args.license,
         post_train: PostTrainOptions {
-            export_gguf: args.export_gguf,
+            export_gguf,
             skippy_quantize_bin: args.skippy_quantize,
             promote_base_report: args.promote_base_report,
             promote_tuned_report: args.promote_tuned_report,
@@ -945,7 +1048,15 @@ fn run_standalone_distill(
         } else {
             DistillRunMode::Execute
         },
-    };
+    })
+}
+
+fn run_standalone_distill(
+    plugin_args: &mesh_distill::cli::PluginArgs,
+    args: DistillArgs,
+) -> Result<()> {
+    let json_out = args.json;
+    let opts = build_standalone_distill_options(plugin_args, args)?;
     let report = if opts.run_mode == DistillRunMode::DryRun {
         preview_distill_dry_run_for_worker(&opts, &plugin_args.worker_script)?
     } else {

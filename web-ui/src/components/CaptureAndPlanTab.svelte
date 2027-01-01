@@ -10,6 +10,7 @@
     type SecretPolicy,
     type TrainRecipe,
   } from "../lib/api";
+  import { SUGGESTED_BASE_MODELS } from "../lib/profiles";
 
   let {
     busyOp,
@@ -197,8 +198,13 @@
     <div class="form">
       <label>
         Base model
-        <input bind:value={baseModel} />
+        <input list="md-plan-models" bind:value={baseModel} />
       </label>
+      <datalist id="md-plan-models">
+        {#each SUGGESTED_BASE_MODELS as model (model)}
+          <option value={model}></option>
+        {/each}
+      </datalist>
 
       <label>
         Recipe

@@ -10,7 +10,9 @@
     type CapturePruneSummary,
     type CompareOpPayload,
     type CompareResponse,
+    type DeleteProfileResponse,
     type DistillOpPayload,
+    type DistillProfileConfig,
     type DistillReport,
     type ExportPlan,
     type ExportPlanOpPayload,
@@ -25,8 +27,17 @@
     type PrepareOpPayload,
     type PromoteJobPayload,
     type PromotedSlotStatus,
+    type SaveProfileOpPayload,
+    type SaveProfileResponse,
     type StatusResponse,
   } from "./lib/api";
+  import {
+    DEFAULT_PROFILES,
+    basenameOf,
+    loadUiViewMode,
+    saveUiViewMode,
+    type UiViewMode,
+  } from "./lib/profiles";
   import { themeStyleVars } from "./lib/theme";
   import DistillWizardTab from "./components/DistillWizardTab.svelte";
   import EvaluateGateTab from "./components/EvaluateGateTab.svelte";
@@ -50,14 +61,24 @@
     readonly detail?: string;
   };
 
+  let viewMode = $state<UiViewMode>(loadUiViewMode());
   let tab = $state<TabId>("jobs");
   let loading = $state(true);
+
+  function setViewMode(next: UiViewMode): void {
+    viewMode = next;
+    saveUiViewMode(next);
+    if (next === "simple" && (tab === "evaluate" || tab === "slot")) {
+      tab = "jobs";
+    }
+  }
   let feedback = $state.raw<FeedbackBanner | null>(null);
   let busyOp = $state<string | null>(null);
   let busyJobId = $state<string | null>(null);
 
   let status = $state.raw<StatusResponse | null>(null);
   let preflight = $state.raw<PreflightReport | null>(null);
+  let profiles = $state.raw<readonly DistillProfileConfig[]>(DEFAULT_PROFILES);
   let jobs = $state.raw<readonly JobRecord[]>([]);
   let slot = $state.raw<PromotedSlotStatus | null>(null);
   let selectedJobId = $state<string | null>(null);
@@ -91,14 +112,26 @@
       ];
       if (includePreflight) {
         reqs.push(callTool<PreflightReport>(host, "check", {}, controller.signal));
+        reqs.push(
+          callTool<{ profiles?: DistillProfileConfig[] }>(
+            host,
+            "list_profiles",
+            {},
+            controller.signal,
+          ).catch(() => null),
+        );
       }
-      const [st, jl, sl, ck] = await Promise.all(reqs);
+      const [st, jl, sl, ck, profResp] = await Promise.all(reqs);
       if (!mounted || controller.signal.aborted) return;
 
       status = st as StatusResponse;
       jobs = ((jl as { jobs?: JobRecord[] }).jobs ?? []).slice();
       slot = sl as PromotedSlotStatus;
       if (ck) preflight = ck as PreflightReport;
+      const loadedProfiles = (profResp as { profiles?: DistillProfileConfig[] } | null)?.profiles;
+      if (loadedProfiles && loadedProfiles.length > 0) {
+        profiles = loadedProfiles.slice();
+      }
 
       if (selectedJobId) {
         const logs = await callTool<JobLogsSnapshot>(
@@ -278,6 +311,30 @@
     });
   }
 
+  async function handleSaveProfile(payload: SaveProfileOpPayload): Promise<boolean> {
+    return runAction("Save profile", async () => {
+      const res = await callTool<SaveProfileResponse>(host, "save_profile", payload);
+      if (res.profiles.length > 0) {
+        profiles = res.profiles.slice();
+      }
+      notifyFeedback("good", "Profile saved", `${res.profile.label} (${res.profile.id})`);
+    });
+  }
+
+  async function handleDeleteProfile(id: string): Promise<boolean> {
+    return runAction("Delete profile", async () => {
+      const res = await callTool<DeleteProfileResponse>(host, "delete_profile", { id });
+      if (res.profiles.length > 0) {
+        profiles = res.profiles.slice();
+      }
+      notifyFeedback(
+        "good",
+        res.reset_to_builtin ? "Built-in profile reset" : "Profile deleted",
+        res.deleted_id,
+      );
+    });
+  }
+
   async function handleDistill(payload: DistillOpPayload): Promise<void> {
     const label = payload.dry_run ? "Dry-run distill" : "Start distillation";
     const ok = await runAction(label, async () => {
@@ -389,14 +446,34 @@
         Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.
       </p>
     </div>
-    <button
-      type="button"
-      class="btn"
-      disabled={busyOp !== null}
-      onclick={() => refreshAll(true, false)}
-    >
-      Refresh
-    </button>
+    <div class="hdr-actions">
+      <div class="mode-switch" role="group" aria-label="View mode">
+        <button
+          type="button"
+          class={["mode-btn", viewMode === "simple" && "active"]}
+          aria-pressed={viewMode === "simple"}
+          onclick={() => setViewMode("simple")}
+        >
+          Simple
+        </button>
+        <button
+          type="button"
+          class={["mode-btn", viewMode === "advanced" && "active"]}
+          aria-pressed={viewMode === "advanced"}
+          onclick={() => setViewMode("advanced")}
+        >
+          Advanced
+        </button>
+      </div>
+      <button
+        type="button"
+        class="btn"
+        disabled={busyOp !== null}
+        onclick={() => refreshAll(true, false)}
+      >
+        Refresh
+      </button>
+    </div>
   </header>
 
   <StatusCards {status} {preflight} />
@@ -406,36 +483,40 @@
   <nav class="tabs" aria-label="Distillation views">
     <button
       type="button"
-      class="tab {tab === 'jobs' ? 'active' : ''}"
+      class={["tab", tab === "jobs" && "active"]}
       aria-current={tab === "jobs" ? "page" : undefined}
       onclick={() => (tab = "jobs")}
     >
       Jobs ({jobs.length})
     </button>
+    {#if viewMode === "advanced"}
+      <button
+        type="button"
+        class={["tab", tab === "evaluate" && "active"]}
+        aria-current={tab === "evaluate" ? "page" : undefined}
+        onclick={() => (tab = "evaluate")}
+      >
+        Evaluate &amp; Gate
+      </button>
+    {/if}
     <button
       type="button"
-      class="tab {tab === 'evaluate' ? 'active' : ''}"
-      aria-current={tab === "evaluate" ? "page" : undefined}
-      onclick={() => (tab = "evaluate")}
-    >
-      Evaluate &amp; Gate
-    </button>
-    <button
-      type="button"
-      class="tab {tab === 'distill' ? 'active' : ''}"
+      class={["tab", tab === "distill" && "active"]}
       aria-current={tab === "distill" ? "page" : undefined}
       onclick={() => (tab = "distill")}
     >
-      Distill &amp; Data
+      {viewMode === "simple" ? "Quick Distill" : "Distill & Data"}
     </button>
-    <button
-      type="button"
-      class="tab {tab === 'slot' ? 'active' : ''}"
-      aria-current={tab === "slot" ? "page" : undefined}
-      onclick={() => (tab = "slot")}
-    >
-      Model Slot
-    </button>
+    {#if viewMode === "advanced"}
+      <button
+        type="button"
+        class={["tab", tab === "slot" && "active"]}
+        aria-current={tab === "slot" ? "page" : undefined}
+        onclick={() => (tab = "slot")}
+      >
+        Model Slot
+      </button>
+    {/if}
   </nav>
 
   {#if feedback}
@@ -451,6 +532,44 @@
   {/if}
 
   {#if tab === "jobs"}
+    {#if viewMode === "simple" && slot}
+      <section class="slot-strip" aria-label="Promoted model slot summary">
+        <div class="slot-strip-info">
+          <span class="slot-strip-label">Promoted Slot</span>
+          {#if slot.has_active}
+            <code class="slot-strip-name">{basenameOf(slot.active_gguf)}</code>
+            <span class={["pill", slot.active_sha256_verified ? "good" : "warn"]}>
+              {slot.active_sha256_verified ? "Verified" : "Unverified"}
+            </span>
+          {:else}
+            <span class="slot-strip-empty">No promoted model yet</span>
+          {/if}
+        </div>
+        <div class="slot-strip-actions">
+          {#if slot.rollback_available}
+            <button
+              type="button"
+              class="btn"
+              disabled={busyOp !== null}
+              onclick={handleRollback}
+            >
+              Rollback
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="btn"
+            onclick={() => {
+              setViewMode("advanced");
+              tab = "slot";
+            }}
+          >
+            Slot Details
+          </button>
+        </div>
+      </section>
+    {/if}
+
     <JobsTab
       {jobs}
       {loading}
@@ -470,7 +589,7 @@
     />
   {/if}
 
-  <div hidden={tab !== "evaluate"}>
+  <div hidden={viewMode !== "advanced" || tab !== "evaluate"}>
     <EvaluateGateTab
       {busyOp}
       {compareResult}
@@ -483,11 +602,16 @@
   <div hidden={tab !== "distill"}>
     <DistillWizardTab
       {busyOp}
+      simpleMode={viewMode === "simple"}
+      {preflight}
+      {profiles}
       {captureSummary}
       {pruneSummary}
       {distillReport}
       {ingestManifest}
       onDistill={handleDistill}
+      onSaveProfile={handleSaveProfile}
+      onDeleteProfile={handleDeleteProfile}
       onInspectCapture={handleInspectCapture}
       onPruneCapture={handlePruneCapture}
       onIngestDataset={handleIngestDataset}
@@ -496,7 +620,7 @@
     />
   </div>
 
-  <div hidden={tab !== "slot"}>
+  <div hidden={viewMode !== "advanced" || tab !== "slot"}>
     <ModelSlotTab
       {slot}
       {busyOp}
@@ -568,10 +692,94 @@
     color: var(--md-fg);
     font-weight: 600;
   }
+  .hdr-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mode-switch {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius);
+    display: inline-flex;
+    padding: 2px;
+  }
+  .mode-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--md-radius);
+    color: var(--md-muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 4px 10px;
+  }
+  .mode-btn.active {
+    background: var(--md-panel-strong);
+    border-color: var(--md-border);
+    color: var(--md-fg);
+    font-weight: 600;
+  }
+  .mode-btn:focus-visible,
   .tab:focus-visible,
   .btn:focus-visible {
     outline: 2px solid var(--md-accent);
     outline-offset: 2px;
+  }
+  .slot-strip {
+    align-items: center;
+    background: var(--md-panel-strong);
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius-lg);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+  .slot-strip-info {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  .slot-strip-label {
+    color: var(--md-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .slot-strip-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .slot-strip-empty {
+    color: var(--md-muted);
+    font-size: 0.85rem;
+  }
+  .slot-strip-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pill {
+    border: 1px solid var(--md-border);
+    border-radius: 999px;
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 2px 9px;
+  }
+  .pill.good {
+    border-color: var(--md-good);
+    color: var(--md-good);
+  }
+  .pill.warn {
+    border-color: var(--md-warn);
+    color: var(--md-warn);
   }
   .btn {
     background: var(--md-panel);

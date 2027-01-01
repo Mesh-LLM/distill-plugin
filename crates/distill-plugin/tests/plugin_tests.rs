@@ -845,8 +845,26 @@ async fn handshake_and_subscribe(stream: &mut LocalStream, settings_jobs_dir: &P
             .iter()
             .any(|c| c == "model-trainer.v1")
     );
-    assert_eq!(manifest.operations.len(), 22);
+    assert_eq!(manifest.operations.len(), 25);
     assert!(manifest.operations.iter().any(|op| op.name == "delete_job"));
+    assert!(
+        manifest
+            .operations
+            .iter()
+            .any(|op| op.name == "list_profiles")
+    );
+    assert!(
+        manifest
+            .operations
+            .iter()
+            .any(|op| op.name == "save_profile")
+    );
+    assert!(
+        manifest
+            .operations
+            .iter()
+            .any(|op| op.name == "delete_profile")
+    );
 
     let sub_req = loop {
         let env = timeout(Duration::from_secs(10), read_envelope(stream)).await??;

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import rustContracts from "../tests/fixtures/rust-contracts.json";
 import type { MeshPluginUiHost, PluginWebUiPageRaw } from "./host-contract";
+import { DEFAULT_PROFILES } from "./lib/profiles";
 import DistillPage from "./DistillPage.svelte";
 
 type ToolCallRecord = { readonly tool: string; readonly args: Record<string, unknown> };
@@ -45,6 +46,7 @@ function makeMockHost(overrides: {
     delete_job: rustContracts.delete_job,
     promote_job: { slot: rustContracts.slot_status_active },
     rollback: rustContracts.slot_status_active,
+    list_profiles: { profiles: DEFAULT_PROFILES },
   };
 
   const host: MeshPluginUiHost = {
@@ -77,6 +79,21 @@ function makeMockHost(overrides: {
         const tool = path.replace(/^tools\//, "");
         const args = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
         calls.push({ tool, args });
+        if (tool === "save_profile") {
+          const saved: Record<string, unknown> = { ...args, builtin: false };
+          const current = (responses.list_profiles as { profiles: Record<string, unknown>[] })
+            .profiles;
+          const next = [...current.filter((p) => p.id !== saved["id"]), saved];
+          responses.list_profiles = { profiles: next };
+          return { profile: saved, profiles: next };
+        }
+        if (tool === "delete_profile") {
+          const current = (responses.list_profiles as { profiles: Record<string, unknown>[] })
+            .profiles;
+          const next = current.filter((p) => p.id !== args.id);
+          responses.list_profiles = { profiles: next };
+          return { deleted_id: args.id, reset_to_builtin: false, profiles: next };
+        }
         if (!(tool in responses)) {
           throw new Error(`Unexpected tool: ${tool}`);
         }
@@ -115,6 +132,7 @@ const PAGE: PluginWebUiPageRaw = {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
 });
 
 describe("DistillPage", () => {
@@ -208,10 +226,115 @@ describe("DistillPage", () => {
     expect(screen.getByText("mesh-distill setup-worker")).toBeInTheDocument();
   });
 
+  it("defaults to Simple mode with slot summary strip and Quick Distill profile picker", async () => {
+    const { host, calls } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByText("NVIDIA GeForce RTX 4090")).toBeInTheDocument();
+    });
+
+    // Simple mode hides Evaluate & Gate and Model Slot tabs and shows compact Promoted Slot strip.
+    expect(screen.queryByRole("button", { name: /Evaluate & Gate/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Model Slot" })).not.toBeInTheDocument();
+    expect(screen.getByText("qwen3-4b-moa-Q4_K_M.gguf")).toBeInTheDocument();
+
+    // Quick Distill shows hardware-recommended Workstation profile for the 24 GiB RTX 4090 fixture.
+    await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+    const workstationRadio = screen.getByRole("radio", { name: /Workstation \/ 16\+ GB GPU/ });
+    expect(workstationRadio).toHaveAttribute("aria-checked", "true");
+    expect(within(workstationRadio).getByText("Recommended")).toBeInTheDocument();
+
+    // Low-level parameters are tucked behind Customize parameters in Simple mode.
+    const quickDistill = screen.getByRole("region", { name: "One-shot distillation wizard" });
+    expect(within(quickDistill).queryByLabelText("Base model")).not.toBeInTheDocument();
+    await fireEvent.click(within(quickDistill).getByRole("button", { name: "Customize parameters" }));
+    expect(within(quickDistill).getByLabelText("Base model")).toBeInTheDocument();
+
+    // Selecting Edge profile updates wall time and sends profile: "edge" on dry-run.
+    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8 GB GPU/ }));
+    await fireEvent.input(screen.getByLabelText(/Capture JSONL paths/), {
+      target: { value: "/tmp/moa-captures.jsonl" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Dry-Run Yield Preview" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.tool === "distill" &&
+            c.args.profile === "edge" &&
+            c.args.max_wall_secs === 3600 &&
+            c.args.dry_run === true,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("warns on Apple Silicon when switching to sft-dpo-lora", async () => {
+    const { host } = makeMockHost({
+      check: {
+        ...rustContracts.check,
+        os: "macos",
+        arch: "aarch64",
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+
+    const appleRadio = screen.getByRole("radio", { name: /Apple Silicon \(MLX\)/ });
+    expect(appleRadio).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByText(/Apple Silicon MLX currently supports/)).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8 GB GPU/ }));
+    expect(screen.getByText(/Apple Silicon MLX currently supports/)).toBeInTheDocument();
+  });
+
+  it("saves and deletes custom hardware profiles via save_profile and delete_profile", async () => {
+    const { host, calls } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+    await fireEvent.click(screen.getByRole("button", { name: /Save as New Profile/ }));
+
+    await fireEvent.input(screen.getByLabelText(/Profile ID/), {
+      target: { value: "rtx4090-8b" },
+    });
+    await fireEvent.input(screen.getByLabelText("Display name"), {
+      target: { value: "RTX 4090 8B Nightly" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: /RTX 4090 8B Nightly/ })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+    });
+    expect(calls.some((c) => c.tool === "save_profile" && c.args.id === "rtx4090-8b")).toBe(true);
+
+    // Two-click delete custom profile
+    await fireEvent.click(screen.getByRole("button", { name: "Delete Profile" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.tool === "delete_profile" && c.args.id === "rtx4090-8b")).toBe(
+        true,
+      );
+    });
+    expect(screen.queryByRole("radio", { name: /RTX 4090 8B Nightly/ })).not.toBeInTheDocument();
+  });
+
   it("runs Go/No-Go comparison and live endpoint grading on Evaluate & Gate tab", async () => {
     const { host, calls } = makeMockHost();
     render(DistillPage, { props: { host, page: PAGE } });
 
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Evaluate & Gate/ })).toBeInTheDocument();
     });
@@ -248,6 +371,7 @@ describe("DistillPage", () => {
     const { host, calls } = makeMockHost();
     render(DistillPage, { props: { host, page: PAGE } });
 
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Distill & Data/ })).toBeInTheDocument();
     });
@@ -294,6 +418,7 @@ describe("DistillPage", () => {
     const { host, calls } = makeMockHost();
     render(DistillPage, { props: { host, page: PAGE } });
 
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Model Slot" })).toBeInTheDocument();
     });

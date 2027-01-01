@@ -27,6 +27,7 @@ export type JobPhase =
   | "failed";
 
 export type TrainRecipe = "sft-lora" | "sft-dpo-lora";
+export type DistillProfileId = "edge" | "workstation" | "apple-silicon";
 export type SecretPolicy = "redact" | "drop" | "off";
 export type DatasetFormat = "auto" | "chat" | "tools" | "completions" | "text";
 export type PreemptPolicy = "preempt_on_inference" | "allow_concurrent";
@@ -415,6 +416,7 @@ export type PlanJobOpPayload = {
 export type DistillFormInput = {
   readonly capturePathsRaw: string;
   readonly workDir: string;
+  readonly profile?: string;
   readonly mode: "open_traffic" | "benchmark_tasks";
   readonly tasksPath: string;
   readonly holdoutTasksPath: string;
@@ -423,6 +425,8 @@ export type DistillFormInput = {
   readonly secretPolicy: SecretPolicy;
   readonly recoverVerifiedDrafts: boolean;
   readonly minExamples: number;
+  readonly maxWallSecs?: number | null;
+  readonly checkpointIntervalSteps?: number | null;
   readonly exportGguf: boolean;
   readonly promoteAutoServe: boolean;
   readonly promoteBaseReportPath: string;
@@ -434,6 +438,7 @@ export type DistillFormInput = {
 export type DistillOpPayload = {
   readonly capture_paths: readonly string[];
   readonly work_dir: string;
+  readonly profile?: string;
   readonly open_traffic: boolean;
   readonly tasks_path?: string;
   readonly holdout_tasks_path?: string;
@@ -442,12 +447,46 @@ export type DistillOpPayload = {
   readonly secret_policy: SecretPolicy;
   readonly recover_verified_drafts: boolean;
   readonly min_examples: number;
+  readonly checkpoint_interval_steps?: number;
+  readonly max_wall_secs?: number;
   readonly export_gguf: boolean;
   readonly promote_auto_serve?: boolean;
   readonly promote_base_report_path?: string;
   readonly promote_tasks_path?: string;
   readonly promote_slot_dir?: string;
   readonly dry_run: boolean;
+};
+
+export type DistillProfileConfig = {
+  readonly id: string;
+  readonly label: string;
+  readonly hardware_hint: string;
+  readonly builtin: boolean;
+  readonly base_model: string;
+  readonly recipe: TrainRecipe;
+  readonly secret_policy: SecretPolicy;
+  readonly recover_verified_drafts: boolean;
+  readonly min_examples: number;
+  readonly max_seq_len: number;
+  readonly lora_r: number;
+  readonly lora_alpha: number;
+  readonly checkpoint_interval_steps: number;
+  readonly max_wall_secs: number;
+  readonly quant_type: string;
+  readonly export_gguf: boolean;
+};
+
+export type SaveProfileOpPayload = Omit<DistillProfileConfig, "builtin">;
+
+export type SaveProfileResponse = {
+  readonly profile: DistillProfileConfig;
+  readonly profiles: readonly DistillProfileConfig[];
+};
+
+export type DeleteProfileResponse = {
+  readonly deleted_id: string;
+  readonly reset_to_builtin: boolean;
+  readonly profiles: readonly DistillProfileConfig[];
 };
 
 export type CapturePruneFormInput = {
@@ -823,12 +862,19 @@ export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
   const base: DistillOpPayload = {
     capture_paths: captures,
     work_dir: workDir,
+    ...(input.profile ? { profile: input.profile } : {}),
     open_traffic: input.mode === "open_traffic",
     base_model: baseModel,
     recipe: input.recipe,
     secret_policy: input.secretPolicy,
     recover_verified_drafts: input.recoverVerifiedDrafts,
     min_examples: input.minExamples,
+    ...(input.checkpointIntervalSteps != null && input.checkpointIntervalSteps > 0
+      ? { checkpoint_interval_steps: input.checkpointIntervalSteps }
+      : {}),
+    ...(input.maxWallSecs != null && input.maxWallSecs >= 60
+      ? { max_wall_secs: input.maxWallSecs }
+      : {}),
     export_gguf: input.exportGguf,
     dry_run: input.dryRun,
   };

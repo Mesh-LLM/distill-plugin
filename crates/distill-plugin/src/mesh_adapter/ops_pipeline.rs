@@ -1,11 +1,11 @@
 //! Registration of export, grading, promotion, capture maintenance, bundle verification, and one-shot distill operations.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use distill_core::{
-    DraftRecovery, PrepareOptions, SecretPolicy, Split, TrainRecipe, VerificationMode,
-    inspect_capture_file, prune_capture_file,
+    DistillProfileConfig, DraftRecovery, JobSpec, PrepareOptions, ProfileStore, SecretPolicy,
+    Split, TrainRecipe, VerificationMode, inspect_capture_file, prune_capture_file,
 };
 use distill_export::{
     ExportBackend, build_export_plan, inspect_promoted_slot, promote_verified_if_go,
@@ -27,8 +27,9 @@ use crate::post_train::PostTrainOptions;
 use crate::supervisor::TrainerSupervisor;
 
 use super::args::{
-    CaptureInspectOpArgs, CapturePruneOpArgs, DistillOpArgs, ExportPlanOpArgs, GradeOpArgs,
-    PromoteOpArgs, RollbackOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs, trim_non_blank,
+    CaptureInspectOpArgs, CapturePruneOpArgs, DeleteProfileOpArgs, DistillOpArgs, EmptyArgs,
+    ExportPlanOpArgs, GradeOpArgs, PromoteOpArgs, RollbackOpArgs, SaveProfileOpArgs,
+    SlotStatusOpArgs, VerifyBundleOpArgs, trim_non_blank,
 };
 
 pub(super) fn register_export_and_eval_ops(router: &mut OperationRouter) {
@@ -284,6 +285,126 @@ fn register_capture_and_slot_ops(router: &mut OperationRouter) {
     );
 }
 
+fn build_distill_post_train(args: &DistillOpArgs, export_gguf: bool) -> PostTrainOptions {
+    PostTrainOptions {
+        export_gguf,
+        skippy_quantize_bin: None,
+        promote_base_report: trim_non_blank(args.promote_base_report_path.clone())
+            .map(PathBuf::from),
+        promote_tuned_report: trim_non_blank(args.promote_tuned_report_path.clone())
+            .map(PathBuf::from),
+        promote_eval_url: trim_non_blank(args.promote_eval_base_url.clone()),
+        promote_auto_serve: args.promote_auto_serve,
+        promote_eval_ctx_size: args.promote_eval_ctx_size,
+        promote_mesh_llm_bin: None,
+        promote_tasks: trim_non_blank(args.promote_tasks_path.clone()).map(PathBuf::from),
+        promote_slot_dir: trim_non_blank(args.promote_slot_dir.clone()).map(PathBuf::from),
+    }
+}
+
+fn build_distill_options(
+    args: DistillOpArgs,
+    jobs_dir: &Path,
+) -> Result<DistillOptions, PluginError> {
+    let captures: Vec<PathBuf> = args
+        .capture_paths
+        .iter()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if captures.is_empty() {
+        return Err(PluginError::invalid_params(
+            "capture_paths must contain at least one path",
+        ));
+    }
+    let work_dir = args.work_dir.trim();
+    if work_dir.is_empty() {
+        return Err(PluginError::invalid_params("work_dir must be non-empty"));
+    }
+    let prof = match trim_non_blank(args.profile.clone()).as_deref() {
+        Some(raw) => Some(
+            ProfileStore::for_jobs_dir(jobs_dir)
+                .get(raw)
+                .map_err(|e| PluginError::invalid_params(e.to_string()))?,
+        ),
+        None => None,
+    };
+    let recipe = match trim_non_blank(args.recipe.clone()).as_deref() {
+        Some(raw) => Some(TrainRecipe::from_str(raw).map_err(PluginError::invalid_params)?),
+        None => prof.as_ref().map(|p| p.recipe),
+    };
+    let secret_policy =
+        SecretPolicy::from_str(args.secret_policy.trim()).map_err(PluginError::invalid_params)?;
+    let source = resolve_distill_source(
+        args.open_traffic,
+        trim_non_blank(args.tasks_path.clone()).map(PathBuf::from),
+        trim_non_blank(args.holdout_tasks_path.clone()).map(PathBuf::from),
+    )
+    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+    let recover_verified_drafts = args
+        .recover_verified_drafts
+        .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.recover_verified_drafts));
+    let export_gguf = args
+        .export_gguf
+        .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.export_gguf));
+    let post_train = build_distill_post_train(&args, export_gguf);
+    Ok(DistillOptions {
+        captures,
+        source,
+        prepare: PrepareOptions {
+            min_drafts: args.min_drafts,
+            verification: if args.no_grade_filter {
+                VerificationMode::Unfiltered
+            } else {
+                VerificationMode::RequireScore {
+                    min_score: args.min_score,
+                }
+            },
+            draft_recovery: if recover_verified_drafts {
+                DraftRecovery::RecoverVerified
+            } else {
+                DraftRecovery::Disabled
+            },
+            secret_policy,
+            redact_emails: args.redact_emails,
+        },
+        work_dir: PathBuf::from(work_dir),
+        base_model: trim_non_blank(args.base_model).unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or("Qwen/Qwen3-4B", |p| p.base_model.as_str())
+                .to_string()
+        }),
+        base_model_revision: trim_non_blank(args.base_model_revision),
+        recipe,
+        min_examples: args.min_examples,
+        max_seq_len: args.max_seq_len.unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or(JobSpec::DEFAULT_MAX_SEQ_LEN, |p| p.max_seq_len)
+        }),
+        lora_r: args
+            .lora_r
+            .unwrap_or_else(|| prof.as_ref().map_or(JobSpec::DEFAULT_LORA_R, |p| p.lora_r)),
+        lora_alpha: args.lora_alpha.unwrap_or_else(|| {
+            prof.as_ref()
+                .map_or(JobSpec::DEFAULT_LORA_ALPHA, |p| p.lora_alpha)
+        }),
+        checkpoint_interval_steps: args
+            .checkpoint_interval_steps
+            .or_else(|| prof.as_ref().map(|p| p.checkpoint_interval_steps)),
+        max_wall_secs: args
+            .max_wall_secs
+            .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
+        license: trim_non_blank(args.license),
+        post_train,
+        run_mode: if args.dry_run {
+            DistillRunMode::DryRun
+        } else {
+            DistillRunMode::Execute
+        },
+    })
+}
+
 pub(super) fn register_distill_op(router: &mut OperationRouter, supervisor: TrainerSupervisor) {
     router.add_json::<DistillOpArgs, Value, _>(
         json_schema_operation::<DistillOpArgs>(
@@ -293,91 +414,99 @@ pub(super) fn register_distill_op(router: &mut OperationRouter, supervisor: Trai
         move |args, _ctx| {
             let sup = supervisor.clone();
             Box::pin(async move {
-                let captures: Vec<PathBuf> = args
-                    .capture_paths
-                    .into_iter()
-                    .map(|p| p.trim().to_string())
-                    .filter(|p| !p.is_empty())
-                    .map(PathBuf::from)
-                    .collect();
-                if captures.is_empty() {
-                    return Err(PluginError::invalid_params(
-                        "capture_paths must contain at least one path",
-                    ));
-                }
-                let work_dir = args.work_dir.trim();
-                if work_dir.is_empty() {
-                    return Err(PluginError::invalid_params("work_dir must be non-empty"));
-                }
-                let recipe = match trim_non_blank(args.recipe).as_deref() {
-                    Some(raw) => {
-                        Some(TrainRecipe::from_str(raw).map_err(PluginError::invalid_params)?)
-                    }
-                    None => None,
-                };
+                let jobs_dir = sup.jobs_dir().clone();
+                let opts = build_distill_options(args, &jobs_dir)?;
+                let report = run_distill_async(opts, sup, DistillExecMode::StartDetached)
+                    .await
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                serde_json::to_value(report).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+}
+
+pub(super) fn register_profile_ops(router: &mut OperationRouter, supervisor: TrainerSupervisor) {
+    let list_sup = supervisor.clone();
+    router.add_json_default::<EmptyArgs, Value, _>(
+        json_schema_operation::<EmptyArgs>(
+            "list_profiles",
+            "List built-in and user-saved hardware training profiles from profiles.json.",
+        ),
+        move |_args, _ctx| {
+            let jobs_dir = list_sup.jobs_dir();
+            Box::pin(async move {
+                let profiles = tokio::task::spawn_blocking(move || {
+                    ProfileStore::for_jobs_dir(&jobs_dir).list()
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("list_profiles join failed: {e}")))?
+                .map_err(|e| PluginError::internal(e.to_string()))?;
+                Ok(json!({ "profiles": profiles }))
+            })
+        },
+    );
+
+    let save_sup = supervisor.clone();
+    router.add_json::<SaveProfileOpArgs, Value, _>(
+        json_schema_operation::<SaveProfileOpArgs>(
+            "save_profile",
+            "Create or update a persistent hardware training profile in profiles.json.",
+        ),
+        move |args, _ctx| {
+            let jobs_dir = save_sup.jobs_dir();
+            Box::pin(async move {
+                let recipe = TrainRecipe::from_str(args.recipe.trim())
+                    .map_err(PluginError::invalid_params)?;
                 let secret_policy = SecretPolicy::from_str(args.secret_policy.trim())
                     .map_err(PluginError::invalid_params)?;
-                let source = resolve_distill_source(
-                    args.open_traffic,
-                    trim_non_blank(args.tasks_path).map(PathBuf::from),
-                    trim_non_blank(args.holdout_tasks_path).map(PathBuf::from),
-                )
-                .map_err(|e| PluginError::invalid_params(e.to_string()))?;
-                let opts = DistillOptions {
-                    captures,
-                    source,
-                    prepare: PrepareOptions {
-                        min_drafts: args.min_drafts,
-                        verification: if args.no_grade_filter {
-                            VerificationMode::Unfiltered
-                        } else {
-                            VerificationMode::RequireScore {
-                                min_score: args.min_score,
-                            }
-                        },
-                        draft_recovery: if args.recover_verified_drafts {
-                            DraftRecovery::RecoverVerified
-                        } else {
-                            DraftRecovery::Disabled
-                        },
-                        secret_policy,
-                        redact_emails: args.redact_emails,
-                    },
-                    work_dir: PathBuf::from(work_dir),
+                let cfg = DistillProfileConfig {
+                    id: args.id,
+                    label: args.label,
+                    hardware_hint: args.hardware_hint,
+                    builtin: false,
                     base_model: args.base_model,
-                    base_model_revision: trim_non_blank(args.base_model_revision),
                     recipe,
+                    secret_policy,
+                    recover_verified_drafts: args.recover_verified_drafts,
                     min_examples: args.min_examples,
                     max_seq_len: args.max_seq_len,
                     lora_r: args.lora_r,
                     lora_alpha: args.lora_alpha,
                     checkpoint_interval_steps: args.checkpoint_interval_steps,
                     max_wall_secs: args.max_wall_secs,
-                    license: trim_non_blank(args.license),
-                    post_train: PostTrainOptions {
-                        export_gguf: args.export_gguf,
-                        skippy_quantize_bin: None,
-                        promote_base_report: trim_non_blank(args.promote_base_report_path)
-                            .map(PathBuf::from),
-                        promote_tuned_report: trim_non_blank(args.promote_tuned_report_path)
-                            .map(PathBuf::from),
-                        promote_eval_url: trim_non_blank(args.promote_eval_base_url),
-                        promote_auto_serve: args.promote_auto_serve,
-                        promote_eval_ctx_size: args.promote_eval_ctx_size,
-                        promote_mesh_llm_bin: None,
-                        promote_tasks: trim_non_blank(args.promote_tasks_path).map(PathBuf::from),
-                        promote_slot_dir: trim_non_blank(args.promote_slot_dir).map(PathBuf::from),
-                    },
-                    run_mode: if args.dry_run {
-                        DistillRunMode::DryRun
-                    } else {
-                        DistillRunMode::Execute
-                    },
+                    quant_type: args.quant_type,
+                    export_gguf: args.export_gguf,
                 };
-                let report = run_distill_async(opts, sup, DistillExecMode::StartDetached)
-                    .await
-                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
-                serde_json::to_value(report).map_err(|e| PluginError::internal(e.to_string()))
+                let (saved, profiles) = tokio::task::spawn_blocking(move || {
+                    let store = ProfileStore::for_jobs_dir(&jobs_dir);
+                    let saved = store.save(cfg)?;
+                    let profiles = store.list()?;
+                    Ok::<_, distill_core::ProfileError>((saved, profiles))
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("save_profile join failed: {e}")))?
+                .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                Ok(json!({ "profile": saved, "profiles": profiles }))
+            })
+        },
+    );
+
+    let del_sup = supervisor;
+    router.add_json::<DeleteProfileOpArgs, Value, _>(
+        json_schema_operation::<DeleteProfileOpArgs>(
+            "delete_profile",
+            "Delete a custom profile or reset an overridden built-in profile back to factory defaults.",
+        ),
+        move |args, _ctx| {
+            let jobs_dir = del_sup.jobs_dir();
+            Box::pin(async move {
+                let outcome = tokio::task::spawn_blocking(move || {
+                    ProfileStore::for_jobs_dir(&jobs_dir).delete(&args.id)
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("delete_profile join failed: {e}")))?
+                .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                serde_json::to_value(outcome).map_err(|e| PluginError::internal(e.to_string()))
             })
         },
     );

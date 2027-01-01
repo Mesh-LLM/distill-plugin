@@ -153,15 +153,16 @@ fi
 
 expected_ver="$(awk -F'"' '/^version =/{print $2; exit}' "$REPO_ROOT/plugin.toml")"
 
-# 1. Verify plugin registration, 22 ops, delete_job tool, and Web UI availability.
+# 1. Verify plugin registration, 25 ops, delete_job/profile tools, and Web UI availability.
 plugin_json="$(curl -fsS "http://127.0.0.1:${CONSOLE_PORT}/api/plugins" | jq '.[] | select(.name == "mesh-distill")')"
 plugin_ver="$(printf '%s' "$plugin_json" | jq -r '.version')"
 ops_count="$(printf '%s' "$plugin_json" | jq -r '.manifest.operations')"
 web_ui_avail="$(printf '%s' "$plugin_json" | jq -r '.web_ui.available')"
 web_ui_state="$(printf '%s' "$plugin_json" | jq -r '.web_ui.state')"
 test "$plugin_ver" = "$expected_ver"
-test "$ops_count" -eq 22
+test "$ops_count" -eq 25
 printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "delete_job")' >/dev/null
+printf '%s' "$plugin_json" | jq -e '.tools[] | select(.name == "save_profile")' >/dev/null
 if [ "$web_ui_avail" != "true" ]; then
   echo "e2e: web_ui not available (state=${web_ui_state}): $(printf '%s' "$plugin_json" | jq -c '.web_ui')" >&2
   exit 1
@@ -223,5 +224,10 @@ slot_json="$(call_tool slot_status '{}')"
 slot_active="$(printf '%s' "$slot_json" | jq -r '.active')"
 test "$slot_active" = "null"
 echo "e2e: slot_status OK (active=null)"
+
+profiles_json="$(call_tool list_profiles '{}')"
+profiles_len="$(printf '%s' "$profiles_json" | jq -r '.profiles | length')"
+test "$profiles_len" -eq 3
+echo "e2e: list_profiles OK (count=${profiles_len})"
 
 echo "e2e: all host integration smoke checks passed"

@@ -30,7 +30,7 @@ use ops_jobs::{
     register_compare_op, register_job_logs_op, register_job_ops, register_prepare_op,
     register_status_and_check_ops,
 };
-use ops_pipeline::{register_distill_op, register_export_and_eval_ops};
+use ops_pipeline::{register_distill_op, register_export_and_eval_ops, register_profile_ops};
 use telemetry::{spawn_observation_preemptor, spawn_status_publisher};
 
 /// Crate version exposed in plugin server metadata.
@@ -90,6 +90,7 @@ pub fn build_plugin(
     register_job_logs_op(&mut router, supervisor.clone());
     register_export_and_eval_ops(&mut router);
     register_distill_op(&mut router, supervisor.clone());
+    register_profile_ops(&mut router, supervisor.clone());
 
     let init_caps = caps;
     let init_settings_sup = supervisor.clone();

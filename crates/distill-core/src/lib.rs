@@ -4,6 +4,7 @@ mod capture;
 mod dataset;
 mod job;
 mod manifest;
+mod profiles;
 mod redact;
 mod schema;
 
@@ -14,13 +15,18 @@ pub use capture::{
 };
 pub use dataset::{DatasetFormat, IngestManifest, IngestOptions, normalize_consented_dataset};
 pub use job::{
-    JobError, JobId, JobPhase, JobProgress, JobRecord, JobSpec, JobStore, LlamaCppExportSpec,
-    PostTrainPipeline, PostTrainPromoteSpec, PostTrainQuantizeSpec, TrainRecipe,
+    DistillProfile, DistillProfileDefaults, JobError, JobId, JobPhase, JobProgress, JobRecord,
+    JobSpec, JobStore, LlamaCppExportSpec, PostTrainPipeline, PostTrainPromoteSpec,
+    PostTrainQuantizeSpec, TrainRecipe,
 };
 pub use manifest::{
     BundleManifest, BundleRunTelemetry, PrepareFilters, PrepareManifest, PrepareOutputs,
     hash_directory, hash_directory_cancellable, sha256_bytes, sha256_file, sha256_file_cancellable,
     sha256_reader, sha256_reader_cancellable,
+};
+pub use profiles::{
+    DeleteProfileOutcome, DistillProfileConfig, MAX_PROFILE_ID_LEN, ProfileError, ProfileStore,
+    builtin_profile_config, builtin_profiles, validate_profile_id,
 };
 pub use redact::{
     CaptureInspection, CapturePruneSummary, SecretPolicy, inspect_capture_file,
