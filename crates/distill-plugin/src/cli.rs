@@ -381,6 +381,13 @@ pub enum Command {
         action: JobCmd,
     },
 
+    /// Manage persistent hardware training profiles (`list`, `save`, `delete`).
+    Profile {
+        /// Profile management action.
+        #[command(subcommand)]
+        action: ProfileCmd,
+    },
+
     /// One-shot end-to-end `#2575`/`#1923` distillation: prepare -> yield gate -> plan -> run -> bundle verify.
     Distill(Box<DistillArgs>),
 }
@@ -501,12 +508,15 @@ pub struct DistillArgs {
     /// Optional held-out evaluation `tasks.jsonl` suite whose `eval`/`control` prompts must be blocked in `--open-traffic` mode.
     #[arg(long)]
     pub holdout_tasks: Option<PathBuf>,
+    /// Hardware-aware training profile (`edge`, `workstation`, `apple-silicon`, or custom saved ID) setting defaults unless overridden by explicit flags.
+    #[arg(long)]
+    pub profile: Option<String>,
     /// Working directory receiving `prepared/` and `artifacts/`.
     #[arg(long, default_value = "distill-run")]
     pub work_dir: PathBuf,
-    /// Base Hugging Face model ID.
-    #[arg(long, default_value = "Qwen/Qwen3-4B")]
-    pub base_model: String,
+    /// Base Hugging Face model ID (defaults to profile or `Qwen/Qwen3-4B`).
+    #[arg(long)]
+    pub base_model: Option<String>,
     /// Optional pinned Hugging Face revision/commit SHA for `base_model`.
     #[arg(long)]
     pub base_model_revision: Option<String>,
@@ -542,15 +552,15 @@ pub struct DistillArgs {
         value_parser = clap::value_parser!(u32).range(1..=1_000_000)
     )]
     pub min_examples: u32,
-    /// Maximum sequence length in tokens.
-    #[arg(long, default_value_t = 2048)]
-    pub max_seq_len: u32,
-    /// `LoRA` rank `r`.
-    #[arg(long, default_value_t = 16)]
-    pub lora_r: u32,
-    /// `LoRA` scaling factor `alpha`.
-    #[arg(long, default_value_t = 32)]
-    pub lora_alpha: u32,
+    /// Maximum sequence length in tokens (defaults to profile or `2048`).
+    #[arg(long)]
+    pub max_seq_len: Option<u32>,
+    /// `LoRA` rank `r` (defaults to profile or `16`).
+    #[arg(long)]
+    pub lora_r: Option<u32>,
+    /// `LoRA` scaling factor `alpha` (defaults to profile or `32`).
+    #[arg(long)]
+    pub lora_alpha: Option<u32>,
     /// Optional mid-epoch checkpoint save cadence in optimizer steps (`1..=10000`).
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     pub checkpoint_interval_steps: Option<u32>,
@@ -598,9 +608,12 @@ pub struct DistillArgs {
 /// Arguments for `mesh-distill job plan`.
 #[derive(Debug, Clone, Args)]
 pub struct JobPlanArgs {
-    /// Base Hugging Face model ID.
-    #[arg(long, default_value = "Qwen/Qwen3-4B")]
-    pub base_model: String,
+    /// Hardware-aware training profile (`edge`, `workstation`, `apple-silicon`, or custom saved ID) setting defaults unless overridden by explicit flags.
+    #[arg(long)]
+    pub profile: Option<String>,
+    /// Base Hugging Face model ID (defaults to profile or `Qwen/Qwen3-4B`).
+    #[arg(long)]
+    pub base_model: Option<String>,
     /// Optional pinned Hugging Face revision/commit SHA for `base_model`.
     #[arg(long)]
     pub base_model_revision: Option<String>,
@@ -619,15 +632,15 @@ pub struct JobPlanArgs {
     /// Output checkpoint directory.
     #[arg(long)]
     pub output_dir: PathBuf,
-    /// Maximum sequence length in tokens.
-    #[arg(long, default_value_t = 2048)]
-    pub max_seq_len: u32,
-    /// `LoRA` rank `r`.
-    #[arg(long, default_value_t = 16)]
-    pub lora_r: u32,
-    /// `LoRA` scaling factor `alpha`.
-    #[arg(long, default_value_t = 32)]
-    pub lora_alpha: u32,
+    /// Maximum sequence length in tokens (defaults to profile or `2048`).
+    #[arg(long)]
+    pub max_seq_len: Option<u32>,
+    /// `LoRA` rank `r` (defaults to profile or `16`).
+    #[arg(long)]
+    pub lora_r: Option<u32>,
+    /// `LoRA` scaling factor `alpha` (defaults to profile or `32`).
+    #[arg(long)]
+    pub lora_alpha: Option<u32>,
     /// Optional mid-epoch checkpoint save cadence in optimizer steps (`1..=10000`).
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     pub checkpoint_interval_steps: Option<u32>,
@@ -774,5 +787,64 @@ pub enum BundleCmd {
         /// Emit structured JSON instead of human-readable text.
         #[arg(long)]
         json: bool,
+    },
+}
+
+/// Subcommands under `mesh-distill profile`.
+#[derive(Debug, Subcommand)]
+pub enum ProfileCmd {
+    /// List built-in and user-saved hardware training profiles.
+    List,
+    /// Save a custom training profile (or override a built-in profile) in `profiles.json`.
+    Save {
+        /// Stable lowercase profile identifier (`[a-z0-9_-]`).
+        id: String,
+        /// Human-readable display label (defaults to `id`).
+        #[arg(long)]
+        label: Option<String>,
+        /// Short hardware description.
+        #[arg(long, default_value = "")]
+        hardware_hint: String,
+        /// Base Hugging Face model ID.
+        #[arg(long, default_value = "Qwen/Qwen3-4B")]
+        base_model: String,
+        /// Training recipe (`sft-lora` or `sft-dpo-lora`).
+        #[arg(long, default_value = "sft-dpo-lora")]
+        recipe: distill_core::TrainRecipe,
+        /// Secret handling policy (`redact`, `drop`, or `off`).
+        #[arg(long, default_value = "redact")]
+        secret_policy: distill_core::SecretPolicy,
+        /// Disable `#3298` verified worker draft recovery.
+        #[arg(long)]
+        no_recover_verified_drafts: bool,
+        /// Minimum verified SFT examples required by the yield gate.
+        #[arg(long, default_value_t = 10)]
+        min_examples: usize,
+        /// Maximum sequence length in tokens.
+        #[arg(long, default_value_t = 2048)]
+        max_seq_len: u32,
+        /// `LoRA` rank `r`.
+        #[arg(long, default_value_t = 16)]
+        lora_r: u32,
+        /// `LoRA` scaling factor `alpha`.
+        #[arg(long, default_value_t = 32)]
+        lora_alpha: u32,
+        /// Mid-epoch checkpoint save cadence in optimizer steps.
+        #[arg(long, default_value_t = 25)]
+        checkpoint_interval_steps: u32,
+        /// Per-job wall-time ceiling in seconds (`60..=604800`).
+        #[arg(long, default_value_t = 3600)]
+        max_wall_secs: u64,
+        /// GGUF quantization scheme (e.g., `Q4_K_M`).
+        #[arg(long, default_value = "Q4_K_M")]
+        quant_type: String,
+        /// Disable post-train GGUF export.
+        #[arg(long)]
+        no_export_gguf: bool,
+    },
+    /// Delete a custom profile or reset an overridden built-in profile back to factory defaults.
+    Delete {
+        /// Profile identifier to delete or reset.
+        id: String,
     },
 }

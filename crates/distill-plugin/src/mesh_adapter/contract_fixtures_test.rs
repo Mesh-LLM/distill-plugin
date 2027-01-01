@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use distill_core::{
-    CaptureInspection, CapturePruneSummary, DatasetFormat, IngestManifest, JobId, JobPhase,
-    JobProgress, JobRecord, JobSpec, PostTrainPipeline, PostTrainQuantizeSpec, PrepareStats,
-    SecretPolicy, TrainRecipe,
+    CaptureInspection, CapturePruneSummary, DatasetFormat, DistillProfile, IngestManifest, JobId,
+    JobPhase, JobProgress, JobRecord, JobSpec, PostTrainPipeline, PostTrainQuantizeSpec,
+    PrepareStats, SecretPolicy, TrainRecipe,
 };
 use distill_export::{
     BundleCheckEntry, BundleVerificationReport, BundleVerifyStatus, ExportBackend,
@@ -705,6 +705,17 @@ fn web_ui_request_fixtures_deserialize_into_op_args() {
     assert!(
         SecretPolicy::from_str(&distill_req.secret_policy).is_ok(),
         "distill secret_policy must parse"
+    );
+    for prof in ["edge", "workstation", "apple-silicon"] {
+        assert!(
+            DistillProfile::from_str(prof).is_ok(),
+            "UI DistillProfile '{prof}' must parse in Rust"
+        );
+    }
+    assert_eq!(
+        DistillProfile::from_str(distill_req.profile.as_deref().expect("profile set"))
+            .expect("valid DistillProfile"),
+        DistillProfile::Edge
     );
 
     let prune_req: CapturePruneOpArgs =

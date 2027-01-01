@@ -11,23 +11,42 @@
     type CapturePruneSummary,
     type DatasetFormat,
     type DistillOpPayload,
+    type DistillProfileConfig,
     type DistillReport,
     type IngestManifest,
     type IngestOpPayload,
     type PlanJobOpPayload,
+    type PreflightReport,
     type PrepareOpPayload,
+    type SaveProfileOpPayload,
     type SecretPolicy,
     type TrainRecipe,
   } from "../lib/api";
+  import {
+    DEFAULT_PROFILES,
+    SUGGESTED_BASE_MODELS,
+    findProfile,
+    formatWallDuration,
+    isBuiltinOverridden,
+    isMlxHost,
+    isProfileCustomized,
+    recommendProfile,
+  } from "../lib/profiles";
   import CaptureAndPlanTab from "./CaptureAndPlanTab.svelte";
+  import ProfilePicker from "./ProfilePicker.svelte";
 
   let {
     busyOp,
+    simpleMode = false,
+    preflight = null,
+    profiles = DEFAULT_PROFILES,
     captureSummary,
     pruneSummary,
     distillReport,
     ingestManifest,
     onDistill,
+    onSaveProfile,
+    onDeleteProfile,
     onInspectCapture,
     onPruneCapture,
     onIngestDataset,
@@ -35,11 +54,16 @@
     onPlanJob,
   }: {
     busyOp: string | null;
+    simpleMode?: boolean;
+    preflight?: PreflightReport | null;
+    profiles?: readonly DistillProfileConfig[];
     captureSummary: CaptureInspection | null;
     pruneSummary: CapturePruneSummary | null;
     distillReport: DistillReport | null;
     ingestManifest: IngestManifest | null;
     onDistill: (payload: DistillOpPayload) => Promise<void>;
+    onSaveProfile?: (payload: SaveProfileOpPayload) => Promise<boolean>;
+    onDeleteProfile?: (id: string) => Promise<boolean>;
     onInspectCapture: (path: string) => void;
     onPruneCapture: (payload: CapturePruneOpPayload) => Promise<void>;
     onIngestDataset: (payload: IngestOpPayload) => Promise<void>;
@@ -49,23 +73,127 @@
 
   type ModeId = "distill" | "hygiene" | "ingest" | "manual";
   let mode = $state<ModeId>("distill");
+  let showCustomize = $state(false);
+  let showProfileEditor = $state(false);
+  let confirmDeleteProfileId = $state<string | null>(null);
+  let draftProfileId = $state("");
+  let draftProfileLabel = $state("");
+  let draftProfileHint = $state("");
 
-  // One-shot distill wizard state
+  const recommendedProfileId = $derived<string>(recommendProfile(preflight).profile);
+  const recommendationReason = $derived(recommendProfile(preflight).reason);
+  let selectedProfile = $derived<string>(recommendedProfileId);
+  const activeProfileSpec = $derived(findProfile(profiles, selectedProfile));
+  const mlxHost = $derived(isMlxHost(preflight));
+
+  // One-shot distill wizard state (profile-backed fields use writable $derived)
   let distillCaptures = $state("");
   let distillWorkDir = $state("staging/distill");
   let distillSource = $state<"open_traffic" | "benchmark_tasks">("open_traffic");
   let distillTasksPath = $state("");
   let distillHoldoutPath = $state("");
-  let distillBaseModel = $state("Qwen/Qwen3-4B");
-  let distillRecipe = $state<TrainRecipe>("sft-dpo-lora");
-  let distillSecretPolicy = $state<SecretPolicy>("redact");
-  let distillRecoverDrafts = $state(true);
-  let distillMinExamples = $state(10);
-  let distillExportGguf = $state(true);
+  let distillBaseModel = $derived(activeProfileSpec.base_model);
+  let distillRecipe = $derived<TrainRecipe>(activeProfileSpec.recipe);
+  let distillSecretPolicy = $derived<SecretPolicy>(activeProfileSpec.secret_policy);
+  let distillRecoverDrafts = $derived(activeProfileSpec.recover_verified_drafts);
+  let distillMinExamples = $derived(activeProfileSpec.min_examples);
+  let distillExportGguf = $derived(activeProfileSpec.export_gguf);
+  let distillMaxWallSecs = $derived<number>(activeProfileSpec.max_wall_secs);
+  let distillCheckpointSteps = $derived<number>(activeProfileSpec.checkpoint_interval_steps);
   let distillAutoServe = $state(false);
   let distillPromoteBaseReport = $state("");
   let distillPromoteTasks = $state("");
   let distillPromoteSlotDir = $state("");
+
+  const profileCustomized = $derived(
+    isProfileCustomized(activeProfileSpec, {
+      baseModel: distillBaseModel,
+      recipe: distillRecipe,
+      secretPolicy: distillSecretPolicy,
+      recoverVerifiedDrafts: distillRecoverDrafts,
+      minExamples: distillMinExamples,
+      exportGguf: distillExportGguf,
+      maxWallSecs: distillMaxWallSecs,
+    }),
+  );
+
+  const canDeleteSelectedProfile = $derived(
+    !activeProfileSpec.builtin || isBuiltinOverridden(activeProfileSpec),
+  );
+
+  const canSaveProfile = $derived(
+    busyOp === null &&
+      onSaveProfile !== undefined &&
+      draftProfileId.trim().length > 0 &&
+      distillBaseModel.trim().length > 0,
+  );
+
+  function handleSelectProfile(id: string): void {
+    const spec = findProfile(profiles, id);
+    selectedProfile = spec.id;
+    confirmDeleteProfileId = null;
+    distillBaseModel = spec.base_model;
+    distillRecipe = spec.recipe;
+    distillSecretPolicy = spec.secret_policy;
+    distillRecoverDrafts = spec.recover_verified_drafts;
+    distillMinExamples = spec.min_examples;
+    distillExportGguf = spec.export_gguf;
+    distillMaxWallSecs = spec.max_wall_secs;
+    distillCheckpointSteps = spec.checkpoint_interval_steps;
+  }
+
+  function openProfileEditor(asNew: boolean): void {
+    confirmDeleteProfileId = null;
+    if (asNew) {
+      draftProfileId = `${activeProfileSpec.id}-custom`;
+      draftProfileLabel = `${activeProfileSpec.label} (Custom)`;
+      draftProfileHint = activeProfileSpec.hardware_hint;
+    } else {
+      draftProfileId = activeProfileSpec.id;
+      draftProfileLabel = activeProfileSpec.label;
+      draftProfileHint = activeProfileSpec.hardware_hint;
+    }
+    showProfileEditor = true;
+  }
+
+  async function submitSaveProfile(): Promise<void> {
+    if (!onSaveProfile) return;
+    const id = draftProfileId.trim().toLowerCase();
+    const ok = await onSaveProfile({
+      id,
+      label: draftProfileLabel.trim() || id,
+      hardware_hint: draftProfileHint.trim(),
+      base_model: distillBaseModel.trim(),
+      recipe: distillRecipe,
+      secret_policy: distillSecretPolicy,
+      recover_verified_drafts: distillRecoverDrafts,
+      min_examples: distillMinExamples,
+      max_seq_len: activeProfileSpec.max_seq_len,
+      lora_r: activeProfileSpec.lora_r,
+      lora_alpha: activeProfileSpec.lora_alpha,
+      checkpoint_interval_steps: distillCheckpointSteps,
+      max_wall_secs: distillMaxWallSecs,
+      quant_type: activeProfileSpec.quant_type,
+      export_gguf: distillExportGguf,
+    });
+    if (ok) {
+      selectedProfile = id;
+      showProfileEditor = false;
+    }
+  }
+
+  async function confirmDeleteSelectedProfile(): Promise<void> {
+    if (!onDeleteProfile) return;
+    const targetId = activeProfileSpec.id;
+    const wasBuiltin = activeProfileSpec.builtin;
+    const ok = await onDeleteProfile(targetId);
+    if (ok) {
+      confirmDeleteProfileId = null;
+      if (!wasBuiltin) {
+        handleSelectProfile(recommendedProfileId);
+      }
+    }
+  }
 
   // Capture hygiene state
   let hygienePath = $state("");
@@ -108,6 +236,7 @@
     const payload = buildDistillPayload({
       capturePathsRaw: distillCaptures,
       workDir: distillWorkDir,
+      profile: selectedProfile,
       mode: distillSource,
       tasksPath: distillTasksPath,
       holdoutTasksPath: distillHoldoutPath,
@@ -116,6 +245,8 @@
       secretPolicy: distillSecretPolicy,
       recoverVerifiedDrafts: distillRecoverDrafts,
       minExamples: distillMinExamples,
+      maxWallSecs: distillMaxWallSecs,
+      checkpointIntervalSteps: distillCheckpointSteps,
       exportGguf: distillExportGguf,
       promoteAutoServe: distillAutoServe,
       promoteBaseReportPath: distillPromoteBaseReport,
@@ -158,151 +289,317 @@
 </script>
 
 <div class="stack">
-  <div class="subtabs" role="tablist" aria-label="Distillation and data tools">
-    <button
-      type="button"
-      role="tab"
-      class="subtab {mode === 'distill' ? 'active' : ''}"
-      aria-selected={mode === "distill"}
-      onclick={() => (mode = "distill")}
-    >
-      One-Shot Distill
-    </button>
-    <button
-      type="button"
-      role="tab"
-      class="subtab {mode === 'hygiene' ? 'active' : ''}"
-      aria-selected={mode === "hygiene"}
-      onclick={() => (mode = "hygiene")}
-    >
-      Capture Hygiene
-    </button>
-    <button
-      type="button"
-      role="tab"
-      class="subtab {mode === 'ingest' ? 'active' : ''}"
-      aria-selected={mode === "ingest"}
-      onclick={() => (mode = "ingest")}
-    >
-      Dataset Ingest
-    </button>
-    <button
-      type="button"
-      role="tab"
-      class="subtab {mode === 'manual' ? 'active' : ''}"
-      aria-selected={mode === "manual"}
-      onclick={() => (mode = "manual")}
-    >
-      Manual Prepare &amp; Plan
-    </button>
-  </div>
+  {#if !simpleMode}
+    <div class="subtabs" role="tablist" aria-label="Distillation and data tools">
+      <button
+        type="button"
+        role="tab"
+        class={["subtab", mode === "distill" && "active"]}
+        aria-selected={mode === "distill"}
+        onclick={() => (mode = "distill")}
+      >
+        One-Shot Distill
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class={["subtab", mode === "hygiene" && "active"]}
+        aria-selected={mode === "hygiene"}
+        onclick={() => (mode = "hygiene")}
+      >
+        Capture Hygiene
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class={["subtab", mode === "ingest" && "active"]}
+        aria-selected={mode === "ingest"}
+        onclick={() => (mode = "ingest")}
+      >
+        Dataset Ingest
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class={["subtab", mode === "manual" && "active"]}
+        aria-selected={mode === "manual"}
+        onclick={() => (mode = "manual")}
+      >
+        Manual Prepare &amp; Plan
+      </button>
+    </div>
+  {/if}
 
-  <div hidden={mode !== "distill"} class="stack">
+  <div hidden={!simpleMode && mode !== "distill"} class="stack">
     <section class="panel" aria-label="One-shot distillation wizard">
-      <h3>One-Shot Distillation Wizard</h3>
+      <h3>{simpleMode ? "Quick Distill" : "One-Shot Distillation Wizard"}</h3>
       <p class="muted">
-        Prepare MoA captures, verify the minimum yield gate, and launch an isolated preemptible
-        training job (with optional dry-run preview before touching disk).
+        {#if simpleMode}
+          Pick a hardware profile, point at your MoA capture file, and preview or start bounded
+          idle-GPU training.
+        {:else}
+          Prepare MoA captures, verify the minimum yield gate, and launch an isolated preemptible
+          training job (with optional dry-run preview before touching disk).
+        {/if}
       </p>
+
+      <ProfilePicker
+        {profiles}
+        selected={activeProfileSpec.id}
+        recommended={recommendedProfileId}
+        customized={profileCustomized}
+        {recommendationReason}
+        onSelect={handleSelectProfile}
+      />
+
+      {#if onSaveProfile || onDeleteProfile}
+        <div class="customize-row">
+          {#if onSaveProfile}
+            <button
+              type="button"
+              class="btn"
+              disabled={busyOp !== null}
+              onclick={() => openProfileEditor(true)}
+            >
+              Save as New Profile…
+            </button>
+            {#if profileCustomized || !activeProfileSpec.builtin}
+              <button
+                type="button"
+                class="btn"
+                disabled={busyOp !== null}
+                onclick={() => openProfileEditor(false)}
+              >
+                Update "{activeProfileSpec.label}"
+              </button>
+            {/if}
+          {/if}
+          {#if onDeleteProfile && canDeleteSelectedProfile}
+            {#if confirmDeleteProfileId === activeProfileSpec.id}
+              <button
+                type="button"
+                class="btn danger"
+                disabled={busyOp !== null}
+                onclick={confirmDeleteSelectedProfile}
+              >
+                {activeProfileSpec.builtin ? "Confirm Reset" : "Confirm Delete"}
+              </button>
+              <button
+                type="button"
+                class="btn"
+                disabled={busyOp !== null}
+                onclick={() => (confirmDeleteProfileId = null)}
+              >
+                Keep
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="btn"
+                disabled={busyOp !== null}
+                onclick={() => (confirmDeleteProfileId = activeProfileSpec.id)}
+              >
+                {activeProfileSpec.builtin ? "Reset Built-in" : "Delete Profile"}
+              </button>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+
+      {#if showProfileEditor && onSaveProfile}
+        <div class="subcard" aria-label="Save hardware profile">
+          <div class="panel-hdr">
+            <h4>Save Hardware Profile</h4>
+            <button type="button" class="btn" onclick={() => (showProfileEditor = false)}>
+              Cancel
+            </button>
+          </div>
+          <p class="muted">
+            Saves the current parameters to <code>profiles.json</code> (shared by CLI
+            <code>--profile</code> and Web UI).
+          </p>
+          <div class="field-row">
+            <label>
+              Profile ID (lowercase, digits, - or _)
+              <input bind:value={draftProfileId} placeholder="rtx4090-8b" />
+            </label>
+            <label>
+              Display name
+              <input bind:value={draftProfileLabel} placeholder="RTX 4090 8B Nightly" />
+            </label>
+            <label>
+              Hardware note (optional)
+              <input bind:value={draftProfileHint} placeholder="24 GiB CUDA workstation" />
+            </label>
+          </div>
+          <div class="row-actions">
+            <button
+              type="button"
+              class="btn primary"
+              disabled={!canSaveProfile}
+              onclick={submitSaveProfile}
+            >
+              Save Profile
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      {#if mlxHost && distillRecipe === "sft-dpo-lora"}
+        <div class="inline-warn" role="status">
+          Apple Silicon MLX currently supports <code>sft-lora</code> only — select
+          <strong>Apple Silicon (MLX)</strong> or switch recipe to <code>sft-lora</code> before
+          launching training.
+        </div>
+      {/if}
 
       <div class="form">
         <label>
           Capture JSONL paths (one per line or comma-separated)
-          <input bind:value={distillCaptures} placeholder="/path/to/moa-captures.jsonl" />
+          <textarea
+            rows="2"
+            bind:value={distillCaptures}
+            placeholder="/path/to/moa-captures.jsonl"
+          ></textarea>
         </label>
 
-        <div class="field-row">
-          <label>
-            Work directory
-            <input bind:value={distillWorkDir} />
-          </label>
-          <label>
-            Base model
-            <input bind:value={distillBaseModel} />
-          </label>
-          <label>
-            Recipe
-            <select bind:value={distillRecipe}>
-              <option value="sft-dpo-lora">sft-dpo-lora (QLoRA SFT + Draft DPO)</option>
-              <option value="sft-lora">sft-lora (QLoRA SFT only)</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="field-row">
-          <label>
-            Verification mode
-            <select bind:value={distillSource}>
-              <option value="open_traffic">Open-traffic (infer schema + optional holdout)</option>
-              <option value="benchmark_tasks">Benchmark suite (grade against tasks.jsonl)</option>
-            </select>
-          </label>
-          <label>
-            Secret policy
-            <select bind:value={distillSecretPolicy}>
-              <option value="redact">redact (scrub credentials)</option>
-              <option value="drop">drop (discard secret turns)</option>
-              <option value="off">off (no scrubbing)</option>
-            </select>
-          </label>
-          <label>
-            Min verified examples (yield gate)
-            <input type="number" min="1" bind:value={distillMinExamples} />
-          </label>
-        </div>
-
-        {#if distillSource === "benchmark_tasks"}
-          <label>
-            Benchmark tasks JSONL path (optional, defaults to fleet_sql_tasks.jsonl)
-            <input
-              bind:value={distillTasksPath}
-              placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
-            />
-          </label>
-        {:else}
-          <label>
-            Holdout tasks JSONL path (optional, blocks eval leakage)
-            <input
-              bind:value={distillHoldoutPath}
-              placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
-            />
-          </label>
+        {#if simpleMode}
+          <div class="customize-row">
+            <button
+              type="button"
+              class="btn"
+              aria-expanded={showCustomize}
+              onclick={() => (showCustomize = !showCustomize)}
+            >
+              {showCustomize ? "Hide parameters" : "Customize parameters"}
+            </button>
+            {#if profileCustomized}
+              <button
+                type="button"
+                class="btn"
+                onclick={() => handleSelectProfile(activeProfileSpec.id)}
+              >
+                Reset to profile defaults
+              </button>
+            {/if}
+          </div>
         {/if}
 
-        <label class="chk">
-          <input type="checkbox" bind:checked={distillRecoverDrafts} />
-          <span>Recover verified worker drafts and strip markdown fences</span>
-        </label>
+        {#if !simpleMode || showCustomize}
+          <div class="field-row">
+            <label>
+              Work directory
+              <input bind:value={distillWorkDir} />
+            </label>
+            <label>
+              Base model
+              <input list="md-distill-models" bind:value={distillBaseModel} />
+            </label>
+            <label>
+              Recipe
+              <select bind:value={distillRecipe}>
+                <option value="sft-dpo-lora">sft-dpo-lora (QLoRA SFT + Draft DPO)</option>
+                <option value="sft-lora">sft-lora (QLoRA SFT only)</option>
+              </select>
+            </label>
+          </div>
+          <datalist id="md-distill-models">
+            {#each SUGGESTED_BASE_MODELS as model (model)}
+              <option value={model}></option>
+            {/each}
+          </datalist>
 
-        <label class="chk">
-          <input type="checkbox" bind:checked={distillExportGguf} />
-          <span>Export &amp; quantize GGUF after training</span>
-        </label>
+          <div class="field-row">
+            <label>
+              Verification mode
+              <select bind:value={distillSource}>
+                <option value="open_traffic">Open-traffic (infer schema + optional holdout)</option>
+                <option value="benchmark_tasks">Benchmark suite (grade against tasks.jsonl)</option>
+              </select>
+            </label>
+            <label>
+              Secret policy
+              <select bind:value={distillSecretPolicy}>
+                <option value="redact">redact (scrub credentials)</option>
+                <option value="drop">drop (discard secret turns)</option>
+                <option value="off">off (no scrubbing)</option>
+              </select>
+            </label>
+            <label>
+              Min verified examples (yield gate)
+              <input type="number" min="1" bind:value={distillMinExamples} />
+            </label>
+            <label>
+              Max wall time (secs · {formatWallDuration(distillMaxWallSecs)})
+              <input
+                type="number"
+                min="60"
+                max="604800"
+                step="60"
+                bind:value={distillMaxWallSecs}
+              />
+            </label>
+          </div>
 
-        {#if distillExportGguf}
+          {#if distillSource === "benchmark_tasks"}
+            <label>
+              Benchmark tasks JSONL path (optional, defaults to fleet_sql_tasks.jsonl)
+              <input
+                bind:value={distillTasksPath}
+                placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
+              />
+            </label>
+          {:else}
+            <label>
+              Holdout tasks JSONL path (optional, blocks eval leakage)
+              <input
+                bind:value={distillHoldoutPath}
+                placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
+              />
+            </label>
+          {/if}
+
           <label class="chk">
-            <input type="checkbox" bind:checked={distillAutoServe} />
-            <span>Auto-serve candidate GGUF for Go/No-Go gate &amp; automatic slot promotion</span>
+            <input type="checkbox" bind:checked={distillRecoverDrafts} />
+            <span>Recover verified worker drafts and strip markdown fences</span>
           </label>
 
-          {#if distillAutoServe}
-            <div class="field-row">
-              <label>
-                Base evaluation report JSON
-                <input bind:value={distillPromoteBaseReport} placeholder="staging/eval-base.json" />
-              </label>
-              <label>
-                Evaluation tasks JSONL
-                <input
-                  bind:value={distillPromoteTasks}
-                  placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
-                />
-              </label>
-              <label>
-                Target slot dir (optional)
-                <input bind:value={distillPromoteSlotDir} placeholder="/var/lib/mesh-distill/slot" />
-              </label>
-            </div>
+          <label class="chk">
+            <input type="checkbox" bind:checked={distillExportGguf} />
+            <span>Export &amp; quantize GGUF after training</span>
+          </label>
+
+          {#if distillExportGguf}
+            <label class="chk">
+              <input type="checkbox" bind:checked={distillAutoServe} />
+              <span>Auto-serve candidate GGUF for Go/No-Go gate &amp; automatic slot promotion</span>
+            </label>
+
+            {#if distillAutoServe}
+              <div class="field-row">
+                <label>
+                  Base evaluation report JSON
+                  <input
+                    bind:value={distillPromoteBaseReport}
+                    placeholder="staging/eval-base.json"
+                  />
+                </label>
+                <label>
+                  Evaluation tasks JSONL
+                  <input
+                    bind:value={distillPromoteTasks}
+                    placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl"
+                  />
+                </label>
+                <label>
+                  Target slot dir (optional)
+                  <input
+                    bind:value={distillPromoteSlotDir}
+                    placeholder="/var/lib/mesh-distill/slot"
+                  />
+                </label>
+              </div>
+            {/if}
           {/if}
         {/if}
 
@@ -372,7 +669,7 @@
     {/if}
   </div>
 
-  <div hidden={mode !== "hygiene"} class="stack">
+  <div hidden={simpleMode || mode !== "hygiene"} class="stack">
     <section class="panel" aria-label="Capture inspection and retention pruning">
       <h3>Capture Inspection &amp; Pruning</h3>
       <p class="muted">
@@ -485,7 +782,7 @@
     </section>
   </div>
 
-  <div hidden={mode !== "ingest"} class="stack">
+  <div hidden={simpleMode || mode !== "ingest"} class="stack">
     <section class="panel" aria-label="Ingest consented dataset">
       <h3>Ingest Consented External Dataset</h3>
       <p class="muted">
@@ -496,7 +793,11 @@
       <div class="form">
         <label>
           Input JSONL paths (one per line or comma-separated)
-          <input bind:value={ingestInputs} placeholder="/path/to/consented-chat.jsonl" />
+          <textarea
+            rows="2"
+            bind:value={ingestInputs}
+            placeholder="/path/to/consented-chat.jsonl"
+          ></textarea>
         </label>
         <div class="field-row">
           <label>
@@ -566,7 +867,7 @@
     </section>
   </div>
 
-  <div hidden={mode !== "manual"}>
+  <div hidden={simpleMode || mode !== "manual"}>
     <CaptureAndPlanTab
       {busyOp}
       {captureSummary}
@@ -655,7 +956,8 @@
     gap: 8px;
   }
   input,
-  select {
+  select,
+  textarea {
     background: var(--md-panel);
     border: 1px solid var(--md-border);
     border-radius: var(--md-radius);
@@ -664,8 +966,12 @@
     min-width: 0;
     padding: 6px 10px;
   }
+  textarea {
+    resize: vertical;
+  }
   input:focus-visible,
   select:focus-visible,
+  textarea:focus-visible,
   .btn:focus-visible,
   .subtab:focus-visible {
     outline: 2px solid var(--md-accent);
@@ -690,6 +996,10 @@
     background: var(--md-accent);
     border-color: var(--md-accent);
     color: var(--md-accent-ink);
+  }
+  .btn.danger {
+    border-color: var(--md-bad);
+    color: var(--md-bad);
   }
   .btn:disabled {
     cursor: not-allowed;
@@ -748,5 +1058,18 @@
   }
   .warn-text {
     color: var(--md-warn);
+  }
+  .inline-warn {
+    background: var(--md-panel);
+    border: 1px solid var(--md-warn);
+    border-radius: var(--md-radius);
+    color: var(--md-warn);
+    font-size: 0.85rem;
+    padding: 8px 12px;
+  }
+  .customize-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 </style>

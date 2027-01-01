@@ -6,6 +6,7 @@
     type ExportPlanOpPayload,
     type PromotedSlotStatus,
   } from "../lib/api";
+  import { SUGGESTED_BASE_MODELS, SUGGESTED_QUANT_TYPES } from "../lib/profiles";
 
   let {
     slot,
@@ -118,7 +119,7 @@
     <div class="field-row">
       <label>
         Base model
-        <input bind:value={planBaseModel} />
+        <input list="md-slot-models" bind:value={planBaseModel} />
       </label>
       <label>
         Adapter directory
@@ -130,9 +131,19 @@
       </label>
       <label>
         Quant type
-        <input bind:value={planQuantType} placeholder="Q4_K_M" />
+        <input list="md-quant-types" bind:value={planQuantType} placeholder="Q4_K_M" />
       </label>
     </div>
+    <datalist id="md-slot-models">
+      {#each SUGGESTED_BASE_MODELS as model (model)}
+        <option value={model}></option>
+      {/each}
+    </datalist>
+    <datalist id="md-quant-types">
+      {#each SUGGESTED_QUANT_TYPES as quant (quant)}
+        <option value={quant}></option>
+      {/each}
+    </datalist>
 
     <div class="row-actions">
       <button type="button" class="btn primary" disabled={!canPreview} onclick={handlePreview}>

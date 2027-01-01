@@ -8,8 +8,8 @@ mod types;
 pub use spec::{JobProgress, JobRecord, JobSpec};
 pub use store::JobStore;
 pub use types::{
-    JobError, JobId, JobPhase, LlamaCppExportSpec, PostTrainPipeline, PostTrainPromoteSpec,
-    PostTrainQuantizeSpec, TrainRecipe,
+    DistillProfile, DistillProfileDefaults, JobError, JobId, JobPhase, LlamaCppExportSpec,
+    PostTrainPipeline, PostTrainPromoteSpec, PostTrainQuantizeSpec, TrainRecipe,
 };
 
 const _: () = {

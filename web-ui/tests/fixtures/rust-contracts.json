@@ -530,6 +530,7 @@
     "distill_dry_run": {
       "capture_paths": ["/tmp/moa-captures.jsonl"],
       "work_dir": "staging/distill",
+      "profile": "edge",
       "open_traffic": true,
       "holdout_tasks_path": "benchmarks/gate0/prompts/exec_tasks.jsonl",
       "base_model": "Qwen/Qwen3-4B",
@@ -537,6 +538,8 @@
       "secret_policy": "redact",
       "recover_verified_drafts": true,
       "min_examples": 10,
+      "checkpoint_interval_steps": 25,
+      "max_wall_secs": 3600,
       "export_gguf": true,
       "dry_run": true
     },

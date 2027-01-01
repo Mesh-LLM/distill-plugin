@@ -12,10 +12,10 @@ use serde_json::json;
 use crate::cli::{DEFAULT_WORKER_PYTHON, DEFAULT_WORKER_SCRIPT};
 
 use super::args::{
-    CaptureInspectOpArgs, CapturePruneOpArgs, CompareOpArgs, DistillOpArgs, EmptyArgs,
-    ExportPlanOpArgs, GradeOpArgs, IngestDatasetOpArgs, JobIdOpArgs, JobLogsOpArgs, PlanJobOpArgs,
-    PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs, RollbackOpArgs, SlotStatusOpArgs,
-    VerifyBundleOpArgs,
+    CaptureInspectOpArgs, CapturePruneOpArgs, CompareOpArgs, DeleteProfileOpArgs, DistillOpArgs,
+    EmptyArgs, ExportPlanOpArgs, GradeOpArgs, IngestDatasetOpArgs, JobIdOpArgs, JobLogsOpArgs,
+    PlanJobOpArgs, PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs, RollbackOpArgs,
+    SaveProfileOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs,
 };
 
 fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchemaBuilder {
@@ -105,6 +105,10 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
 
 /// Build the Mesh-LLM v3 `PluginManifest` for `mesh-distill`.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "declarative plugin manifest listing all 25 MCP/IPC operations"
+)]
 pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
     let schema = build_config_schema(plugin_name);
 
@@ -202,6 +206,18 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
         .item(operation::<DistillOpArgs>(
             "distill",
             "Run one-shot #2575/#1923 distillation (prepare -> min_examples yield gate -> plan -> start preemptible job, or side-effect-free dry_run).",
+        ))
+        .item(operation::<EmptyArgs>(
+            "list_profiles",
+            "List built-in and user-saved hardware training profiles from profiles.json.",
+        ))
+        .item(operation::<SaveProfileOpArgs>(
+            "save_profile",
+            "Create or update a persistent hardware training profile in profiles.json.",
+        ))
+        .item(operation::<DeleteProfileOpArgs>(
+            "delete_profile",
+            "Delete a custom profile or reset an overridden built-in profile back to factory defaults.",
         ))
         .build()
 }

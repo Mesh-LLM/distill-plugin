@@ -224,13 +224,15 @@ pub(super) struct DistillOpArgs {
     pub(super) capture_paths: Vec<String>,
     pub(super) work_dir: String,
     #[serde(default)]
+    pub(super) profile: Option<String>,
+    #[serde(default)]
     pub(super) tasks_path: Option<String>,
     #[serde(default)]
     pub(super) open_traffic: bool,
     #[serde(default)]
     pub(super) holdout_tasks_path: Option<String>,
-    #[serde(default = "default_distill_base_model")]
-    pub(super) base_model: String,
+    #[serde(default)]
+    pub(super) base_model: Option<String>,
     #[serde(default)]
     pub(super) base_model_revision: Option<String>,
     #[serde(default)]
@@ -242,19 +244,19 @@ pub(super) struct DistillOpArgs {
     #[serde(default)]
     pub(super) no_grade_filter: bool,
     #[serde(default)]
-    pub(super) recover_verified_drafts: bool,
+    pub(super) recover_verified_drafts: Option<bool>,
     #[serde(default = "default_distill_secret_policy")]
     pub(super) secret_policy: String,
     #[serde(default)]
     pub(super) redact_emails: bool,
     #[serde(default = "default_distill_min_examples")]
     pub(super) min_examples: usize,
-    #[serde(default = "default_seq_len")]
-    pub(super) max_seq_len: u32,
-    #[serde(default = "default_lora_r")]
-    pub(super) lora_r: u32,
-    #[serde(default = "default_lora_alpha")]
-    pub(super) lora_alpha: u32,
+    #[serde(default)]
+    pub(super) max_seq_len: Option<u32>,
+    #[serde(default)]
+    pub(super) lora_r: Option<u32>,
+    #[serde(default)]
+    pub(super) lora_alpha: Option<u32>,
     #[serde(default)]
     pub(super) checkpoint_interval_steps: Option<u32>,
     #[serde(default)]
@@ -262,7 +264,7 @@ pub(super) struct DistillOpArgs {
     #[serde(default)]
     pub(super) license: Option<String>,
     #[serde(default)]
-    pub(super) export_gguf: bool,
+    pub(super) export_gguf: Option<bool>,
     #[serde(default)]
     pub(super) promote_base_report_path: Option<String>,
     #[serde(default)]
@@ -279,10 +281,6 @@ pub(super) struct DistillOpArgs {
     pub(super) promote_slot_dir: Option<String>,
     #[serde(default)]
     pub(super) dry_run: bool,
-}
-
-fn default_distill_base_model() -> String {
-    "Qwen/Qwen3-4B".to_string()
 }
 
 const fn default_distill_min_examples() -> usize {
@@ -303,6 +301,53 @@ fn default_distill_secret_policy() -> String {
 
 pub(super) fn trim_non_blank(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct SaveProfileOpArgs {
+    pub(super) id: String,
+    pub(super) label: String,
+    #[serde(default)]
+    pub(super) hardware_hint: String,
+    pub(super) base_model: String,
+    pub(super) recipe: String,
+    #[serde(default = "default_distill_secret_policy")]
+    pub(super) secret_policy: String,
+    #[serde(default = "default_true_flag")]
+    pub(super) recover_verified_drafts: bool,
+    #[serde(default = "default_distill_min_examples")]
+    pub(super) min_examples: usize,
+    #[serde(default = "default_seq_len")]
+    pub(super) max_seq_len: u32,
+    #[serde(default = "default_lora_r")]
+    pub(super) lora_r: u32,
+    #[serde(default = "default_lora_alpha")]
+    pub(super) lora_alpha: u32,
+    #[serde(default = "default_checkpoint_steps")]
+    pub(super) checkpoint_interval_steps: u32,
+    #[serde(default = "default_wall_secs")]
+    pub(super) max_wall_secs: u64,
+    #[serde(default = "default_quant_type")]
+    pub(super) quant_type: String,
+    #[serde(default = "default_true_flag")]
+    pub(super) export_gguf: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct DeleteProfileOpArgs {
+    pub(super) id: String,
+}
+
+const fn default_true_flag() -> bool {
+    true
+}
+
+const fn default_checkpoint_steps() -> u32 {
+    25
+}
+
+const fn default_wall_secs() -> u64 {
+    3_600
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

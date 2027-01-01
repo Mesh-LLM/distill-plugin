@@ -373,3 +373,155 @@ impl FromStr for TrainRecipe {
         }
     }
 }
+
+/// Hardware-aware distillation profile providing sensible training defaults across
+/// edge GPUs, workstations, and Apple Silicon unified-memory hosts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DistillProfile {
+    /// 8–12 GB CUDA GPUs and Jetson Orin Nano (1h wall limit, `Q4_K_M` export).
+    Edge,
+    /// 16+ GB CUDA workstations (2h wall limit, full SFT+DPO, `Q4_K_M` export).
+    Workstation,
+    /// Apple Silicon unified memory via MLX (`sft-lora` only; avoids unsupported MLX DPO).
+    AppleSilicon,
+}
+
+/// Default distillation parameters resolved from a [`DistillProfile`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DistillProfileDefaults {
+    /// Default base Hugging Face model ID.
+    pub base_model: &'static str,
+    /// Default training recipe.
+    pub recipe: TrainRecipe,
+    /// Default maximum sequence length in tokens.
+    pub max_seq_len: u32,
+    /// Default `LoRA` rank `r`.
+    pub lora_r: u32,
+    /// Default `LoRA` scaling factor `alpha`.
+    pub lora_alpha: u32,
+    /// Default per-job wall-time ceiling in seconds.
+    pub max_wall_secs: u64,
+    /// Default mid-epoch checkpoint save cadence in optimizer steps.
+    pub checkpoint_interval_steps: u32,
+    /// Default GGUF quantization scheme.
+    pub quant_type: &'static str,
+    /// Whether post-train GGUF export is enabled by default.
+    pub export_gguf: bool,
+    /// Whether `#3298` verified draft recovery is enabled by default.
+    pub recover_verified_drafts: bool,
+}
+
+impl DistillProfile {
+    /// Canonical kebab-case profile name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Edge => "edge",
+            Self::Workstation => "workstation",
+            Self::AppleSilicon => "apple-silicon",
+        }
+    }
+
+    /// Resolve the typed parameter defaults for this profile.
+    #[must_use]
+    pub const fn defaults(self) -> DistillProfileDefaults {
+        match self {
+            Self::Edge => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-4B",
+                recipe: TrainRecipe::SftDpoLora,
+                max_seq_len: 2048,
+                lora_r: 16,
+                lora_alpha: 32,
+                max_wall_secs: 3_600,
+                checkpoint_interval_steps: 25,
+                quant_type: "Q4_K_M",
+                export_gguf: true,
+                recover_verified_drafts: true,
+            },
+            Self::Workstation => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-4B",
+                recipe: TrainRecipe::SftDpoLora,
+                max_seq_len: 2048,
+                lora_r: 16,
+                lora_alpha: 32,
+                max_wall_secs: 7_200,
+                checkpoint_interval_steps: 50,
+                quant_type: "Q4_K_M",
+                export_gguf: true,
+                recover_verified_drafts: true,
+            },
+            Self::AppleSilicon => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-4B",
+                recipe: TrainRecipe::SftLora,
+                max_seq_len: 2048,
+                lora_r: 16,
+                lora_alpha: 32,
+                max_wall_secs: 3_600,
+                checkpoint_interval_steps: 25,
+                quant_type: "Q4_K_M",
+                export_gguf: true,
+                recover_verified_drafts: true,
+            },
+        }
+    }
+}
+
+impl fmt::Display for DistillProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for DistillProfile {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "edge" => Ok(Self::Edge),
+            "workstation" => Ok(Self::Workstation),
+            "apple-silicon" | "apple_silicon" | "mlx" => Ok(Self::AppleSilicon),
+            other => Err(format!(
+                "invalid profile {other:?} (expected 'edge', 'workstation', or 'apple-silicon')"
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DistillProfile, TrainRecipe};
+    use std::str::FromStr;
+
+    #[test]
+    fn distill_profile_parses_and_resolves_hardware_defaults() {
+        assert_eq!(
+            DistillProfile::from_str("edge").ok(),
+            Some(DistillProfile::Edge)
+        );
+        assert_eq!(
+            DistillProfile::from_str("workstation").ok(),
+            Some(DistillProfile::Workstation)
+        );
+        assert_eq!(
+            DistillProfile::from_str("apple-silicon").ok(),
+            Some(DistillProfile::AppleSilicon)
+        );
+        assert_eq!(
+            DistillProfile::from_str("mlx").ok(),
+            Some(DistillProfile::AppleSilicon)
+        );
+        assert!(DistillProfile::from_str("unknown").is_err());
+
+        assert_eq!(
+            DistillProfile::Edge.defaults().recipe,
+            TrainRecipe::SftDpoLora
+        );
+        assert_eq!(DistillProfile::Edge.defaults().max_wall_secs, 3_600);
+        assert_eq!(DistillProfile::Workstation.defaults().max_wall_secs, 7_200);
+        assert_eq!(
+            DistillProfile::AppleSilicon.defaults().recipe,
+            TrainRecipe::SftLora
+        );
+    }
+}

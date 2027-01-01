@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import rustContracts from "../../tests/fixtures/rust-contracts.json";
 import {
+  DEFAULT_PROFILES,
+  findProfile,
+  formatWallDuration,
+  isMlxHost,
+  isProfileCustomized,
+  profileSummaryLine,
+  recommendProfile,
+} from "./profiles";
+import {
   buildCapturePrunePayload,
   buildComparePayload,
   buildDistillPayload,
@@ -218,6 +227,7 @@ describe("Rust contract alignment", () => {
       buildDistillPayload({
         capturePathsRaw: "/tmp/moa-captures.jsonl",
         workDir: "staging/distill",
+        profile: "edge",
         mode: "open_traffic",
         tasksPath: "",
         holdoutTasksPath: "benchmarks/gate0/prompts/exec_tasks.jsonl",
@@ -226,6 +236,8 @@ describe("Rust contract alignment", () => {
         secretPolicy: "redact",
         recoverVerifiedDrafts: true,
         minExamples: 10,
+        maxWallSecs: 3600,
+        checkpointIntervalSteps: 25,
         exportGguf: true,
         promoteAutoServe: false,
         promoteBaseReportPath: "",
@@ -298,5 +310,51 @@ describe("Rust contract alignment", () => {
       recoverVerifiedDrafts: false,
     });
     expect(offPayload.secret_policy).toBe("off");
+  });
+
+  it("recommends hardware-aware profiles and detects customization", () => {
+    expect(recommendProfile(null).profile).toBe("edge");
+    expect(recommendProfile(rustContracts.check).profile).toBe("workstation");
+    expect(
+      recommendProfile({
+        ...rustContracts.check,
+        jetson_tegra: true,
+      }).profile,
+    ).toBe("edge");
+
+    const macPreflight = {
+      ...rustContracts.check,
+      os: "macos",
+      arch: "aarch64",
+    };
+    expect(isMlxHost(macPreflight)).toBe(true);
+    expect(recommendProfile(macPreflight).profile).toBe("apple-silicon");
+    expect(findProfile(DEFAULT_PROFILES, "apple-silicon").recipe).toBe("sft-lora");
+    expect(formatWallDuration(5400)).toBe("1h 30m");
+    expect(profileSummaryLine(findProfile(DEFAULT_PROFILES, "edge"))).toContain("Qwen3-4B");
+
+    const edge = findProfile(DEFAULT_PROFILES, "edge");
+    expect(
+      isProfileCustomized(edge, {
+        baseModel: edge.base_model,
+        recipe: edge.recipe,
+        secretPolicy: edge.secret_policy,
+        recoverVerifiedDrafts: edge.recover_verified_drafts,
+        minExamples: edge.min_examples,
+        exportGguf: edge.export_gguf,
+        maxWallSecs: edge.max_wall_secs,
+      }),
+    ).toBe(false);
+    expect(
+      isProfileCustomized(edge, {
+        baseModel: "Qwen/Qwen3-8B",
+        recipe: edge.recipe,
+        secretPolicy: edge.secret_policy,
+        recoverVerifiedDrafts: edge.recover_verified_drafts,
+        minExamples: edge.min_examples,
+        exportGguf: edge.export_gguf,
+        maxWallSecs: edge.max_wall_secs,
+      }),
+    ).toBe(true);
   });
 });
