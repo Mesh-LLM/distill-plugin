@@ -6,15 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
 ### Added
 - Standalone CLI parity subcommands: `mesh-distill guide`, `mesh-distill reports`, `mesh-distill test-endpoint`, and `mesh-distill search-hf`.
 - `stage_hf_model` and `stage_hf_dataset` plugin/MCP operations (33 operations total) plus a collapsible **Stage for Hugging Face Hub** card (Model & Dataset modes + Copy Command) in the **Model Slot** Web UI tab for generating sanitized, host-path-free model and dataset repositories locally without sending credentials.
 - **Recommended Next Step** banner (`workflow_guide`), **System Diagnostics & Active Guardrails** header drawer, **Promote Standalone GGUF** (`promote`) card in **Model Slot**, inline **Test Model** toggle in Simple mode, and **Job Configuration**, **Copy Logs**, and **Live Tail** (`Live Tail: On/Paused` 1.5s fast-refresh + `Follow Bottom` auto-scroll) in `JobInspector`.
 - Automated CSS theme-token existence check in `web-ui/scripts/check-ui-tokens.mjs`.
-- Side-by-side tool comparison guide ([docs/COMPARISON.md](docs/COMPARISON.md)) and targeted mutation-killing unit tests for `distill-verify::task_diff`, `distill-core::redact`, and `distill-export::slot`.
+- Side-by-side tool comparison guide ([docs/COMPARISON.md](docs/COMPARISON.md)), refreshed live NVIDIA Jetson Orin Nano GPU screenshot ([docs/web-ui-preview.png](docs/web-ui-preview.png)), and targeted mutation-killing unit tests for `distill-verify::task_diff`, `distill-core::redact`, and `distill-export::slot`.
 
 ### Fixed
 - Lightweight `importlib.util.find_spec` ML dependency probe with 20s timeout and coalesced 20s in-process cache in `hw_probe` so 8 GB edge nodes (such as Jetson Orin Nano) no longer time out or spawn duplicate `import torch` processes during Web UI `check` + `workflow_guide` refreshes.
+- Raised Windows MSVC main-thread stack size to 8 MiB in `crates/distill-plugin/build.rs` (matching Linux/macOS) to eliminate stack overflows in debug CLI builds.
 
 ## [0.10.0] - 2027-01-01
 
