@@ -141,3 +141,144 @@ pub fn compute_paired_task_diffs(
     });
     diffs
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gate::EvalReport;
+    use std::collections::BTreeMap;
+
+    fn row(
+        task_id: &str,
+        split: &str,
+        slice: Option<&str>,
+        score: u32,
+        reasoning: u32,
+        reasons: &[&str],
+    ) -> GradedTaskResult {
+        GradedTaskResult {
+            task_id: task_id.to_string(),
+            split: split.to_string(),
+            slice: slice.map(ToString::to_string),
+            score,
+            reasoning_score: reasoning,
+            style_score: score.saturating_sub(reasoning),
+            strict_pass: score == 100,
+            grounding_violation: false,
+            should_escalate: false,
+            reasons: reasons.iter().map(|s| (*s).to_string()).collect(),
+            checks: BTreeMap::new(),
+            elapsed_ms: 10.0,
+        }
+    }
+
+    fn report(rows: Vec<GradedTaskResult>) -> EvalReport {
+        EvalReport {
+            model: "test".to_string(),
+            base_url: None,
+            tasks_file: None,
+            tasks_sha256: None,
+            model_sha256: None,
+            summary: BTreeMap::new(),
+            results: rows,
+        }
+    }
+
+    #[test]
+    fn compute_win_loss_tie_counts_multiple_outcomes_and_filters_split() {
+        let base = report(vec![
+            row("w1", "eval", Some("sql"), 40, 20, &[]),
+            row("w2", "eval", Some("sql"), 50, 25, &[]),
+            row("l1", "eval", Some("jq"), 100, 60, &[]),
+            row("l2", "eval", Some("jq"), 80, 40, &[]),
+            row("t1", "eval", Some("cli"), 60, 30, &[]),
+            row("t2", "eval", Some("cli"), 100, 60, &[]),
+            row("ctrl1", "control", None, 100, 60, &[]),
+        ]);
+        let tuned = report(vec![
+            row("w1", "eval", Some("sql"), 100, 60, &[]),
+            row("w2", "eval", Some("sql"), 90, 50, &[]),
+            row("l1", "eval", Some("jq"), 50, 20, &[]),
+            row("l2", "eval", Some("jq"), 70, 35, &[]),
+            row("t1", "eval", Some("cli"), 60, 30, &[]),
+            row("t2", "eval", Some("cli"), 100, 60, &[]),
+            row("ctrl1", "control", None, 20, 10, &[]),
+            row("unmatched", "eval", None, 100, 60, &[]),
+        ]);
+
+        let eval_wlt = compute_win_loss_tie(&base, &tuned, "eval");
+        assert_eq!(
+            eval_wlt,
+            WinLossTie {
+                wins: 2,
+                losses: 2,
+                ties: 2,
+            }
+        );
+
+        let ctrl_wlt = compute_win_loss_tie(&base, &tuned, "control");
+        assert_eq!(
+            ctrl_wlt,
+            WinLossTie {
+                wins: 0,
+                losses: 1,
+                ties: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn compute_paired_task_diffs_orders_losses_wins_ties_and_preserves_signed_deltas() {
+        let base = report(vec![
+            row("tie-b", "eval", Some("cli"), 100, 60, &["base-ok"]),
+            row("tie-a", "eval", Some("cli"), 60, 30, &[]),
+            row("win-small", "eval", Some("sql"), 70, 40, &["slow"]),
+            row("win-big", "eval", Some("sql"), 20, 10, &["err"]),
+            row("loss-small", "eval", Some("jq"), 80, 50, &[]),
+            row("loss-big", "eval", Some("jq"), 100, 60, &[]),
+            row("other-split", "control", None, 100, 60, &[]),
+        ]);
+        let tuned = report(vec![
+            row("tie-b", "eval", None, 100, 60, &["tuned-ok"]),
+            row("tie-a", "eval", Some("cli"), 60, 30, &[]),
+            row("win-small", "eval", Some("sql"), 85, 50, &[]),
+            row("win-big", "eval", None, 100, 60, &["fixed"]),
+            row("loss-small", "eval", Some("jq"), 70, 40, &["minor"]),
+            row("loss-big", "eval", Some("jq"), 30, 10, &["regressed"]),
+            row("other-split", "control", None, 10, 0, &[]),
+            row("tuned-only", "eval", None, 100, 60, &[]),
+        ]);
+
+        let diffs = compute_paired_task_diffs(&base, &tuned, "eval");
+        let ids: Vec<&str> = diffs.iter().map(|d| d.task_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "loss-big",
+                "loss-small",
+                "win-big",
+                "win-small",
+                "tie-a",
+                "tie-b",
+            ]
+        );
+
+        assert_eq!(diffs[0].outcome, PairedTaskOutcome::Loss);
+        assert_eq!(diffs[0].score_delta, -70);
+        assert!(diffs[0].base_strict_pass);
+        assert!(!diffs[0].tuned_strict_pass);
+        assert_eq!(diffs[0].tuned_reasons, vec!["regressed"]);
+
+        assert_eq!(diffs[2].outcome, PairedTaskOutcome::Win);
+        assert_eq!(diffs[2].score_delta, 80);
+        assert_eq!(diffs[2].slice.as_deref(), Some("sql"));
+        assert!(!diffs[2].base_strict_pass);
+        assert!(diffs[2].tuned_strict_pass);
+        assert_eq!(diffs[2].base_reasons, vec!["err"]);
+        assert_eq!(diffs[2].tuned_reasons, vec!["fixed"]);
+
+        assert_eq!(diffs[5].outcome, PairedTaskOutcome::Tie);
+        assert_eq!(diffs[5].score_delta, 0);
+        assert_eq!(diffs[5].slice.as_deref(), Some("cli"));
+    }
+}

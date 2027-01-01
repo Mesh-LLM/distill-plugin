@@ -182,7 +182,7 @@ cargo xtask preflight
 (cd web-ui && npm ci && npm run check && npm test && npm run build)
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks, conventions, and pull request guidelines.
+See [docs/COMPARISON.md](docs/COMPARISON.md) for a side-by-side comparison against Unsloth, Axolotl, LLaMA-Factory, `mlx-lm`, and hosted fine-tuning APIs, [docs/ai-agents.md](docs/ai-agents.md) for MCP / AI-agent usage, [CHANGELOG.md](CHANGELOG.md) for release history, and [CONTRIBUTING.md](CONTRIBUTING.md) for local checks, conventions, and pull request guidelines.
 
 ## License
 
