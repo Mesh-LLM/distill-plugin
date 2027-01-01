@@ -22,16 +22,24 @@ use crate::discover::discover_local_paths;
 use crate::distill_flow::{
     DistillExecMode, DistillOptions, DistillRunMode, resolve_distill_source, run_distill_async,
 };
-use crate::eval_client::{GradeEndpointOptions, evaluate_endpoint, write_eval_report};
+use crate::eval_client::{
+    ChatProbeOptions, GradeEndpointOptions, evaluate_endpoint, probe_chat_endpoint,
+    write_eval_report,
+};
+use crate::hf_search::{HfSearchKind, search_hf_hub};
+use crate::hw_probe::run_preflight;
 use crate::paths::default_promoted_slot_dir;
 use crate::post_train::PostTrainOptions;
+use crate::reports::list_discovered_reports;
 use crate::setup_worker::{SetupBackend, SetupWorkerOptions, execute_setup_worker};
 use crate::supervisor::TrainerSupervisor;
 
+use super::ai_guide::build_workflow_guide;
 use super::args::{
     CaptureInspectOpArgs, CapturePruneOpArgs, DeleteProfileOpArgs, DistillOpArgs, EmptyArgs,
-    ExportPlanOpArgs, GradeOpArgs, PromoteOpArgs, RollbackOpArgs, SaveProfileOpArgs,
-    SetupWorkerOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs, trim_non_blank,
+    ExportPlanOpArgs, GradeOpArgs, ListReportsOpArgs, PromoteOpArgs, RollbackOpArgs,
+    SaveProfileOpArgs, SearchHfOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs, TestEndpointOpArgs,
+    VerifyBundleOpArgs, WorkflowGuideOpArgs, trim_non_blank,
 };
 
 pub(super) fn register_export_and_eval_ops(router: &mut OperationRouter) {
@@ -514,10 +522,146 @@ pub(super) fn register_profile_ops(router: &mut OperationRouter, supervisor: Tra
     );
 }
 
-pub(super) fn register_discover_and_setup_ops(
+pub(super) fn register_ai_and_discovery_ops(
     router: &mut OperationRouter,
     supervisor: TrainerSupervisor,
+    mesh_llm_bin: String,
 ) {
+    register_workflow_guide_op(router, supervisor.clone(), mesh_llm_bin);
+    register_reports_and_hub_ops(router, supervisor.clone());
+    register_discover_and_setup_ops(router, supervisor);
+}
+
+fn register_workflow_guide_op(
+    router: &mut OperationRouter,
+    supervisor: TrainerSupervisor,
+    mesh_llm_bin: String,
+) {
+    router.add_json_default::<WorkflowGuideOpArgs, Value, _>(
+        json_schema_operation::<WorkflowGuideOpArgs>(
+            "workflow_guide",
+            "[Read-only] Return live host/job/slot summary, deterministic ordered recommended_next_steps, and the distillation workflow playbook.",
+        ),
+        move |args, _ctx| {
+            let sup = supervisor.clone();
+            let mesh_bin = mesh_llm_bin.clone();
+            Box::pin(async move {
+                let st = sup.status().await;
+                let jobs_dir = sup.jobs_dir();
+                let py_bin = sup.worker_python().display().to_string();
+                let include_md = args.include_guide_markdown;
+                let guide = tokio::task::spawn_blocking(move || {
+                    let jobs = sup
+                        .open_store()
+                        .and_then(|s| s.list())
+                        .unwrap_or_default();
+                    let preflight = run_preflight(&mesh_bin, &py_bin);
+                    let slot_dir = default_promoted_slot_dir();
+                    let slot = inspect_promoted_slot(&slot_dir, false).unwrap_or(
+                        distill_export::PromotedSlotStatus {
+                            slot_dir,
+                            has_active: false,
+                            active_gguf: None,
+                            active_file_exists: false,
+                            active_file_bytes: None,
+                            active_sha256: None,
+                            active_sha256_verified: None,
+                            previous_gguf: None,
+                            rollback_available: false,
+                        },
+                    );
+                    let discovered = discover_local_paths(&jobs_dir);
+                    build_workflow_guide(&st, &preflight, &jobs, &slot, &discovered, include_md)
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("workflow_guide join failed: {e}")))?;
+                serde_json::to_value(guide).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+}
+
+fn register_reports_and_hub_ops(router: &mut OperationRouter, supervisor: TrainerSupervisor) {
+    router.add_json_default::<ListReportsOpArgs, Value, _>(
+        json_schema_operation::<ListReportsOpArgs>(
+            "list_reports",
+            "[Read-only] Discover and rank evaluation JSON reports by eval strict-pass % and reasoning score.",
+        ),
+        move |args, _ctx| {
+            let jobs_dir = supervisor.jobs_dir();
+            Box::pin(async move {
+                let extra = args.extra_paths;
+                let reports = tokio::task::spawn_blocking(move || {
+                    list_discovered_reports(&jobs_dir, &extra)
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("list_reports join failed: {e}")))?;
+                Ok(json!({ "reports": reports }))
+            })
+        },
+    );
+
+    router.add_json::<TestEndpointOpArgs, Value, _>(
+        json_schema_operation::<TestEndpointOpArgs>(
+            "test_endpoint",
+            "[Read-only] Send one bounded smoke-test prompt to a loopback http:// or https:// OpenAI-compatible /v1 endpoint.",
+        ),
+        move |args, _ctx| {
+            Box::pin(async move {
+                if args.prompt.trim().is_empty() {
+                    return Err(PluginError::invalid_params("prompt must not be empty"));
+                }
+                if args.model.trim().is_empty() {
+                    return Err(PluginError::invalid_params("model must not be empty"));
+                }
+                let result = tokio::task::spawn_blocking(move || {
+                    probe_chat_endpoint(&ChatProbeOptions {
+                        base_url: &args.base_url,
+                        model: args.model.trim(),
+                        prompt: args.prompt.trim(),
+                        system_prompt: args.system_prompt.as_deref(),
+                        max_tokens: args.max_tokens,
+                        timeout_secs: args.timeout_secs,
+                        api_key: None,
+                    })
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("test_endpoint join failed: {e}")))?
+                .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                serde_json::to_value(result).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+
+    router.add_json::<SearchHfOpArgs, Value, _>(
+        json_schema_operation::<SearchHfOpArgs>(
+            "search_hf",
+            "[Read-only] Search public Hugging Face Hub models or datasets by keyword.",
+        ),
+        move |args, _ctx| {
+            Box::pin(async move {
+                let kind = match trim_non_blank(args.kind).as_deref() {
+                    None | Some("models") => HfSearchKind::Models,
+                    Some("datasets") => HfSearchKind::Datasets,
+                    Some(other) => {
+                        return Err(PluginError::invalid_params(format!(
+                            "invalid kind {other:?} (expected 'models' or 'datasets')"
+                        )));
+                    }
+                };
+                let query = args.query;
+                let limit = args.limit;
+                let items = tokio::task::spawn_blocking(move || search_hf_hub(&query, kind, limit))
+                    .await
+                    .map_err(|e| PluginError::internal(format!("search_hf join failed: {e}")))?
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                Ok(json!({ "kind": kind, "items": items }))
+            })
+        },
+    );
+}
+
+fn register_discover_and_setup_ops(router: &mut OperationRouter, supervisor: TrainerSupervisor) {
     router.add_json_default::<EmptyArgs, Value, _>(
         json_schema_operation::<EmptyArgs>(
             "discover_paths",

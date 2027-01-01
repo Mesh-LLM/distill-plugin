@@ -24,6 +24,9 @@ function makeMockHost(overrides: {
   export_plan?: unknown;
   discover_paths?: unknown;
   setup_worker?: unknown;
+  list_reports?: unknown;
+  test_endpoint?: unknown;
+  search_hf?: unknown;
 } = {}): { host: MeshPluginUiHost; calls: ToolCallRecord[]; toasts: unknown[] } {
   const calls: ToolCallRecord[] = [];
   const toasts: unknown[] = [];
@@ -64,6 +67,15 @@ function makeMockHost(overrides: {
       packages: ["torch", "peft"],
       commands: [["uv", "venv", "/tmp/demo/worker-venv"]],
     },
+    list_reports: overrides.list_reports ?? { reports: [] },
+    test_endpoint: overrides.test_endpoint ?? {
+      model: "Qwen3-4B",
+      reply: '{"status":"ok"}',
+      latency_ms: 25.0,
+      prompt_tokens: 10,
+      completion_tokens: 5,
+    },
+    search_hf: overrides.search_hf ?? { kind: "models", items: [] },
   };
 
   const host: MeshPluginUiHost = {
@@ -901,5 +913,116 @@ describe("DistillPage", () => {
         "/tmp/reports/eval-tuned.json",
       );
     });
+  });
+
+  it("renders ranked Gate Leaderboard reports and triggers one-click compare vs #1", async () => {
+    const { host, calls } = makeMockHost({
+      list_reports: {
+        reports: [
+          {
+            path: "/tmp/reports/eval-tuned.json",
+            file_name: "eval-tuned.json",
+            model: "Qwen3-4B-Tuned",
+            model_sha256: "a".repeat(64),
+            tasks_file: "exec_tasks.jsonl",
+            eval_count: 20,
+            eval_strict_pass_pct: 85.0,
+            eval_mean_reasoning: 72.5,
+            eval_mean_score: 92.5,
+            control_count: 20,
+            control_strict_pass_pct: 95.0,
+            valid_summary: true,
+          },
+          {
+            path: "/tmp/reports/eval-base.json",
+            file_name: "eval-base.json",
+            model: "Qwen3-4B-Base",
+            model_sha256: null,
+            tasks_file: "exec_tasks.jsonl",
+            eval_count: 20,
+            eval_strict_pass_pct: 60.0,
+            eval_mean_reasoning: 55.0,
+            eval_mean_score: 75.0,
+            control_count: 20,
+            control_strict_pass_pct: 95.0,
+            valid_summary: true,
+          },
+        ],
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Advanced" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Evaluate & Gate" }));
+
+    const board = screen.getByLabelText("Evaluation report leaderboard");
+    await waitFor(() => {
+      expect(within(board).getByText("Qwen3-4B-Tuned")).toBeInTheDocument();
+      expect(within(board).getByText("Qwen3-4B-Base")).toBeInTheDocument();
+    });
+    await fireEvent.click(within(board).getByRole("button", { name: "vs #1" }));
+
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.tool === "compare" &&
+            c.args.base_report_path === "/tmp/reports/eval-base.json" &&
+            c.args.tuned_report_path === "/tmp/reports/eval-tuned.json",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("smoke-tests the promoted model from Model Slot and searches Hugging Face models in Distill", async () => {
+    const { host, calls } = makeMockHost({
+      test_endpoint: {
+        model: "Qwen3-4B-Promoted",
+        reply: '{"status":"ok"}',
+        latency_ms: 42.5,
+        prompt_tokens: 18,
+        completion_tokens: 6,
+      },
+      search_hf: {
+        kind: "models",
+        items: [
+          {
+            id: "Qwen/Qwen3-8B",
+            downloads: 250000,
+            likes: 1200,
+            pipeline_tag: "text-generation",
+            gated: false,
+            url: "https://huggingface.co/Qwen/Qwen3-8B",
+          },
+        ],
+      },
+    });
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Advanced" })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Model Slot" }));
+
+    const playground = screen.getByLabelText("Test promoted model playground");
+    await fireEvent.click(within(playground).getByRole("button", { name: "Send Test Prompt" }));
+    await waitFor(() => {
+      expect(within(playground).getByText('{"status":"ok"}')).toBeInTheDocument();
+      expect(within(playground).getByText("42.5 ms")).toBeInTheDocument();
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Distill & Data" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Browse Hugging Face Models…" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Search Hub" }));
+    await waitFor(() => {
+      expect(screen.getByText("Qwen/Qwen3-8B")).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Use Model" }));
+    expect(calls.some((c) => c.tool === "search_hf")).toBe(true);
+    expect(calls.some((c) => c.tool === "test_endpoint")).toBe(true);
   });
 });

@@ -27,7 +27,9 @@ Evaluated end-to-end through **unmodified `mesh-llm serve`** (`Q4_K_M`, `2.53 Gi
 
 ![mesh-distill Web UI inside Mesh-LLM Console](docs/web-ui-preview.png)
 
-`mesh-distill` ships a built-in Svelte 5 Web UI (`bundle/register-mesh-plugin-ui.js`) rendered natively inside Mesh-LLM Console at `/plugins/mesh-distill/jobs` with live host dark/light `--color-*` theming, `Simple | Advanced` view mode synced across tabs, hardware-recommended profiles with inline hyperparameter editing, redacted capture sample previews, filterable task-by-task Base vs. Tuned eval diffs, one-click `Run Setup Worker`, Settings → **Distillation Guardrails** (including opt-in **Auto-Distill**), and a `logs_request` inspector status chip.
+`mesh-distill` ships a built-in Svelte 5 Web UI (`bundle/register-mesh-plugin-ui.js`) rendered natively inside Mesh-LLM Console at `/plugins/mesh-distill/jobs` with live host dark/light `--color-*` theming, `Simple | Advanced` view mode synced across tabs, hardware-recommended profiles with inline hyperparameter editing, job phase filters/search and one-click Evaluate-in-Gate jump, ranked **Experiment Leaderboard**, **Quick Smoke-Test Playground** in Model Slot, Hugging Face Hub model search, redacted capture sample previews, filterable task-by-task Base vs. Tuned eval diffs, one-click `Run Setup Worker`, Settings → **Distillation Guardrails** (including opt-in **Auto-Distill**), and a `logs_request` inspector status chip.
+
+See [CHANGELOG.md](CHANGELOG.md), [docs/architecture.md](docs/architecture.md), and [docs/ai-agents.md](docs/ai-agents.md) for release history, architecture, and AI agent MCP integration.
 
 ## Architecture (`layerstream` Coordinator Pattern)
 
@@ -60,7 +62,7 @@ mesh-distill setup-worker      # installs CUDA (torch/peft/trl/bitsandbytes) or 
 mesh-distill init-config       # prints [[plugin]] with allow_inference_observation = true & XDG jobs_dir
 ```
 
-Example `~/.mesh-llm/config.toml` stanza (all `27` plugin operations — `status`, `check`, `prepare`, `ingest_dataset`, `capture_inspect`, `capture_prune`, `plan_job`, `job_status`, `list_jobs`, `run_job`, `cancel_job`, `delete_job`, `job_logs`, `promote_job`, `compare`, `grade`, `export_plan`, `promote`, `rollback`, `slot_status`, `verify_bundle`, `distill`, `list_profiles`, `save_profile`, `delete_profile`, `discover_paths`, `setup_worker` — are then callable via `mesh-llm plugins call mesh-distill <op>`, the Distillation Console UI is served automatically at `/plugins/mesh-distill/jobs` alongside a `logs_request` inspector status chip, and live state including `job_counts`, `promoted_slot`, `board_temp_celsius`, and resource guardrails is published to `GET /api/status` via `plugin_status.v1`):
+Example `~/.mesh-llm/config.toml` stanza (all `31` plugin operations — `workflow_guide`, `status`, `check`, `discover_paths`, `list_reports`, `search_hf`, `test_endpoint`, `setup_worker`, `list_profiles`, `save_profile`, `delete_profile`, `capture_inspect`, `capture_prune`, `prepare`, `ingest_dataset`, `distill`, `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `delete_job`, `verify_bundle`, `export_plan`, `grade`, `compare`, `promote_job`, `promote`, `rollback`, `slot_status` — are then callable via `mesh-llm plugins call mesh-distill <op>` or MCP, the Distillation Console UI is served automatically at `/plugins/mesh-distill/jobs` alongside a `logs_request` inspector status chip, and live state including `job_counts`, `promoted_slot`, `board_temp_celsius`, and resource guardrails is published to `GET /api/status` via `plugin_status.v1`):
 
 ```toml
 [[plugin]]

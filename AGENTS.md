@@ -15,7 +15,8 @@ Idle-GPU Mixture-of-Agents (MoA) distillation, deterministic execution verificat
 | `xtask/` | Zero-dependency Rust task runner (`cargo xtask preflight`, `fmt`, `bump`, `test-rust`, `check-versions`, `check-loc`). |
 | `skills/` | Bundled portable agent skill (`skills/mesh-distill/SKILL.md`) packaged into releases for `mesh-llm skills install`. |
 | `web-ui/` | Svelte 5 Mesh-LLM Console dashboard, Vitest suite, Rust-contract fixtures, and `scripts/check-ui-tokens.mjs` token audit (built to `bundle/register-mesh-plugin-ui.js`). |
-| `docs/` | Architecture map, runtime boundaries, and navigation guide (`docs/architecture.md`). |
+| `docs/` | Architecture map (`docs/architecture.md`), AI agent/MCP guide (`docs/ai-agents.md`), and Web UI preview screenshot (`docs/web-ui-preview.png`). |
+| `CHANGELOG.md` | Keep-a-Changelog release notes across all tagged versions (`v0.1.0` onward). |
 
 ## Conventions
 

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use distill_core::{SchemaError, Split, build_task_messages, load_tasks_with_sha256};
 use distill_verify::{EvalReport, grade_task, summarize_results};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 use uuid::Uuid;
@@ -153,7 +154,7 @@ fn validate_http_url(url: &str, has_api_key: bool) -> Result<String, EvalClientE
     Ok(trimmed.to_string())
 }
 
-fn build_ureq_agent(timeout_secs: u64) -> ureq::Agent {
+pub(crate) fn build_ureq_agent(timeout_secs: u64) -> ureq::Agent {
     #[expect(
         deprecated,
         reason = "ring avoids aws-lc-sys CMake/NASM build requirements across Windows ARM64 and 5-OS CI"
@@ -234,6 +235,88 @@ fn skippy_loopback_local_gguf_refs(base: &str, candidate_path: &Path) -> Vec<Str
     refs
 }
 
+fn select_verified_model_id(
+    models_url: &str,
+    entries: &[Value],
+    candidate_stem: &str,
+    file_name: &str,
+    path_str: &str,
+    skippy_refs: &[String],
+    expected_sha256: &str,
+) -> Result<String, EvalClientError> {
+    let mut conflicting_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut mismatch_detail: Option<String> = None;
+    let mut filename_only_match: Option<String> = None;
+    let mut verified_candidates: Vec<String> = Vec::new();
+
+    for entry in entries.iter().filter_map(Value::as_object) {
+        let entry_id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
+        let entry_sha = entry
+            .get("model_sha256")
+            .or_else(|| entry.get("sha256"))
+            .and_then(Value::as_str);
+        let id_matches_digest = entry_id
+            .strip_prefix("local-gguf/sha256-")
+            .is_some_and(|id_sha| id_sha.eq_ignore_ascii_case(expected_sha256));
+        let id_matches_skippy_ref = skippy_refs
+            .iter()
+            .any(|expected_ref| expected_ref.eq_ignore_ascii_case(entry_id));
+        let id_matches_name =
+            entry_id == candidate_stem || entry_id == file_name || entry_id == path_str;
+        if let Some(sha) = entry_sha {
+            if !sha.eq_ignore_ascii_case(expected_sha256) {
+                if !entry_id.is_empty() {
+                    conflicting_ids.insert(entry_id.to_string());
+                }
+                if id_matches_digest || id_matches_skippy_ref {
+                    return Err(EvalClientError::EndpointIdentityMismatch {
+                        detail: format!(
+                            "{models_url} reported sha256 {sha} for {entry_id}, expected {expected_sha256}"
+                        ),
+                    });
+                }
+                if id_matches_name && mismatch_detail.is_none() {
+                    mismatch_detail = Some(format!(
+                        "{models_url} reported sha256 {sha} for {entry_id}, expected {expected_sha256}"
+                    ));
+                }
+                continue;
+            }
+            if !entry_id.is_empty() {
+                verified_candidates.push(entry_id.to_string());
+            }
+        } else if id_matches_digest || id_matches_skippy_ref {
+            // `mesh-llm serve --gguf` advertises either the full 64-hex content SHA-256 (after
+            // mesh digest indexing) or Skippy's deterministic 16-hex local path+size+mtime ref
+            // (`--local-model-only --gguf`, accepted only on loopback).
+            verified_candidates.push(entry_id.to_string());
+        } else if id_matches_name && filename_only_match.is_none() {
+            filename_only_match = Some(entry_id.to_string());
+        }
+    }
+    if let Some(selected) = verified_candidates
+        .into_iter()
+        .find(|id| !conflicting_ids.contains(id))
+    {
+        return Ok(selected);
+    }
+    if let Some(detail) = mismatch_detail {
+        return Err(EvalClientError::EndpointIdentityMismatch { detail });
+    }
+    if let Some(entry_id) = filename_only_match {
+        return Err(EvalClientError::EndpointIdentityMismatch {
+            detail: format!(
+                "{models_url} matched `{entry_id}` by filename only without digest proof (expected sha256 {expected_sha256}; use --promote-auto-serve or an endpoint exposing model_sha256 / local-gguf/sha256-<sha256>)"
+            ),
+        });
+    }
+    Err(EvalClientError::EndpointIdentityMismatch {
+        detail: format!(
+            "{models_url} did not advertise verified candidate GGUF `{candidate_stem}` (sha256 {expected_sha256})"
+        ),
+    })
+}
+
 fn verify_candidate_on_models_endpoint(
     agent: &ureq::Agent,
     base: &str,
@@ -281,56 +364,15 @@ fn verify_candidate_on_models_endpoint(
         .and_then(|n| n.to_str())
         .unwrap_or(candidate_stem);
     let skippy_refs = skippy_loopback_local_gguf_refs(base, candidate_path);
-    let mut filename_only_match: Option<String> = None;
-    for entry in entries.iter().filter_map(Value::as_object) {
-        let entry_id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
-        let entry_sha = entry
-            .get("model_sha256")
-            .or_else(|| entry.get("sha256"))
-            .and_then(Value::as_str);
-        let id_matches_digest = entry_id
-            .strip_prefix("local-gguf/sha256-")
-            .is_some_and(|id_sha| id_sha.eq_ignore_ascii_case(expected_sha256));
-        let id_matches_skippy_ref = skippy_refs
-            .iter()
-            .any(|expected_ref| expected_ref.eq_ignore_ascii_case(entry_id));
-        let id_matches_name =
-            entry_id == candidate_stem || entry_id == file_name || entry_id == path_str;
-        if let Some(sha) = entry_sha {
-            if !sha.eq_ignore_ascii_case(expected_sha256) {
-                if id_matches_digest || id_matches_skippy_ref || id_matches_name {
-                    return Err(EvalClientError::EndpointIdentityMismatch {
-                        detail: format!(
-                            "{models_url} reported sha256 {sha} for {entry_id}, expected {expected_sha256}"
-                        ),
-                    });
-                }
-                continue;
-            }
-            if !entry_id.is_empty() {
-                return Ok(entry_id.to_string());
-            }
-        } else if id_matches_digest || id_matches_skippy_ref {
-            // `mesh-llm serve --gguf` advertises either the full 64-hex content SHA-256 (after
-            // mesh digest indexing) or Skippy's deterministic 16-hex local path+size+mtime ref
-            // (`--local-model-only --gguf`, accepted only on loopback).
-            return Ok(entry_id.to_string());
-        } else if id_matches_name && filename_only_match.is_none() {
-            filename_only_match = Some(entry_id.to_string());
-        }
-    }
-    if let Some(entry_id) = filename_only_match {
-        return Err(EvalClientError::EndpointIdentityMismatch {
-            detail: format!(
-                "{models_url} matched `{entry_id}` by filename only without digest proof (expected sha256 {expected_sha256}; use --promote-auto-serve or an endpoint exposing model_sha256 / local-gguf/sha256-<sha256>)"
-            ),
-        });
-    }
-    Err(EvalClientError::EndpointIdentityMismatch {
-        detail: format!(
-            "{models_url} did not advertise verified candidate GGUF `{candidate_stem}` (sha256 {expected_sha256})"
-        ),
-    })
+    select_verified_model_id(
+        &models_url,
+        entries,
+        candidate_stem,
+        file_name,
+        &path_str,
+        &skippy_refs,
+        expected_sha256,
+    )
 }
 
 /// Evaluate all tasks matching `opts.splits` against `opts.base_url` and return an [`EvalReport`].
@@ -723,6 +765,153 @@ fn evaluate_single_task(
     Ok((reported_model, reported_sha, graded))
 }
 
+/// Options for sending a single bounded smoke-test prompt to a local/HTTPS OpenAI-compatible endpoint.
+#[derive(Debug, Clone)]
+pub struct ChatProbeOptions<'a> {
+    /// OpenAI-compatible `/v1` base URL (loopback `http://` or `https://`).
+    pub base_url: &'a str,
+    /// Model identifier to query.
+    pub model: &'a str,
+    /// User prompt text to send.
+    pub prompt: &'a str,
+    /// Optional system instruction.
+    pub system_prompt: Option<&'a str>,
+    /// Maximum tokens to generate (clamped to `1..=1024`).
+    pub max_tokens: u32,
+    /// Per-request HTTP timeout in seconds (clamped to `5..=120`).
+    pub timeout_secs: u64,
+    /// Optional `Bearer` authorization key.
+    pub api_key: Option<&'a str>,
+}
+
+/// Compact response from [`probe_chat_endpoint`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatProbeResult {
+    /// Model identifier echoed by the endpoint (or requested model if omitted).
+    pub model: String,
+    /// Assistant reply content string.
+    pub reply: String,
+    /// Wall-clock latency in milliseconds (rounded to 0.1 ms).
+    pub latency_ms: f64,
+    /// Optional prompt token count reported by the endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens: Option<u64>,
+    /// Optional completion token count reported by the endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_tokens: Option<u64>,
+}
+
+const MAX_CHAT_PROBE_RESPONSE_BYTES: u64 = 1024 * 1024;
+
+/// Send a single bounded smoke-test chat completion request to an OpenAI-compatible endpoint.
+///
+/// Only allows loopback `http://` (`127.0.0.1`, `localhost`, `[::1]`) or `https://` URLs.
+///
+/// # Errors
+///
+/// Returns [`EvalClientError`] if the URL is invalid or non-loopback HTTP, or if the request fails.
+pub fn probe_chat_endpoint(
+    opts: &ChatProbeOptions<'_>,
+) -> Result<ChatProbeResult, EvalClientError> {
+    let base = validate_http_url(opts.base_url, opts.api_key.is_some())?;
+    if base.starts_with("http://") && !is_loopback_http(&base) {
+        return Err(EvalClientError::InsecureApiKeyUrl(base));
+    }
+    let endpoint = format!("{base}/chat/completions");
+    let mut messages = Vec::new();
+    if let Some(sys) = opts.system_prompt.map(str::trim).filter(|s| !s.is_empty()) {
+        messages.push(json!({"role": "system", "content": sys}));
+    }
+    messages.push(json!({"role": "user", "content": opts.prompt}));
+    let payload = json!({
+        "model": opts.model,
+        "messages": messages,
+        "temperature": 0.0,
+        "max_tokens": opts.max_tokens.clamp(1, 1024),
+    });
+    let payload_bytes = serde_json::to_vec(&payload)?;
+    let agent = build_ureq_agent(opts.timeout_secs.clamp(5, 120));
+    let t0 = Instant::now();
+    let mut req = agent
+        .post(&endpoint)
+        .header("Content-Type", "application/json");
+    if let Some(key) = opts.api_key {
+        req = req.header("Authorization", &format!("Bearer {key}"));
+    }
+    let mut resp = req
+        .send(payload_bytes.as_slice())
+        .map_err(|err| EvalClientError::Http {
+            endpoint: endpoint.clone(),
+            task_id: "chat_probe".to_string(),
+            source: Box::new(err),
+        })?;
+    let status = resp.status().as_u16();
+    let mut raw_body = String::new();
+    std::io::Read::read_to_string(
+        &mut std::io::Read::take(
+            resp.body_mut().as_reader(),
+            MAX_CHAT_PROBE_RESPONSE_BYTES + 1,
+        ),
+        &mut raw_body,
+    )
+    .map_err(|err| EvalClientError::MalformedResponse {
+        endpoint: endpoint.clone(),
+        task_id: "chat_probe".to_string(),
+        detail: format!("failed to read body: {err}"),
+    })?;
+    if raw_body.len() as u64 > MAX_CHAT_PROBE_RESPONSE_BYTES {
+        return Err(EvalClientError::MalformedResponse {
+            endpoint,
+            task_id: "chat_probe".to_string(),
+            detail: "response exceeded 1 MiB limit".to_string(),
+        });
+    }
+    if !(200..300).contains(&status) {
+        return Err(EvalClientError::HttpStatus {
+            endpoint,
+            task_id: "chat_probe".to_string(),
+            status,
+            body: summarize_error_body(&raw_body),
+        });
+    }
+    let body: Value = serde_json::from_str(&raw_body)?;
+    let elapsed_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
+    let model = body
+        .get("model")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(opts.model)
+        .to_string();
+    let Some(reply) = body
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .and_then(|c0| c0.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+    else {
+        return Err(EvalClientError::MalformedResponse {
+            endpoint,
+            task_id: "chat_probe".to_string(),
+            detail: "missing string choices[0].message.content".to_string(),
+        });
+    };
+    let usage = body.get("usage");
+    let prompt_tokens = usage
+        .and_then(|u| u.get("prompt_tokens"))
+        .and_then(Value::as_u64);
+    let completion_tokens = usage
+        .and_then(|u| u.get("completion_tokens"))
+        .and_then(Value::as_u64);
+    Ok(ChatProbeResult {
+        model,
+        reply: reply.to_string(),
+        latency_ms: elapsed_ms,
+        prompt_tokens,
+        completion_tokens,
+    })
+}
+
 /// Write `report` as pretty JSON to `out_path`.
 ///
 /// # Errors
@@ -993,6 +1182,54 @@ mod tests {
         let resolved = verify_candidate_on_models_endpoint(&agent, &url, None, "cand", &gguf, &sha)
             .expect("digest-verified entry after filename alias must succeed");
         assert_eq!(resolved, expected_id);
+
+        // Conflicting filename alias listed either before or after a distinct digest-matched ID
+        // must not block selecting the verified ID; contradictory records for the same ID fail.
+        let wrong_sha = "0".repeat(64);
+        for entries in [
+            json!([
+                {"id": "cand", "model_sha256": wrong_sha},
+                {"id": expected_id, "object": "model"}
+            ]),
+            json!([
+                {"id": expected_id, "object": "model"},
+                {"id": "cand", "model_sha256": wrong_sha}
+            ]),
+        ] {
+            let order_url = spawn_one_shot_http(
+                "200 OK",
+                json!({"object": "list", "data": entries}).to_string(),
+            );
+            let picked =
+                verify_candidate_on_models_endpoint(&agent, &order_url, None, "cand", &gguf, &sha)
+                    .expect("distinct digest-matched ID must succeed regardless of order");
+            assert_eq!(picked, expected_id);
+        }
+
+        let dup_conflict_url = spawn_one_shot_http(
+            "200 OK",
+            json!({
+                "object": "list",
+                "data": [
+                    {"id": "cand", "model_sha256": sha},
+                    {"id": "cand", "model_sha256": wrong_sha}
+                ]
+            })
+            .to_string(),
+        );
+        let err = verify_candidate_on_models_endpoint(
+            &agent,
+            &dup_conflict_url,
+            None,
+            "cand",
+            &gguf,
+            &sha,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            EvalClientError::EndpointIdentityMismatch { .. }
+        ));
     }
 
     #[test]
@@ -1063,5 +1300,44 @@ mod tests {
             err,
             EvalClientError::EndpointIdentityMismatch { .. }
         ));
+    }
+
+    #[test]
+    fn probe_chat_endpoint_succeeds_on_loopback_and_blocks_remote_plaintext_http() {
+        let ok_url = spawn_one_shot_http(
+            "200 OK",
+            json!({
+                "model": "Qwen3-4B-Promoted",
+                "choices": [{"message": {"role": "assistant", "content": "{\"status\":\"ok\"}"}}],
+                "usage": {"prompt_tokens": 14, "completion_tokens": 6}
+            })
+            .to_string(),
+        );
+        let res = probe_chat_endpoint(&ChatProbeOptions {
+            base_url: &ok_url,
+            model: "Qwen3-4B",
+            prompt: "Return ok",
+            system_prompt: Some("Be concise."),
+            max_tokens: 64,
+            timeout_secs: 5,
+            api_key: None,
+        })
+        .expect("loopback chat probe must succeed");
+        assert_eq!(res.model, "Qwen3-4B-Promoted");
+        assert_eq!(res.reply, "{\"status\":\"ok\"}");
+        assert_eq!(res.prompt_tokens, Some(14));
+        assert_eq!(res.completion_tokens, Some(6));
+
+        let err = probe_chat_endpoint(&ChatProbeOptions {
+            base_url: "http://example.com/v1",
+            model: "Qwen3-4B",
+            prompt: "hi",
+            system_prompt: None,
+            max_tokens: 32,
+            timeout_secs: 5,
+            api_key: None,
+        })
+        .unwrap_err();
+        assert!(matches!(err, EvalClientError::InsecureApiKeyUrl(_)));
     }
 }

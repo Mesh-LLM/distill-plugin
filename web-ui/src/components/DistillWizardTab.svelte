@@ -9,6 +9,7 @@
     type DistillOpPayload,
     type DistillProfileConfig,
     type DistillReport,
+    type HfSearchItem,
     type IngestManifest,
     type IngestOpPayload,
     type PlanJobOpPayload,
@@ -31,6 +32,7 @@
   import CaptureAndPlanTab from "./CaptureAndPlanTab.svelte";
   import CaptureHygienePanel from "./CaptureHygienePanel.svelte";
   import DatasetIngestPanel from "./DatasetIngestPanel.svelte";
+  import HfModelSearch from "./HfModelSearch.svelte";
   import ProfileEditorCard from "./ProfileEditorCard.svelte";
   import ProfilePicker from "./ProfilePicker.svelte";
 
@@ -40,6 +42,7 @@
     preflight = null,
     profiles = DEFAULT_PROFILES,
     discovered = null,
+    hfResults = [],
     captureSummary,
     pruneSummary,
     distillReport,
@@ -47,6 +50,7 @@
     onDistill,
     onSaveProfile,
     onDeleteProfile,
+    onSearchHf,
     onInspectCapture,
     onPruneCapture,
     onIngestDataset,
@@ -58,6 +62,7 @@
     preflight?: PreflightReport | null;
     profiles?: readonly DistillProfileConfig[];
     discovered?: DiscoveredPaths | null;
+    hfResults?: readonly HfSearchItem[];
     captureSummary: CaptureInspection | null;
     pruneSummary: CapturePruneSummary | null;
     distillReport: DistillReport | null;
@@ -65,6 +70,7 @@
     onDistill: (payload: DistillOpPayload) => Promise<void>;
     onSaveProfile?: (payload: SaveProfileOpPayload) => Promise<boolean>;
     onDeleteProfile?: (id: string) => Promise<boolean>;
+    onSearchHf?: (query: string) => void;
     onInspectCapture: (path: string) => void;
     onPruneCapture: (payload: CapturePruneOpPayload) => Promise<void>;
     onIngestDataset: (payload: IngestOpPayload) => Promise<void>;
@@ -427,6 +433,14 @@
               <option value={model}></option>
             {/each}
           </datalist>
+          {#if onSearchHf}
+            <HfModelSearch
+              {busyOp}
+              results={hfResults}
+              onSearch={onSearchHf}
+              onPickModel={(id) => (distillBaseModel = id)}
+            />
+          {/if}
 
           <div class="field-row">
             <label>

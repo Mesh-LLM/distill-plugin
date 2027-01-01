@@ -14,8 +14,9 @@ use crate::cli::{DEFAULT_WORKER_PYTHON, DEFAULT_WORKER_SCRIPT};
 use super::args::{
     CaptureInspectOpArgs, CapturePruneOpArgs, CompareOpArgs, DeleteProfileOpArgs, DistillOpArgs,
     EmptyArgs, ExportPlanOpArgs, GradeOpArgs, IngestDatasetOpArgs, JobIdOpArgs, JobLogsOpArgs,
-    PlanJobOpArgs, PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs, RollbackOpArgs,
-    SaveProfileOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs,
+    ListReportsOpArgs, PlanJobOpArgs, PrepareOpArgs, PromoteJobOpArgs, PromoteOpArgs,
+    RollbackOpArgs, SaveProfileOpArgs, SearchHfOpArgs, SetupWorkerOpArgs, SlotStatusOpArgs,
+    TestEndpointOpArgs, VerifyBundleOpArgs, WorkflowGuideOpArgs,
 };
 
 fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchemaBuilder {
@@ -150,7 +151,7 @@ fn build_web_ui_manifest() -> mesh_llm_plugin::PluginWebUiBuilder {
 #[must_use]
 #[expect(
     clippy::too_many_lines,
-    reason = "declarative plugin manifest listing all 27 MCP/IPC operations"
+    reason = "declarative plugin manifest listing all 31 MCP/IPC operations"
 )]
 pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
     let schema = build_config_schema(plugin_name);
@@ -162,114 +163,223 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
         .item(build_web_ui_manifest())
         .item(inference_observation().required(false))
         .item(plugin_status(1).required(false))
-        .item(operation::<EmptyArgs>(
-            "status",
-            "Return mesh-distill supervisor status, active inference count, idle-GPU flag, and preemption counters.",
-        ))
-        .item(operation::<EmptyArgs>(
-            "check",
-            "Probe host RAM, swap, GPU/Jetson unified memory, INA3221 power rail, ML packages, and distillation toolchains.",
-        ))
-        .item(operation::<PrepareOpArgs>(
-            "prepare",
-            "Ingest #3298 MESH_MOA_CAPTURE_PATH JSONL logs into verified, secret-scrubbed, leak-free SFT and DPO datasets.",
-        ))
-        .item(operation::<IngestDatasetOpArgs>(
-            "ingest_dataset",
-            "Normalize explicit consented chat/tools/completions/text JSONL datasets into redacted train_sft.jsonl + split SHA-256 manifest.",
-        ))
-        .item(operation::<CaptureInspectOpArgs>(
-            "capture_inspect",
-            "Inspect turn counts, timestamps, and secret hits in a #3298 capture JSONL log.",
-        ))
-        .item(operation::<CapturePruneOpArgs>(
-            "capture_prune",
-            "Atomically prune old or secret-bearing turns from a #3298 capture JSONL log.",
-        ))
-        .item(operation::<PlanJobOpArgs>(
-            "plan_job",
-            "Create a durable restart-safe QLoRA SFT (+ optional #3298 DPO and post-train export/gate) job record.",
-        ))
-        .item(operation::<JobIdOpArgs>(
-            "job_status",
-            "Return a single durable distillation job record by job_id.",
-        ))
-        .item(operation::<EmptyArgs>(
-            "list_jobs",
-            "List all durable distillation jobs sorted by creation time with job_id tie-breaker.",
-        ))
-        .item(operation::<JobIdOpArgs>(
-            "run_job",
-            "Admit and launch an isolated GPU trainer subprocess if no local host inference is active.",
-        ))
-        .item(operation::<JobIdOpArgs>(
-            "cancel_job",
-            "Immediately reap any running GPU worker process group for job_id and mark it Cancelled.",
-        ))
-        .item(operation::<JobIdOpArgs>(
-            "delete_job",
-            "Delete a non-running durable distillation job record from jobs_dir without removing output_dir artifacts.",
-        ))
-        .item(operation::<JobLogsOpArgs>(
-            "job_logs",
-            "Return bounded trailing lines of worker-<job_id>.log and eval-server-<job_id>.log for job_id.",
-        ))
-        .item(operation::<PromoteJobOpArgs>(
-            "promote_job",
-            "Promote a completed job's exported GGUF into the active slot after #2575 Go/No-Go verification and update bundle-manifest.json.",
-        ))
-        .item(operation::<CompareOpArgs>(
-            "compare",
-            "Evaluate Base vs. Tuned reports against pre-registered #2575 Go/No-Go gates.",
-        ))
-        .item(operation::<GradeOpArgs>(
-            "grade",
-            "Evaluate a live OpenAI-compatible inference endpoint on eval,control benchmark splits.",
-        ))
-        .item(operation::<ExportPlanOpArgs>(
-            "export_plan",
-            "Construct a deterministic SafeTensors -> BF16 GGUF -> quantized GGUF export plan.",
-        ))
-        .item(operation::<PromoteOpArgs>(
-            "promote",
-            "Atomically promote a candidate GGUF into slot_dir/active.json iff Base vs. Tuned passes #2575 Go/No-Go gates.",
-        ))
-        .item(operation::<RollbackOpArgs>(
-            "rollback",
-            "Atomically roll back slot_dir/active.json to the previous verified promoted GGUF.",
-        ))
-        .item(operation::<SlotStatusOpArgs>(
-            "slot_status",
-            "Inspect active promoted GGUF metadata, SHA-256 verification, and rollback availability.",
-        ))
-        .item(operation::<VerifyBundleOpArgs>(
-            "verify_bundle",
-            "Cryptographically verify a #1923 bundle-manifest.json against adapter, fused SafeTensors, tokenizer, and GGUF artifacts.",
-        ))
-        .item(operation::<DistillOpArgs>(
-            "distill",
-            "Run one-shot #2575/#1923 distillation (prepare -> min_examples yield gate -> plan -> start preemptible job, or side-effect-free dry_run).",
-        ))
-        .item(operation::<EmptyArgs>(
-            "list_profiles",
-            "List built-in and user-saved hardware training profiles from profiles.json.",
-        ))
-        .item(operation::<SaveProfileOpArgs>(
-            "save_profile",
-            "Create or update a persistent hardware training profile in profiles.json.",
-        ))
-        .item(operation::<DeleteProfileOpArgs>(
-            "delete_profile",
-            "Delete a custom profile or reset an overridden built-in profile back to factory defaults.",
-        ))
-        .item(operation::<EmptyArgs>(
-            "discover_paths",
-            "Discover local MoA capture JSONL files, evaluation report JSON files, and benchmark task suites under safe bounded roots.",
-        ))
-        .item(operation::<SetupWorkerOpArgs>(
-            "setup_worker",
-            "Bootstrap or inspect the managed isolated Python training virtual environment (CUDA or Apple Silicon MLX).",
-        ))
+        .item(
+            operation::<WorkflowGuideOpArgs>(
+                "workflow_guide",
+                "[Read-only] Start here. Return live host/job/slot summary, deterministic ordered recommended_next_steps with suggested tool arguments, and the complete distillation workflow playbook.",
+            )
+            .title("Workflow Guide & Next Steps"),
+        )
+        .item(
+            operation::<EmptyArgs>(
+                "status",
+                "[Read-only] Return supervisor status, active inference count, idle_gpu flag, active job progress, guardrail limits, and preemption counters.",
+            )
+            .title("Supervisor Status"),
+        )
+        .item(
+            operation::<EmptyArgs>(
+                "check",
+                "[Read-only] Probe host RAM, swap, GPU/Jetson unified memory, board/GPU power, temperature, disk headroom, Python worker packages, and quantizer toolchains.",
+            )
+            .title("Host Hardware & Worker Preflight"),
+        )
+        .item(
+            operation::<EmptyArgs>(
+                "discover_paths",
+                "[Read-only] Discover local MoA capture JSONL files, evaluation report JSON files, and benchmark task suites under safe bounded roots. Call this before guessing file paths.",
+            )
+            .title("Discover Local Paths"),
+        )
+        .item(
+            operation::<ListReportsOpArgs>(
+                "list_reports",
+                "[Read-only] Discover and rank evaluation JSON reports by eval strict-pass % and reasoning score (experiment leaderboard) before calling compare or promote.",
+            )
+            .title("Rank Evaluation Reports"),
+        )
+        .item(
+            operation::<SearchHfOpArgs>(
+                "search_hf",
+                "[Read-only] Search public Hugging Face Hub models or datasets by keyword (sorted by downloads, up to 15 results, no credentials sent).",
+            )
+            .title("Search Hugging Face Hub"),
+        )
+        .item(
+            operation::<TestEndpointOpArgs>(
+                "test_endpoint",
+                "[Read-only] Send one bounded smoke-test chat prompt to a loopback http:// or https:// OpenAI-compatible /v1 endpoint and return reply, latency_ms, and token counts.",
+            )
+            .title("Smoke-Test Model Endpoint"),
+        )
+        .item(
+            operation::<SetupWorkerOpArgs>(
+                "setup_worker",
+                "[Mutating; supports dry_run] Bootstrap or preview the managed isolated Python training venv (CUDA or Apple Silicon MLX). Call with dry_run: true first.",
+            )
+            .title("Setup Python Worker Venv"),
+        )
+        .item(
+            operation::<EmptyArgs>(
+                "list_profiles",
+                "[Read-only] List built-in and user-saved hardware training profiles (edge, workstation, apple-silicon, and custom IDs) from profiles.json.",
+            )
+            .title("List Hardware Profiles"),
+        )
+        .item(
+            operation::<SaveProfileOpArgs>(
+                "save_profile",
+                "[Mutating] Create or update a persistent hardware training profile in profiles.json.",
+            )
+            .title("Save Hardware Profile"),
+        )
+        .item(
+            operation::<DeleteProfileOpArgs>(
+                "delete_profile",
+                "[Mutating] Delete a custom profile or reset an overridden built-in profile back to factory defaults.",
+            )
+            .title("Delete or Reset Profile"),
+        )
+        .item(
+            operation::<CaptureInspectOpArgs>(
+                "capture_inspect",
+                "[Read-only] Inspect turn counts, timestamp range, and detected secret hits in a MoA capture JSONL log.",
+            )
+            .title("Inspect Capture Log"),
+        )
+        .item(
+            operation::<CapturePruneOpArgs>(
+                "capture_prune",
+                "[Mutating; supports dry_run] Atomically prune old or secret-bearing turns from a MoA capture JSONL log. Preview with dry_run: true first.",
+            )
+            .title("Prune Capture Log"),
+        )
+        .item(
+            operation::<PrepareOpArgs>(
+                "prepare",
+                "[Mutating] Ingest MoA capture JSONL logs into verified, secret-scrubbed, holdout-leak-free train_sft.jsonl and optional train_dpo.jsonl datasets.",
+            )
+            .title("Prepare Verified Dataset"),
+        )
+        .item(
+            operation::<IngestDatasetOpArgs>(
+                "ingest_dataset",
+                "[Mutating] Normalize explicit consented chat, tools, completions, or text JSONL datasets into redacted train_sft.jsonl + split SHA-256 manifest.",
+            )
+            .title("Ingest Consented Dataset"),
+        )
+        .item(
+            operation::<DistillOpArgs>(
+                "distill",
+                "[Mutating; supports dry_run] One-shot distillation pipeline: prepare captures -> check min_examples yield gate -> plan job -> launch preemptible training. Always preview with dry_run: true first.",
+            )
+            .title("One-Shot Distill Pipeline"),
+        )
+        .item(
+            operation::<PlanJobOpArgs>(
+                "plan_job",
+                "[Mutating] Create a durable restart-safe QLoRA SFT (+ optional DPO and post-train GGUF export/gate) job record without starting it yet.",
+            )
+            .title("Plan Distillation Job"),
+        )
+        .item(
+            operation::<JobIdOpArgs>(
+                "run_job",
+                "[Mutating] Admit and launch (or resume a Preempted) isolated GPU training worker subprocess when local host inference is idle.",
+            )
+            .title("Run or Resume Job"),
+        )
+        .item(
+            operation::<JobIdOpArgs>(
+                "job_status",
+                "[Read-only] Return a single durable distillation job record, phase, progress, and output paths by job_id.",
+            )
+            .title("Get Job Status"),
+        )
+        .item(
+            operation::<EmptyArgs>(
+                "list_jobs",
+                "[Read-only] List all durable distillation jobs sorted by creation time with job_id tie-breaker.",
+            )
+            .title("List Distillation Jobs"),
+        )
+        .item(
+            operation::<JobLogsOpArgs>(
+                "job_logs",
+                "[Read-only] Return bounded trailing lines of worker-<job_id>.log and eval-server-<job_id>.log for diagnosing progress or failures.",
+            )
+            .title("Read Job Logs"),
+        )
+        .item(
+            operation::<JobIdOpArgs>(
+                "cancel_job",
+                "[Mutating] Immediately reap any running GPU worker process group for job_id and mark it Cancelled.",
+            )
+            .title("Cancel Active Job"),
+        )
+        .item(
+            operation::<JobIdOpArgs>(
+                "delete_job",
+                "[Mutating] Delete a non-running job record from jobs_dir without removing trained output_dir artifacts on disk.",
+            )
+            .title("Delete Job Record"),
+        )
+        .item(
+            operation::<VerifyBundleOpArgs>(
+                "verify_bundle",
+                "[Read-only] Cryptographically verify bundle-manifest.json SHA-256 hashes against adapter, fused SafeTensors, tokenizer, and GGUF artifacts.",
+            )
+            .title("Verify Artifact Bundle"),
+        )
+        .item(
+            operation::<ExportPlanOpArgs>(
+                "export_plan",
+                "[Read-only] Construct a deterministic SafeTensors -> BF16 GGUF -> quantized GGUF export plan and shell commands without modifying disk.",
+            )
+            .title("Preview GGUF Export Plan"),
+        )
+        .item(
+            operation::<GradeOpArgs>(
+                "grade",
+                "[Mutating] Grade a live OpenAI-compatible /v1 inference endpoint on benchmark splits (default eval,control) and write an evaluation JSON report. Pass model_gguf for tuned candidates to bind model_sha256.",
+            )
+            .title("Grade Live Endpoint"),
+        )
+        .item(
+            operation::<CompareOpArgs>(
+                "compare",
+                "[Read-only] Compare Base vs. Tuned evaluation JSON reports against pre-registered Go/No-Go reasoning, strict-pass, control non-regression, grounding, and per-slice gates, returning task-by-task diffs.",
+            )
+            .title("Compare Base vs Tuned Reports"),
+        )
+        .item(
+            operation::<PromoteJobOpArgs>(
+                "promote_job",
+                "[Mutating] Promote a completed job's exported GGUF into the active model slot iff Base vs. Tuned passes Go/No-Go gates, updating bundle-manifest.json.",
+            )
+            .title("Promote Verified Job"),
+        )
+        .item(
+            operation::<PromoteOpArgs>(
+                "promote",
+                "[Mutating] Atomically promote a candidate GGUF file into slot_dir/active.json iff Base vs. Tuned passes Go/No-Go gates.",
+            )
+            .title("Promote Candidate GGUF"),
+        )
+        .item(
+            operation::<RollbackOpArgs>(
+                "rollback",
+                "[Mutating] Atomically roll back slot_dir/active.json to the previous verified promoted GGUF.",
+            )
+            .title("Rollback Active Model Slot"),
+        )
+        .item(
+            operation::<SlotStatusOpArgs>(
+                "slot_status",
+                "[Read-only] Inspect active promoted GGUF metadata, on-disk SHA-256 verification, and rollback availability.",
+            )
+            .title("Promoted Model Slot Status"),
+        )
         .build()
 }
 
@@ -300,5 +410,38 @@ mod tests {
                 .is_file(),
             "built Svelte UI bundle must exist at bundle/register-mesh-plugin-ui.js"
         );
+    }
+
+    #[test]
+    fn manifest_operations_carry_titles_and_non_empty_schema_property_descriptions() {
+        let manifest = build_manifest("mesh-distill");
+        assert_eq!(manifest.operations.len(), 31);
+        for op in &manifest.operations {
+            assert!(
+                op.title.as_deref().is_some_and(|t| !t.trim().is_empty()),
+                "operation `{}` is missing a title",
+                op.name
+            );
+            assert!(
+                op.description.starts_with("[Read-only]")
+                    || op.description.starts_with("[Mutating"),
+                "operation `{}` description must declare [Read-only] or [Mutating]: {}",
+                op.name,
+                op.description
+            );
+            let schema: serde_json::Value =
+                serde_json::from_str(&op.input_schema_json).expect("valid input schema");
+            if let Some(props) = schema.get("properties").and_then(|v| v.as_object()) {
+                for (field, def) in props {
+                    assert!(
+                        def.get("description")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|d| !d.trim().is_empty()),
+                        "operation `{}` property `{field}` is missing a JSON Schema description",
+                        op.name
+                    );
+                }
+            }
+        }
     }
 }

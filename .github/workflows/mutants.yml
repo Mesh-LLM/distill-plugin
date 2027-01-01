@@ -18,15 +18,15 @@ jobs:
       matrix:
         include:
           - crate: distill-core
-            shard: "1/2"
+            shard: "0/2"
           - crate: distill-core
-            shard: "2/2"
-          - crate: distill-verify
             shard: "1/2"
           - crate: distill-verify
-            shard: "2/2"
+            shard: "0/2"
+          - crate: distill-verify
+            shard: "1/2"
           - crate: distill-export
-            shard: "1/1"
+            shard: "0/1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,8 +77,11 @@ jobs:
           caught = counts.get("CaughtMutant", 0)
           missed_n = counts.get("MissedMutant", 0)
           denom = caught + missed_n
-          rate = (100.0 * caught / denom) if denom else 100.0
-          print(f"- **Kill rate**: {rate:.1f}% ({caught}/{denom})")
+          if denom:
+              rate = 100.0 * caught / denom
+              print(f"- **Kill rate**: {rate:.1f}% ({caught}/{denom})")
+          else:
+              print("- **Kill rate**: N/A (0/0)")
           for k, v in sorted(counts.items()):
               print(f"- **{k}**: {v}")
           if missed:

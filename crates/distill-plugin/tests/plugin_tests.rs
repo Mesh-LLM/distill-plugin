@@ -845,8 +845,12 @@ async fn handshake_and_subscribe(stream: &mut LocalStream, settings_jobs_dir: &P
             .iter()
             .any(|c| c == "model-trainer.v1")
     );
-    assert_eq!(manifest.operations.len(), 27);
+    assert_eq!(manifest.operations.len(), 31);
     for expected in [
+        "workflow_guide",
+        "list_reports",
+        "test_endpoint",
+        "search_hf",
         "delete_job",
         "discover_paths",
         "setup_worker",

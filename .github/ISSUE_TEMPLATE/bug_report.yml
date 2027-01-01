@@ -1,0 +1,26 @@
+name: Bug Report
+description: Report a bug in mesh-distill (CLI, Mesh-LLM plugin, Web UI, or Python worker)
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      placeholder: "mesh-distill 0.10.0, mesh-llm 0.81.0, OS/arch (e.g. Linux aarch64 / Windows x64 / macOS arm64)"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce / command output
+      description: Include `mesh-distill check --json` (redacting any private paths) or relevant logs.
+      render: shell
+    validations:
+      required: true

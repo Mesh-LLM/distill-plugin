@@ -27,10 +27,7 @@ impl JobId {
     /// Returns [`JobError::InvalidId`] if the ID is empty or contains path separators.
     pub fn try_new(raw: impl Into<String>) -> Result<Self, JobError> {
         let s = raw.into();
-        if s.trim().is_empty()
-            || s.contains('/')
-            || s.contains('\\')
-            || s.contains("..")
+        if s.is_empty()
             || !s
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

@@ -1,0 +1,35 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+      - kleinbem-bot
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: AI & MCP Ergonomics
+      labels:
+        - ai
+        - mcp
+    - title: Web UI
+      labels:
+        - web-ui
+        - ui
+    - title: Bug Fixes & Hardening
+      labels:
+        - bug
+        - security
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Maintenance & CI
+      labels:
+        - ci
+        - chore
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"

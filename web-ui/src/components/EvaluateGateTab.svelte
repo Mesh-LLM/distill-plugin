@@ -6,23 +6,28 @@
     type CompareOpPayload,
     type CompareResponse,
     type DiscoveredPaths,
+    type EvalReportSummaryRow,
     type GradeOpPayload,
     type GradeResponse,
     type SliceGateStatus,
   } from "../lib/api";
   import { basenameOf } from "../lib/profiles";
+  import ReportLeaderboard from "./ReportLeaderboard.svelte";
 
   let {
     busyOp,
     discovered = null,
+    reports = [],
     prefillRequest = null,
     compareResult,
     gradeResult,
     onCompare,
     onGrade,
+    onRefreshReports,
   }: {
     busyOp: string | null;
     discovered?: DiscoveredPaths | null;
+    reports?: readonly EvalReportSummaryRow[];
     prefillRequest?: {
       readonly id: number;
       readonly basePath?: string;
@@ -32,6 +37,7 @@
     gradeResult: GradeResponse | null;
     onCompare: (payload: CompareOpPayload) => void;
     onGrade: (payload: GradeOpPayload) => Promise<boolean>;
+    onRefreshReports?: () => void;
   } = $props();
 
   type DiffFilter = "all" | "win" | "loss" | "tie";
@@ -261,6 +267,25 @@
       </div>
     </section>
   </div>
+
+  <ReportLeaderboard
+    {reports}
+    {busyOp}
+    onSelectBase={(path) => (baseReportPath = path)}
+    onSelectTuned={(path) => (tunedReportPath = path)}
+    onComparePair={(base, tuned) => {
+      baseReportPath = base;
+      tunedReportPath = tuned;
+      onCompare(
+        buildComparePayload({
+          baseReportPath: base,
+          tunedReportPath: tuned,
+          minSliceCount: normalizedMinSlice,
+        }),
+      );
+    }}
+    onRefresh={onRefreshReports}
+  />
 
   {#if verdict && wlt}
     <section class="panel" aria-label="Comparison verdict">
