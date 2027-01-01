@@ -28,8 +28,19 @@ export type JobPhase =
 
 export type TrainRecipe = "sft-lora" | "sft-dpo-lora";
 export type SecretPolicy = "redact" | "drop" | "off";
+export type DatasetFormat = "auto" | "chat" | "tools" | "completions" | "text";
 export type PreemptPolicy = "preempt_on_inference" | "allow_concurrent";
 export type StatusTone = "good" | "warn" | "bad" | "neutral";
+export type Decision = "GO" | "NO-GO";
+export type SliceGateStatus = "PASS" | "FAIL" | "SKIPPED";
+export type DistillStatus =
+  | "dry_run_ready"
+  | "insufficient_yield"
+  | "started"
+  | "completed"
+  | "preempted"
+  | "failed";
+export type BundleVerifyStatus = "verified" | "tampered" | "incomplete";
 
 export type JobProgress = {
   readonly stage: string;
@@ -194,6 +205,175 @@ export type CaptureInspection = {
   readonly newest_ts_unix_secs?: number | null;
 };
 
+export type CapturePruneSummary = {
+  readonly path: string;
+  readonly lines_before: number;
+  readonly lines_kept: number;
+  readonly lines_removed_age: number;
+  readonly lines_removed_secrets: number;
+  readonly dry_run: boolean;
+};
+
+export type WinLossTie = {
+  readonly wins: number;
+  readonly losses: number;
+  readonly ties: number;
+};
+
+export type SliceGateVerdict = {
+  readonly status: SliceGateStatus;
+  readonly base_count: number;
+  readonly tuned_count: number;
+  readonly strict_pass_pp_delta: number;
+  readonly reasoning_delta: number;
+  readonly grounding_violation_pp_delta: number;
+  readonly win_loss_tie?: WinLossTie | null;
+};
+
+export type SliceGateSummary = {
+  readonly evaluated_slices: number;
+  readonly skipped_slices: number;
+  readonly min_slice_count: number;
+  readonly min_slice_strict_pass_pp_delta: number;
+  readonly min_slice_strict_pass_loss_count: number;
+  readonly min_slice_reasoning_delta: number;
+  readonly min_slice_total_reasoning_loss: number;
+};
+
+export type GateCheckResults = {
+  readonly reasoning_gain: boolean;
+  readonly strict_pass_gain: boolean;
+  readonly no_control_regression: boolean;
+  readonly no_grounding_regression: boolean;
+  readonly no_slice_regression: boolean;
+};
+
+export type GoNoGoVerdict = {
+  readonly decision: Decision;
+  readonly eval_reasoning_delta: number;
+  readonly eval_style_delta: number;
+  readonly eval_strict_pass_pp_delta: number;
+  readonly eval_grounding_violation_pp_delta: number;
+  readonly eval_escalation_pp_delta: number;
+  readonly control_strict_pass_pp_delta: number;
+  readonly gates: GateCheckResults;
+  readonly slices?: Readonly<Record<string, SliceGateVerdict>>;
+  readonly slice_gate?: SliceGateSummary | null;
+};
+
+export type CompareResponse = {
+  readonly verdict: GoNoGoVerdict;
+  readonly eval_win_loss_tie: WinLossTie;
+};
+
+export type SliceSummary = {
+  readonly count: number;
+  readonly strict_pass: number;
+  readonly strict_pass_pct: number;
+  readonly mean_score: number;
+  readonly mean_style_score: number;
+  readonly mean_reasoning_score: number;
+  readonly grounding_violation_pct: number;
+  readonly request_errors?: number;
+};
+
+export type SplitSummary = {
+  readonly count: number;
+  readonly strict_pass: number;
+  readonly strict_pass_pct: number;
+  readonly mean_score: number;
+  readonly mean_style_score: number;
+  readonly mean_reasoning_score: number;
+  readonly grounding_violation_pct: number;
+  readonly escalation_rate_pct: number;
+  readonly request_errors: number;
+  readonly latency_p50_ms: number;
+  readonly latency_p95_ms: number;
+  readonly check_rates_pct?: Readonly<Record<string, number>>;
+  readonly slices?: Readonly<Record<string, SliceSummary>>;
+};
+
+export type GradeResponse = Readonly<Record<string, SplitSummary>>;
+
+export type PrepareStats = {
+  readonly capture_lines_read: number;
+  readonly skipped_invalid_json: number;
+  readonly skipped_not_synthesized: number;
+  readonly skipped_too_few_drafts: number;
+  readonly skipped_missing_user_or_final: number;
+  readonly skipped_eval_or_control_leak: number;
+  readonly skipped_unknown_task: number;
+  readonly skipped_failed_verification: number;
+  readonly skipped_duplicate_prompt: number;
+  readonly kept_examples: number;
+  readonly kept_replay: number;
+  readonly kept_refined: number;
+  readonly kept_multi_draft: number;
+  readonly kept_recovered_drafts: number;
+  readonly kept_dpo_pairs: number;
+  readonly skipped_secret_turns: number;
+  readonly redacted_turns: number;
+};
+
+export type BundleCheckEntry = {
+  readonly name: string;
+  readonly passed: boolean;
+  readonly detail: string;
+};
+
+export type BundleVerificationReport = {
+  readonly status: BundleVerifyStatus;
+  readonly manifest_path: string;
+  readonly bundle_dir: string;
+  readonly schema_version: number;
+  readonly job_id?: string | null;
+  readonly base_model: string;
+  readonly recipe?: string | null;
+  readonly gate_decision?: string | null;
+  readonly checks: readonly BundleCheckEntry[];
+  readonly errors: readonly string[];
+};
+
+export type DistillReport = {
+  readonly status: DistillStatus;
+  readonly prepared_dir?: string | null;
+  readonly artifacts_dir: string;
+  readonly prepare_stats: PrepareStats;
+  readonly min_examples: number;
+  readonly recipe: string;
+  readonly job?: JobRecord | null;
+  readonly bundle_verification?: BundleVerificationReport | null;
+  readonly detail: string;
+};
+
+export type IngestManifest = {
+  readonly format: DatasetFormat;
+  readonly input_files: readonly string[];
+  readonly secret_policy: SecretPolicy;
+  readonly redact_emails: boolean;
+  readonly kept_examples: number;
+  readonly kept_val_examples: number;
+  readonly skipped_invalid: number;
+  readonly skipped_secret_turns: number;
+  readonly redacted_turns: number;
+  readonly train_sft_sha256: string;
+  readonly val_sft_sha256?: string | null;
+  readonly test_sha256?: string | null;
+};
+
+export type ExportPlan = {
+  readonly base_model: string;
+  readonly model_revision?: string | null;
+  readonly adapter_dir: string;
+  readonly fused_safetensors_dir: string;
+  readonly bf16_gguf: string;
+  readonly quant_gguf: string;
+  readonly quant_type: string;
+  readonly convert_cmd: readonly string[];
+  readonly quantize_cmd: readonly string[];
+  readonly serve_verify_cmd: readonly string[];
+};
+
 export type PrepareFormInput = {
   readonly capturePath: string;
   readonly outDir: string;
@@ -230,6 +410,135 @@ export type PlanJobOpPayload = {
   readonly train_dpo_path?: string;
   readonly output_dir: string;
   readonly export_gguf: boolean;
+};
+
+export type DistillFormInput = {
+  readonly capturePathsRaw: string;
+  readonly workDir: string;
+  readonly mode: "open_traffic" | "benchmark_tasks";
+  readonly tasksPath: string;
+  readonly holdoutTasksPath: string;
+  readonly baseModel: string;
+  readonly recipe: TrainRecipe;
+  readonly secretPolicy: SecretPolicy;
+  readonly recoverVerifiedDrafts: boolean;
+  readonly minExamples: number;
+  readonly exportGguf: boolean;
+  readonly promoteAutoServe: boolean;
+  readonly promoteBaseReportPath: string;
+  readonly promoteTasksPath: string;
+  readonly promoteSlotDir: string;
+  readonly dryRun: boolean;
+};
+
+export type DistillOpPayload = {
+  readonly capture_paths: readonly string[];
+  readonly work_dir: string;
+  readonly open_traffic: boolean;
+  readonly tasks_path?: string;
+  readonly holdout_tasks_path?: string;
+  readonly base_model: string;
+  readonly recipe: TrainRecipe;
+  readonly secret_policy: SecretPolicy;
+  readonly recover_verified_drafts: boolean;
+  readonly min_examples: number;
+  readonly export_gguf: boolean;
+  readonly promote_auto_serve?: boolean;
+  readonly promote_base_report_path?: string;
+  readonly promote_tasks_path?: string;
+  readonly promote_slot_dir?: string;
+  readonly dry_run: boolean;
+};
+
+export type CapturePruneFormInput = {
+  readonly path: string;
+  readonly maxAgeDays: string;
+  readonly dropSecrets: boolean;
+  readonly checkEmails: boolean;
+  readonly dryRun: boolean;
+};
+
+export type CapturePruneOpPayload = {
+  readonly path: string;
+  readonly max_age_days?: number;
+  readonly drop_secrets: boolean;
+  readonly check_emails: boolean;
+  readonly dry_run: boolean;
+};
+
+export type IngestFormInput = {
+  readonly inputPathsRaw: string;
+  readonly outDir: string;
+  readonly format: DatasetFormat;
+  readonly valPath: string;
+  readonly testPath: string;
+  readonly secretPolicy: SecretPolicy;
+  readonly redactEmails: boolean;
+};
+
+export type IngestOpPayload = {
+  readonly input_paths: readonly string[];
+  readonly out_dir: string;
+  readonly format: DatasetFormat;
+  readonly val_path?: string;
+  readonly test_path?: string;
+  readonly secret_policy: SecretPolicy;
+  readonly redact_emails: boolean;
+};
+
+export type CompareFormInput = {
+  readonly baseReportPath: string;
+  readonly tunedReportPath: string;
+  readonly minSliceCount: string;
+};
+
+export type CompareOpPayload = {
+  readonly base_report_path: string;
+  readonly tuned_report_path: string;
+  readonly min_slice_count?: number;
+};
+
+export type GradeFormInput = {
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly tasksPath: string;
+  readonly outPath: string;
+  readonly modelGguf: string;
+  readonly splits: string;
+  readonly maxTokens: number;
+  readonly timeoutSecs: number;
+};
+
+export type GradeOpPayload = {
+  readonly base_url: string;
+  readonly model: string;
+  readonly tasks_path: string;
+  readonly out_path: string;
+  readonly model_gguf?: string;
+  readonly splits: string;
+  readonly max_tokens: number;
+  readonly timeout_secs: number;
+};
+
+export type ExportPlanFormInput = {
+  readonly baseModel: string;
+  readonly adapterDir: string;
+  readonly workDir: string;
+  readonly quantType: string;
+};
+
+export type ExportPlanOpPayload = {
+  readonly base_model: string;
+  readonly adapter_dir: string;
+  readonly work_dir: string;
+  readonly quant_type: string;
+};
+
+export type PromoteJobPayload = {
+  readonly job_id: string;
+  readonly base_report_path?: string;
+  readonly tuned_report_path?: string;
+  readonly slot_dir?: string;
 };
 
 export type ObservationSummary = {
@@ -397,6 +706,37 @@ export function formatUnixSecs(unixSecs: number | null | undefined): string {
   return date.toISOString().replace("T", " ").slice(0, 16) + "Z";
 }
 
+export function formatSignedDelta(value: number, suffix = ""): string {
+  if (!Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(1)}${suffix}`;
+}
+
+/**
+ * Extract finite numeric training loss points from worker log lines
+ * (matching `loss=0.412`, `'loss': 0.412`, `"loss": 0.412`).
+ */
+export function parseLossSeries(lines: readonly string[]): readonly number[] {
+  const series: number[] = [];
+  const pattern = /\b['"]?loss['"]?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/i;
+  for (const line of lines) {
+    const match = pattern.exec(line);
+    if (!match?.[1]) continue;
+    const val = Number(match[1]);
+    if (Number.isFinite(val) && val >= 0) {
+      series.push(val);
+    }
+  }
+  return series;
+}
+
+export function splitPathLines(raw: string): readonly string[] {
+  return raw
+    .split(/\r?\n|,/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+}
+
 export function buildPreparePayload(input: PrepareFormInput): PrepareOpPayload {
   const capture = input.capturePath.trim();
   const outDir = input.outDir.trim();
@@ -449,6 +789,164 @@ export function buildPlanJobPayload(input: PlanJobFormInput): PlanJobOpPayload {
     ...(input.recipe === "sft-dpo-lora" ? { train_dpo_path: trainDpoPath } : {}),
     output_dir: outputDir,
     export_gguf: input.exportGguf,
+  };
+}
+
+export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
+  const captures = splitPathLines(input.capturePathsRaw);
+  const workDir = input.workDir.trim();
+  const baseModel = input.baseModel.trim();
+
+  if (captures.length === 0) throw new Error("At least one capture JSONL path is required.");
+  if (!workDir) throw new Error("Work directory is required.");
+  if (!baseModel) throw new Error("Base model is required.");
+  if (!Number.isInteger(input.minExamples) || input.minExamples < 1) {
+    throw new Error("min_examples must be an integer >= 1.");
+  }
+
+  const base: DistillOpPayload = {
+    capture_paths: captures,
+    work_dir: workDir,
+    open_traffic: input.mode === "open_traffic",
+    base_model: baseModel,
+    recipe: input.recipe,
+    secret_policy: input.secretPolicy,
+    recover_verified_drafts: input.recoverVerifiedDrafts,
+    min_examples: input.minExamples,
+    export_gguf: input.exportGguf,
+    dry_run: input.dryRun,
+  };
+
+  let withSource: DistillOpPayload = base;
+  if (input.mode === "open_traffic") {
+    const holdout = input.holdoutTasksPath.trim();
+    if (holdout) withSource = { ...base, holdout_tasks_path: holdout };
+  } else {
+    const tasks = input.tasksPath.trim();
+    if (tasks) withSource = { ...base, tasks_path: tasks };
+  }
+
+  if (input.exportGguf && input.promoteAutoServe) {
+    const baseReport = input.promoteBaseReportPath.trim();
+    const promoteTasks = input.promoteTasksPath.trim();
+    if (!baseReport || !promoteTasks) {
+      throw new Error(
+        "Auto-serve promotion requires both base report path and benchmark tasks path.",
+      );
+    }
+    const slotDir = input.promoteSlotDir.trim();
+    return {
+      ...withSource,
+      promote_auto_serve: true,
+      promote_base_report_path: baseReport,
+      promote_tasks_path: promoteTasks,
+      ...(slotDir ? { promote_slot_dir: slotDir } : {}),
+    };
+  }
+
+  return withSource;
+}
+
+export function buildCapturePrunePayload(input: CapturePruneFormInput): CapturePruneOpPayload {
+  const path = input.path.trim();
+  if (!path) throw new Error("Capture JSONL path is required.");
+  const maxAgeTrimmed = input.maxAgeDays.trim();
+  let maxAgeDays: number | undefined;
+  if (maxAgeTrimmed.length > 0) {
+    const parsed = Number(maxAgeTrimmed);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new Error("Max age (days) must be a positive integer.");
+    }
+    maxAgeDays = parsed;
+  }
+  if (maxAgeDays === undefined && !input.dropSecrets) {
+    throw new Error("Specify max age (days) or enable dropping secret-bearing turns.");
+  }
+  return {
+    path,
+    ...(maxAgeDays !== undefined ? { max_age_days: maxAgeDays } : {}),
+    drop_secrets: input.dropSecrets,
+    check_emails: input.checkEmails,
+    dry_run: input.dryRun,
+  };
+}
+
+export function buildIngestPayload(input: IngestFormInput): IngestOpPayload {
+  const inputPaths = splitPathLines(input.inputPathsRaw);
+  const outDir = input.outDir.trim();
+  if (inputPaths.length === 0) throw new Error("At least one input dataset path is required.");
+  if (!outDir) throw new Error("Dataset output directory is required.");
+  const valPath = input.valPath.trim();
+  const testPath = input.testPath.trim();
+  return {
+    input_paths: inputPaths,
+    out_dir: outDir,
+    format: input.format,
+    ...(valPath ? { val_path: valPath } : {}),
+    ...(testPath ? { test_path: testPath } : {}),
+    secret_policy: input.secretPolicy,
+    redact_emails: input.redactEmails,
+  };
+}
+
+export function buildComparePayload(input: CompareFormInput): CompareOpPayload {
+  const basePath = input.baseReportPath.trim();
+  const tunedPath = input.tunedReportPath.trim();
+  if (!basePath || !tunedPath) {
+    throw new Error("Both base and tuned evaluation report paths are required.");
+  }
+  const minSliceRaw = input.minSliceCount.trim();
+  let minSlice: number | undefined;
+  if (minSliceRaw.length > 0) {
+    const parsed = Number(minSliceRaw);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new Error("Min slice count must be a positive integer.");
+    }
+    minSlice = parsed;
+  }
+  return {
+    base_report_path: basePath,
+    tuned_report_path: tunedPath,
+    ...(minSlice !== undefined ? { min_slice_count: minSlice } : {}),
+  };
+}
+
+export function buildGradePayload(input: GradeFormInput): GradeOpPayload {
+  const baseUrl = input.baseUrl.trim();
+  const model = input.model.trim();
+  const tasksPath = input.tasksPath.trim();
+  const outPath = input.outPath.trim();
+  const splits = input.splits.trim() || "eval,control";
+  if (!baseUrl) throw new Error("Endpoint base URL is required.");
+  if (!model) throw new Error("Model identifier is required.");
+  if (!tasksPath) throw new Error("Benchmark tasks JSONL path is required.");
+  if (!outPath) throw new Error("Output report JSON path is required.");
+  const modelGguf = input.modelGguf.trim();
+  return {
+    base_url: baseUrl,
+    model,
+    tasks_path: tasksPath,
+    out_path: outPath,
+    ...(modelGguf ? { model_gguf: modelGguf } : {}),
+    splits,
+    max_tokens: input.maxTokens,
+    timeout_secs: input.timeoutSecs,
+  };
+}
+
+export function buildExportPlanPayload(input: ExportPlanFormInput): ExportPlanOpPayload {
+  const baseModel = input.baseModel.trim();
+  const adapterDir = input.adapterDir.trim();
+  const workDir = input.workDir.trim();
+  const quantType = input.quantType.trim() || "Q4_K_M";
+  if (!baseModel || !adapterDir || !workDir) {
+    throw new Error("Base model, adapter directory, and work directory are required.");
+  }
+  return {
+    base_model: baseModel,
+    adapter_dir: adapterDir,
+    work_dir: workDir,
+    quant_type: quantType,
   };
 }
 

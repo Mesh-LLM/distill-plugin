@@ -1,23 +1,36 @@
 //! Contract tests keeping `web-ui/tests/fixtures/rust-contracts.json` in lockstep with
 //! the actual Rust `serde` types serialized and deserialized by `mesh-distill`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use distill_core::{
-    CaptureInspection, JobId, JobPhase, JobProgress, JobRecord, JobSpec, PostTrainPipeline,
-    PostTrainQuantizeSpec, SecretPolicy, TrainRecipe,
+    CaptureInspection, CapturePruneSummary, DatasetFormat, IngestManifest, JobId, JobPhase,
+    JobProgress, JobRecord, JobSpec, PostTrainPipeline, PostTrainQuantizeSpec, PrepareStats,
+    SecretPolicy, TrainRecipe,
 };
-use distill_export::PromotedSlotStatus;
+use distill_export::{
+    BundleCheckEntry, BundleVerificationReport, BundleVerifyStatus, ExportBackend,
+    PromotedSlotStatus, build_export_plan,
+};
+use distill_verify::{
+    Decision, GateCheckResults, GateStatus, GoNoGoVerdict, SliceGateStatus, SliceGateSummary,
+    SliceGateVerdict, SliceSummary, SplitSummary, WinLossTie,
+};
 use serde_json::{Value, json};
 
+use crate::distill_flow::{DistillReport, DistillStatus};
 use crate::hw_probe::{GpuDeviceInfo, PreflightReport, WorkerDepsProbe};
 use crate::supervisor::{PreemptPolicy, SupervisorStatus};
 use crate::worker_log::JobLogsSnapshot;
 
 use super::VERSION;
-use super::args::{PlanJobOpArgs, PrepareOpArgs};
+use super::args::{
+    CapturePruneOpArgs, CompareOpArgs, DistillOpArgs, ExportPlanOpArgs, GradeOpArgs,
+    IngestDatasetOpArgs, PlanJobOpArgs, PrepareOpArgs, VerifyBundleOpArgs,
+};
 
 fn sample_status() -> Value {
     let status = SupervisorStatus {
@@ -239,6 +252,8 @@ fn sample_job_logs() -> JobLogsSnapshot {
         )),
         worker_log_tail: vec![
             "=== job job-sft-running worker run ===".to_string(),
+            "step 12/120 loss=0.8910".to_string(),
+            "step 24/120 loss=0.6140".to_string(),
             "step 36/120 loss=0.4120".to_string(),
         ],
         eval_server_log_path: Some(PathBuf::from(
@@ -296,13 +311,265 @@ fn sample_capture_inspect() -> CaptureInspection {
     }
 }
 
-#[test]
-fn web_ui_contract_fixtures_match_rust_serde_types() {
+fn sample_capture_prune() -> CapturePruneSummary {
+    CapturePruneSummary {
+        path: "/tmp/moa-captures.jsonl".to_string(),
+        lines_before: 140,
+        lines_kept: 125,
+        lines_removed_age: 12,
+        lines_removed_secrets: 3,
+        dry_run: true,
+    }
+}
+
+fn sample_compare() -> Value {
+    let mut slices = BTreeMap::new();
+    slices.insert(
+        "sql".to_string(),
+        SliceGateVerdict {
+            status: SliceGateStatus::Pass,
+            base_count: 15,
+            tuned_count: 15,
+            strict_pass_pp_delta: 26.7,
+            reasoning_delta: 14.2,
+            grounding_violation_pp_delta: 0.0,
+            win_loss_tie: Some(WinLossTie {
+                wins: 6,
+                losses: 1,
+                ties: 8,
+            }),
+        },
+    );
+    slices.insert(
+        "jq".to_string(),
+        SliceGateVerdict {
+            status: SliceGateStatus::Skipped,
+            base_count: 4,
+            tuned_count: 4,
+            strict_pass_pp_delta: 0.0,
+            reasoning_delta: 2.5,
+            grounding_violation_pp_delta: 0.0,
+            win_loss_tie: Some(WinLossTie {
+                wins: 1,
+                losses: 0,
+                ties: 3,
+            }),
+        },
+    );
+    let verdict = GoNoGoVerdict {
+        decision: Decision::Go,
+        eval_reasoning_delta: 12.4,
+        eval_style_delta: 5.1,
+        eval_strict_pass_pp_delta: 22.5,
+        eval_grounding_violation_pp_delta: 0.0,
+        eval_escalation_pp_delta: -8.0,
+        control_strict_pass_pp_delta: 0.0,
+        gates: GateCheckResults {
+            reasoning_gain: GateStatus::Pass,
+            strict_pass_gain: GateStatus::Pass,
+            no_control_regression: GateStatus::Pass,
+            no_grounding_regression: GateStatus::Pass,
+            no_slice_regression: GateStatus::Pass,
+        },
+        slices,
+        slice_gate: Some(SliceGateSummary {
+            evaluated_slices: 1,
+            skipped_slices: 1,
+            min_slice_count: 6,
+            min_slice_strict_pass_pp_delta: -10.0,
+            min_slice_strict_pass_loss_count: 3,
+            min_slice_reasoning_delta: -6.0,
+            min_slice_total_reasoning_loss: 180.0,
+        }),
+    };
+    let wlt = WinLossTie {
+        wins: 11,
+        losses: 1,
+        ties: 8,
+    };
+    json!({
+        "verdict": verdict,
+        "eval_win_loss_tie": wlt,
+    })
+}
+
+fn sample_grade_summary() -> BTreeMap<String, SplitSummary> {
+    let mut eval_slices = BTreeMap::new();
+    eval_slices.insert(
+        "sql".to_string(),
+        SliceSummary {
+            count: 15,
+            strict_pass: 13,
+            strict_pass_pct: 86.7,
+            mean_score: 94.0,
+            mean_style_score: 38.0,
+            mean_reasoning_score: 56.0,
+            grounding_violation_pct: 0.0,
+            request_errors: 0,
+        },
+    );
+    let mut map = BTreeMap::new();
+    map.insert(
+        "eval".to_string(),
+        SplitSummary {
+            count: 20,
+            strict_pass: 17,
+            strict_pass_pct: 85.0,
+            mean_score: 92.5,
+            mean_style_score: 37.5,
+            mean_reasoning_score: 55.0,
+            grounding_violation_pct: 0.0,
+            escalation_rate_pct: 5.0,
+            request_errors: 0,
+            latency_p50_ms: 410.5,
+            latency_p95_ms: 780.0,
+            check_rates_pct: BTreeMap::from([("schema_exact".to_string(), 95.0)]),
+            slices: eval_slices,
+        },
+    );
+    map.insert(
+        "control".to_string(),
+        SplitSummary {
+            count: 10,
+            strict_pass: 10,
+            strict_pass_pct: 100.0,
+            mean_score: 100.0,
+            mean_style_score: 40.0,
+            mean_reasoning_score: 60.0,
+            grounding_violation_pct: 0.0,
+            escalation_rate_pct: 0.0,
+            request_errors: 0,
+            latency_p50_ms: 350.0,
+            latency_p95_ms: 610.0,
+            check_rates_pct: BTreeMap::new(),
+            slices: BTreeMap::new(),
+        },
+    );
+    map
+}
+
+fn sample_distill_dry_run() -> DistillReport {
+    DistillReport {
+        status: DistillStatus::DryRunReady,
+        prepared_dir: None,
+        artifacts_dir: PathBuf::from("staging/distill/runs/run-1/artifacts"),
+        prepare_stats: PrepareStats {
+            capture_lines_read: 140,
+            skipped_invalid_json: 2,
+            skipped_not_synthesized: 42,
+            skipped_too_few_drafts: 12,
+            skipped_missing_user_or_final: 0,
+            skipped_eval_or_control_leak: 4,
+            skipped_unknown_task: 6,
+            skipped_failed_verification: 8,
+            skipped_duplicate_prompt: 4,
+            kept_examples: 62,
+            kept_replay: 10,
+            kept_refined: 18,
+            kept_multi_draft: 58,
+            kept_recovered_drafts: 7,
+            kept_dpo_pairs: 24,
+            skipped_secret_turns: 0,
+            redacted_turns: 3,
+        },
+        min_examples: 10,
+        recipe: "sft-dpo-lora".to_string(),
+        job: None,
+        bundle_verification: None,
+        detail: "dry-run ready: 62 SFT examples and 24 DPO pairs meet min_examples=10".to_string(),
+    }
+}
+
+fn sample_ingest_manifest() -> IngestManifest {
+    IngestManifest {
+        format: DatasetFormat::Auto,
+        input_files: vec!["consented-chat.jsonl".to_string()],
+        secret_policy: SecretPolicy::Redact,
+        redact_emails: false,
+        kept_examples: 128,
+        kept_val_examples: 16,
+        skipped_invalid: 2,
+        skipped_secret_turns: 0,
+        redacted_turns: 4,
+        train_sft_sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            .to_string(),
+        val_sft_sha256: Some(
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210".to_string(),
+        ),
+        test_sha256: None,
+    }
+}
+
+fn sample_verify_bundle() -> BundleVerificationReport {
+    BundleVerificationReport {
+        status: BundleVerifyStatus::Verified,
+        manifest_path: PathBuf::from("staging/job-succeeded/bundle-manifest.json"),
+        bundle_dir: PathBuf::from("staging/job-succeeded"),
+        schema_version: 1,
+        job_id: Some("job-succeeded".to_string()),
+        base_model: "Qwen/Qwen3-4B".to_string(),
+        recipe: Some("sft-dpo-lora".to_string()),
+        gate_decision: Some("GO".to_string()),
+        checks: vec![
+            BundleCheckEntry {
+                name: "manifest_schema".to_string(),
+                passed: true,
+                detail: "schema v1 valid".to_string(),
+            },
+            BundleCheckEntry {
+                name: "adapter_files".to_string(),
+                passed: true,
+                detail: "4 adapter files verified".to_string(),
+            },
+            BundleCheckEntry {
+                name: "quant_gguf".to_string(),
+                passed: true,
+                detail: "Q4_K_M SHA-256 and GGUF header verified".to_string(),
+            },
+        ],
+        errors: Vec::new(),
+    }
+}
+
+fn sample_export_plan() -> distill_export::ExportPlan {
+    build_export_plan(
+        "Qwen/Qwen3-4B",
+        None,
+        Path::new("staging/job-succeeded/adapter"),
+        Path::new("staging/job-succeeded/export"),
+        "Q4_K_M",
+        None,
+        &ExportBackend::SkippyQuantize {
+            bin: PathBuf::from("skippy-quantize"),
+        },
+    )
+    .expect("valid export plan")
+}
+
+fn normalize_slashes(val: Value) -> Value {
+    match val {
+        Value::String(s) => Value::String(s.replace('\\', "/")),
+        Value::Array(arr) => Value::Array(arr.into_iter().map(normalize_slashes).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (k, normalize_slashes(v)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+fn load_contract_fixture() -> Value {
     let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web-ui/tests/fixtures/rust-contracts.json");
     let raw = fs::read_to_string(&fixture_path)
         .unwrap_or_else(|e| panic!("read {}: {e}", fixture_path.display()));
-    let fixture: Value = serde_json::from_str(&raw).expect("parse rust-contracts.json");
+    serde_json::from_str(&raw).expect("parse rust-contracts.json")
+}
+
+#[test]
+fn web_ui_response_fixtures_match_rust_serde_types() {
+    let fixture = load_contract_fixture();
 
     assert_eq!(fixture["status"], sample_status());
     assert_eq!(fixture["status_not_granted"], sample_status_not_granted());
@@ -327,8 +594,39 @@ fn web_ui_contract_fixtures_match_rust_serde_types() {
         fixture["capture_inspect"],
         serde_json::to_value(sample_capture_inspect()).expect("serialize capture inspect")
     );
+    assert_eq!(
+        fixture["capture_prune"],
+        serde_json::to_value(sample_capture_prune()).expect("serialize capture prune")
+    );
+    assert_eq!(fixture["compare"], sample_compare());
+    assert_eq!(
+        fixture["grade"],
+        serde_json::to_value(sample_grade_summary()).expect("serialize grade summary")
+    );
+    assert_eq!(
+        fixture["distill_dry_run"],
+        serde_json::to_value(sample_distill_dry_run()).expect("serialize distill dry_run")
+    );
+    assert_eq!(
+        fixture["ingest_dataset"],
+        serde_json::to_value(sample_ingest_manifest()).expect("serialize ingest manifest")
+    );
+    assert_eq!(
+        fixture["verify_bundle"],
+        serde_json::to_value(sample_verify_bundle()).expect("serialize verify bundle")
+    );
+    assert_eq!(
+        fixture["export_plan"],
+        normalize_slashes(
+            serde_json::to_value(sample_export_plan()).expect("serialize export plan")
+        )
+    );
+}
 
-    // Verify request payload fixtures deserialize cleanly into real IPC op structs.
+#[test]
+fn web_ui_request_fixtures_deserialize_into_op_args() {
+    let fixture = load_contract_fixture();
+
     let prep_open: PrepareOpArgs =
         serde_json::from_value(fixture["requests"]["prepare_open_traffic"].clone())
             .expect("prepare_open_traffic must match PrepareOpArgs");
@@ -369,4 +667,50 @@ fn web_ui_contract_fixtures_match_rust_serde_types() {
             .expect("valid TrainRecipe"),
         TrainRecipe::SftLora
     );
+
+    let cmp_req: CompareOpArgs = serde_json::from_value(fixture["requests"]["compare"].clone())
+        .expect("compare request must match CompareOpArgs");
+    assert_ne!(cmp_req.base_report_path, "");
+
+    let grade_req: GradeOpArgs = serde_json::from_value(fixture["requests"]["grade"].clone())
+        .expect("grade request must match GradeOpArgs");
+    assert_ne!(grade_req.base_url, "");
+
+    let distill_req: DistillOpArgs =
+        serde_json::from_value(fixture["requests"]["distill_dry_run"].clone())
+            .expect("distill_dry_run must match DistillOpArgs");
+    assert!(distill_req.dry_run);
+    assert!(
+        SecretPolicy::from_str(&distill_req.secret_policy).is_ok(),
+        "distill secret_policy must parse"
+    );
+
+    let prune_req: CapturePruneOpArgs =
+        serde_json::from_value(fixture["requests"]["capture_prune"].clone())
+            .expect("capture_prune must match CapturePruneOpArgs");
+    assert!(prune_req.dry_run);
+
+    let ingest_req: IngestDatasetOpArgs =
+        serde_json::from_value(fixture["requests"]["ingest_dataset"].clone())
+            .expect("ingest_dataset must match IngestDatasetOpArgs");
+    for fmt in ["auto", "chat", "tools", "completions", "text"] {
+        assert!(
+            DatasetFormat::from_str(fmt).is_ok(),
+            "UI DatasetFormat '{fmt}' must parse in Rust"
+        );
+    }
+    assert_eq!(
+        DatasetFormat::from_str(ingest_req.format.as_deref().expect("format")).expect("valid fmt"),
+        DatasetFormat::Auto
+    );
+
+    let verify_req: VerifyBundleOpArgs =
+        serde_json::from_value(fixture["requests"]["verify_bundle"].clone())
+            .expect("verify_bundle must match VerifyBundleOpArgs");
+    assert_ne!(verify_req.path, "");
+
+    let export_req: ExportPlanOpArgs =
+        serde_json::from_value(fixture["requests"]["export_plan"].clone())
+            .expect("export_plan must match ExportPlanOpArgs");
+    assert_eq!(export_req.quant_type, "Q4_K_M");
 }

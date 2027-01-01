@@ -4,12 +4,17 @@
     canPromoteJob,
     canRunJob,
     effectiveRecipe,
+    parseLossSeries,
     phaseLabel,
     phaseTone,
     progressPct,
+    type BundleVerificationReport,
     type JobLogsSnapshot,
+    type JobPhase,
     type JobRecord,
+    type PromoteJobPayload,
   } from "../lib/api";
+  import LossSparkline from "./LossSparkline.svelte";
 
   let {
     jobs,
@@ -17,23 +22,78 @@
     busyOp,
     selectedJobId,
     jobLogs,
+    logLines,
+    bundleReport,
     onSelectJob,
+    onChangeLogLines,
     onRunJob,
     onCancelJob,
     onPromoteJob,
+    onVerifyBundle,
   }: {
     jobs: readonly JobRecord[];
     loading: boolean;
     busyOp: string | null;
     selectedJobId: string | null;
     jobLogs: JobLogsSnapshot | null;
+    logLines: number;
+    bundleReport: BundleVerificationReport | null;
     onSelectJob: (id: string) => void;
+    onChangeLogLines: (lines: number) => void;
     onRunJob: (id: string) => void;
     onCancelJob: (id: string) => void;
-    onPromoteJob: (id: string) => void;
+    onPromoteJob: (payload: PromoteJobPayload) => void;
+    onVerifyBundle: (path: string) => void;
   } = $props();
 
+  const PIPELINE_STEPS: readonly { readonly id: JobPhase; readonly label: string }[] = [
+    { id: "planned", label: "Planned" },
+    { id: "running_sft", label: "SFT" },
+    { id: "running_dpo", label: "DPO" },
+    { id: "exporting_gguf", label: "Export" },
+    { id: "evaluating_gate", label: "Gate" },
+    { id: "succeeded", label: "Succeeded" },
+  ];
+
   const selectedJob = $derived(jobs.find((j) => j.id === selectedJobId) ?? null);
+  const activeStepIndex = $derived(selectedJob ? stepIndex(selectedJob.phase) : -1);
+  let logFilter = $state("");
+  let showPromoteForm = $state(false);
+  let promoteBaseReport = $state("");
+  let promoteTunedReport = $state("");
+  let promoteSlotDir = $state("");
+
+  const lossPoints = $derived(jobLogs ? parseLossSeries(jobLogs.worker_log_tail) : []);
+
+  const filteredWorkerLogs = $derived.by(() => {
+    const lines = jobLogs?.worker_log_tail ?? [];
+    const q = logFilter.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter((line) => line.toLowerCase().includes(q));
+  });
+
+  const filteredEvalLogs = $derived.by(() => {
+    const lines = jobLogs?.eval_server_log_tail ?? [];
+    const q = logFilter.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter((line) => line.toLowerCase().includes(q));
+  });
+
+  function stepIndex(phase: JobPhase): number {
+    return PIPELINE_STEPS.findIndex((s) => s.id === phase);
+  }
+
+  function submitManualPromote(jobId: string): void {
+    const base = promoteBaseReport.trim();
+    const tuned = promoteTunedReport.trim();
+    const slot = promoteSlotDir.trim();
+    onPromoteJob({
+      job_id: jobId,
+      ...(base ? { base_report_path: base } : {}),
+      ...(tuned ? { tuned_report_path: tuned } : {}),
+      ...(slot ? { slot_dir: slot } : {}),
+    });
+  }
 </script>
 
 {#snippet progressCell(job: JobRecord, pct: number | null)}
@@ -79,8 +139,8 @@
     <p class="muted">Loading distillation jobs…</p>
   {:else if jobs.length === 0}
     <p class="muted">
-      No distillation jobs yet. Use <strong>Capture &amp; New Job</strong> or run
-      <code>mesh-distill job plan</code>.
+      No distillation jobs yet. Use <strong>Distill &amp; Data</strong> or run
+      <code>mesh-distill distill</code>.
     </p>
   {:else}
     <div class="table-wrap">
@@ -102,7 +162,10 @@
                   type="button"
                   class="link"
                   aria-expanded={selectedJobId === job.id}
-                  onclick={() => onSelectJob(job.id)}
+                  onclick={() => {
+                    showPromoteForm = false;
+                    onSelectJob(job.id);
+                  }}
                 >
                   {job.id}
                 </button>
@@ -151,7 +214,7 @@
                     type="button"
                     class="btn primary"
                     disabled={busyOp !== null}
-                    onclick={() => onPromoteJob(job.id)}
+                    onclick={() => onPromoteJob({ job_id: job.id })}
                   >
                     Promote
                   </button>
@@ -159,9 +222,12 @@
                 <button
                   type="button"
                   class="btn"
-                  onclick={() => onSelectJob(job.id)}
+                  onclick={() => {
+                    showPromoteForm = false;
+                    onSelectJob(job.id);
+                  }}
                 >
-                  {selectedJobId === job.id ? "Hide Logs" : "Logs"}
+                  {selectedJobId === job.id ? "Hide Inspector" : "Inspect"}
                 </button>
               </td>
             </tr>
@@ -173,26 +239,159 @@
 </section>
 
 {#if selectedJob}
-  <section class="panel" aria-label="Job logs for {selectedJob.id}">
+  <section class="panel" aria-label="Job inspector for {selectedJob.id}">
     <div class="panel-hdr">
       <div>
-        <h3>Logs · {selectedJob.id}</h3>
-        {#if jobLogs?.worker_log_path}
-          <p class="muted"><code>{jobLogs.worker_log_path}</code></p>
-        {/if}
+        <h3>Inspector · {selectedJob.id}</h3>
+        <p class="muted">
+          Output: <code>{selectedJob.spec.output_dir}</code>
+          {#if selectedJob.promoted_gguf_path}
+            · GGUF: <code>{selectedJob.promoted_gguf_path}</code>
+          {/if}
+        </p>
       </div>
-      <button type="button" class="btn" onclick={() => onSelectJob(selectedJob.id)}>Close</button>
+      <div class="row-actions">
+        <button
+          type="button"
+          class="btn"
+          disabled={busyOp !== null}
+          onclick={() => onVerifyBundle(selectedJob.spec.output_dir)}
+        >
+          Verify Bundle
+        </button>
+        {#if canPromoteJob(selectedJob.phase)}
+          <button
+            type="button"
+            class="btn"
+            onclick={() => (showPromoteForm = !showPromoteForm)}
+          >
+            {showPromoteForm ? "Hide Promote Options" : "Promote with Reports…"}
+          </button>
+        {/if}
+        <button type="button" class="btn" onclick={() => onSelectJob(selectedJob.id)}>Close</button>
+      </div>
     </div>
 
-    {#if jobLogs && jobLogs.worker_log_tail.length > 0}
-      <pre class="logs">{jobLogs.worker_log_tail.join("\n")}</pre>
+    <ol class="stepper" aria-label="Job lifecycle stages">
+      {#each PIPELINE_STEPS as step, idx (step.id)}
+        <li
+          class="step {activeStepIndex === idx ? 'current' : activeStepIndex > idx ? 'done' : ''}"
+          aria-current={activeStepIndex === idx ? "step" : undefined}
+        >
+          {step.label}
+        </li>
+      {/each}
+      {#if activeStepIndex === -1}
+        <li class="step current">{phaseLabel(selectedJob.phase)}</li>
+      {/if}
+    </ol>
+
+    {#if showPromoteForm && canPromoteJob(selectedJob.phase)}
+      <div class="subcard">
+        <h4>Manual Promotion Overrides</h4>
+        <div class="inline-form">
+          <label>
+            Base report JSON (optional)
+            <input bind:value={promoteBaseReport} placeholder="staging/eval-base.json" />
+          </label>
+          <label>
+            Tuned report JSON (optional)
+            <input bind:value={promoteTunedReport} placeholder="staging/eval-tuned.json" />
+          </label>
+          <label>
+            Target slot dir (optional)
+            <input bind:value={promoteSlotDir} placeholder="/var/lib/mesh-distill/slot" />
+          </label>
+        </div>
+        <div class="row-actions">
+          <button
+            type="button"
+            class="btn primary"
+            disabled={busyOp !== null}
+            onclick={() => submitManualPromote(selectedJob.id)}
+          >
+            Verify &amp; Promote Job
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    {#if bundleReport && bundleReport.bundle_dir === selectedJob.spec.output_dir}
+      <div class="subcard" aria-label="Bundle verification result">
+        <div class="panel-hdr">
+          <h4>Bundle Integrity</h4>
+          <span
+            class="pill {bundleReport.status === 'verified'
+              ? 'good'
+              : bundleReport.status === 'incomplete'
+                ? 'warn'
+                : 'bad'}"
+          >
+            {bundleReport.status.toUpperCase()}
+          </span>
+        </div>
+        <p class="muted">
+          Manifest: <code>{bundleReport.manifest_path}</code>
+          {#if bundleReport.gate_decision} · Gate: <strong>{bundleReport.gate_decision}</strong>{/if}
+        </p>
+        <ul class="checks">
+          {#each bundleReport.checks as check (check.name)}
+            <li>
+              <span class="pill {check.passed ? 'good' : 'bad'}">
+                {check.passed ? "PASS" : "FAIL"}
+              </span>
+              <strong>{check.name}</strong>
+              <span class="muted">{check.detail}</span>
+            </li>
+          {/each}
+        </ul>
+        {#if bundleReport.errors.length > 0}
+          <div class="err-list">
+            {#each bundleReport.errors as err (err)}
+              <p class="err-line">{err}</p>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    {#if lossPoints.length >= 2}
+      <LossSparkline points={lossPoints} />
+    {/if}
+
+    <div class="log-controls">
+      <label class="filter-label">
+        Filter logs
+        <input
+          type="search"
+          bind:value={logFilter}
+          placeholder="Search worker or eval logs…"
+        />
+      </label>
+      <label class="tail-label">
+        Tail lines
+        <select
+          value={logLines}
+          onchange={(e) => onChangeLogLines(Number(e.currentTarget.value))}
+        >
+          <option value={80}>80 lines</option>
+          <option value={200}>200 lines</option>
+          <option value={500}>500 lines</option>
+        </select>
+      </label>
+    </div>
+
+    {#if filteredWorkerLogs.length > 0}
+      <pre class="logs">{filteredWorkerLogs.join("\n")}</pre>
+    {:else if jobLogs && jobLogs.worker_log_tail.length > 0}
+      <p class="muted">No worker log lines match "{logFilter}".</p>
     {:else}
       <p class="muted">No worker log lines recorded yet.</p>
     {/if}
 
-    {#if jobLogs && jobLogs.eval_server_log_tail.length > 0}
+    {#if filteredEvalLogs.length > 0}
       <h4>Eval Server Log</h4>
-      <pre class="logs">{jobLogs.eval_server_log_tail.join("\n")}</pre>
+      <pre class="logs">{filteredEvalLogs.join("\n")}</pre>
     {/if}
   </section>
 {/if}
@@ -203,18 +402,20 @@
     border: 1px solid var(--md-border);
     border-radius: var(--md-radius-lg);
     display: grid;
-    gap: 10px;
+    gap: 12px;
     padding: 14px 16px;
   }
   .panel-hdr {
     align-items: flex-start;
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     justify-content: space-between;
   }
   .panel-hdr h3,
   .panel h4 {
     font-size: 1rem;
+    font-weight: 600;
     margin: 0;
   }
   .muted,
@@ -263,7 +464,9 @@
     padding: 0;
   }
   .link:focus-visible,
-  .btn:focus-visible {
+  .btn:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
     outline: 2px solid var(--md-accent);
     outline-offset: 2px;
   }
@@ -328,6 +531,96 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  .stepper {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .step {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border-soft);
+    border-radius: 999px;
+    color: var(--md-muted);
+    font-size: 0.78rem;
+    padding: 2px 9px;
+  }
+  .step.done {
+    border-color: var(--md-good);
+    color: var(--md-good);
+  }
+  .step.current {
+    background: var(--md-accent);
+    border-color: var(--md-accent);
+    color: var(--md-accent-ink);
+    font-weight: 600;
+  }
+  .subcard {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border-soft);
+    border-radius: var(--md-radius);
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+  }
+  .inline-form {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+  .log-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .filter-label {
+    flex: 1;
+    min-width: 220px;
+  }
+  .tail-label {
+    min-width: 130px;
+  }
+  label {
+    color: var(--md-fg);
+    display: grid;
+    font-size: 0.85rem;
+    gap: 4px;
+  }
+  input,
+  select {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border);
+    border-radius: var(--md-radius);
+    color: var(--md-fg);
+    font: inherit;
+    min-width: 0;
+    padding: 6px 10px;
+  }
+  .checks {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .checks li {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+    gap: 8px;
+  }
+  .err-list {
+    display: grid;
+    gap: 4px;
+  }
+  .err-line {
+    color: var(--md-bad);
+    font-size: 0.85rem;
+    margin: 0;
   }
   .logs {
     background: var(--md-bg);

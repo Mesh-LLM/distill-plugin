@@ -4,17 +4,32 @@
   import {
     callTool,
     errorMessage,
+    type BundleVerificationReport,
     type CaptureInspection,
+    type CapturePruneOpPayload,
+    type CapturePruneSummary,
+    type CompareOpPayload,
+    type CompareResponse,
+    type DistillOpPayload,
+    type DistillReport,
+    type ExportPlan,
+    type ExportPlanOpPayload,
+    type GradeOpPayload,
+    type GradeResponse,
+    type IngestManifest,
+    type IngestOpPayload,
     type JobLogsSnapshot,
     type JobRecord,
     type PlanJobOpPayload,
     type PreflightReport,
     type PrepareOpPayload,
+    type PromoteJobPayload,
     type PromotedSlotStatus,
     type StatusResponse,
   } from "./lib/api";
   import { themeStyleVars } from "./lib/theme";
-  import CaptureAndPlanTab from "./components/CaptureAndPlanTab.svelte";
+  import DistillWizardTab from "./components/DistillWizardTab.svelte";
+  import EvaluateGateTab from "./components/EvaluateGateTab.svelte";
   import JobsTab from "./components/JobsTab.svelte";
   import ModelSlotTab from "./components/ModelSlotTab.svelte";
   import SetupChecklist from "./components/SetupChecklist.svelte";
@@ -28,7 +43,7 @@
     page: PluginWebUiPageRaw;
   } = $props();
 
-  type TabId = "jobs" | "slot" | "prepare";
+  type TabId = "jobs" | "evaluate" | "distill" | "slot";
 
   let tab = $state<TabId>("jobs");
   let loading = $state(true);
@@ -41,7 +56,15 @@
   let slot = $state.raw<PromotedSlotStatus | null>(null);
   let selectedJobId = $state<string | null>(null);
   let jobLogs = $state.raw<JobLogsSnapshot | null>(null);
+  let logLines = $state(80);
+  let bundleReport = $state.raw<BundleVerificationReport | null>(null);
   let captureSummary = $state.raw<CaptureInspection | null>(null);
+  let pruneSummary = $state.raw<CapturePruneSummary | null>(null);
+  let distillReport = $state.raw<DistillReport | null>(null);
+  let ingestManifest = $state.raw<IngestManifest | null>(null);
+  let compareResult = $state.raw<CompareResponse | null>(null);
+  let gradeResult = $state.raw<GradeResponse | null>(null);
+  let exportPlan = $state.raw<ExportPlan | null>(null);
 
   let mounted = true;
   let activeRefreshController: AbortController | null = null;
@@ -75,7 +98,7 @@
         const logs = await callTool<JobLogsSnapshot>(
           host,
           "job_logs",
-          { job_id: selectedJobId, lines: 80 },
+          { job_id: selectedJobId, lines: logLines },
           controller.signal,
         );
         if (!mounted || controller.signal.aborted) return;
@@ -100,7 +123,7 @@
     errorMsg = null;
     try {
       await fn();
-      await refreshAll(false);
+      await refreshAll(false, false);
       return true;
     } catch (err: unknown) {
       const msg = errorMessage(err);
@@ -112,6 +135,15 @@
     }
   }
 
+  async function fetchSelectedLogs(id: string, lines: number): Promise<void> {
+    try {
+      jobLogs = await callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines });
+    } catch (err: unknown) {
+      jobLogs = null;
+      errorMsg = errorMessage(err);
+    }
+  }
+
   async function handleSelectJob(id: string): Promise<void> {
     if (selectedJobId === id) {
       selectedJobId = null;
@@ -119,11 +151,13 @@
       return;
     }
     selectedJobId = id;
-    try {
-      jobLogs = await callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines: 80 });
-    } catch (err: unknown) {
-      jobLogs = null;
-      errorMsg = errorMessage(err);
+    await fetchSelectedLogs(id, logLines);
+  }
+
+  function handleChangeLogLines(lines: number): void {
+    logLines = lines;
+    if (selectedJobId) {
+      void fetchSelectedLogs(selectedJobId, lines);
     }
   }
 
@@ -141,10 +175,26 @@
     });
   }
 
-  function handlePromoteJob(id: string): void {
+  function handlePromoteJob(payload: PromoteJobPayload): void {
     void runAction("Promote job", async () => {
-      await callTool(host, "promote_job", { job_id: id });
-      host.notifications.show({ title: "Model promoted", description: id, tone: "success" });
+      await callTool(host, "promote_job", payload);
+      host.notifications.show({
+        title: "Model promoted",
+        description: payload.job_id,
+        tone: "success",
+      });
+    });
+  }
+
+  function handleVerifyBundle(path: string): void {
+    void runAction("Verify bundle", async () => {
+      const report = await callTool<BundleVerificationReport>(host, "verify_bundle", { path });
+      bundleReport = report;
+      host.notifications.show({
+        title: `Bundle ${report.status}`,
+        description: report.manifest_path,
+        tone: report.status === "verified" ? "success" : "warning",
+      });
     });
   }
 
@@ -155,9 +205,80 @@
     });
   }
 
+  function handlePreviewExportPlan(payload: ExportPlanOpPayload): void {
+    void runAction("Export plan", async () => {
+      exportPlan = await callTool<ExportPlan>(host, "export_plan", payload);
+    });
+  }
+
+  function handleCompare(payload: CompareOpPayload): void {
+    void runAction("Compare reports", async () => {
+      const res = await callTool<CompareResponse>(host, "compare", payload);
+      compareResult = res;
+      host.notifications.show({
+        title: `Go/No-Go: ${res.verdict.decision}`,
+        tone: res.verdict.decision === "GO" ? "success" : "warning",
+      });
+    });
+  }
+
+  async function handleGrade(payload: GradeOpPayload): Promise<boolean> {
+    return runAction("Grade endpoint", async () => {
+      gradeResult = await callTool<GradeResponse>(host, "grade", payload);
+      host.notifications.show({
+        title: "Endpoint graded",
+        description: payload.out_path,
+        tone: "success",
+      });
+    });
+  }
+
+  async function handleDistill(payload: DistillOpPayload): Promise<void> {
+    const label = payload.dry_run ? "Dry-run distill" : "Start distillation";
+    const ok = await runAction(label, async () => {
+      const res = await callTool<DistillReport>(host, "distill", payload);
+      distillReport = res;
+      host.notifications.show({
+        title: payload.dry_run ? `Dry-run: ${res.status}` : `Distill: ${res.status}`,
+        description: res.detail,
+        tone:
+          res.status === "dry_run_ready" || res.status === "started" || res.status === "completed"
+            ? "success"
+            : "warning",
+      });
+    });
+    if (ok && !payload.dry_run && distillReport?.job) {
+      tab = "jobs";
+    }
+  }
+
   function handleInspectCapture(path: string): void {
     void runAction("Inspect capture", async () => {
       captureSummary = await callTool<CaptureInspection>(host, "capture_inspect", { path });
+    });
+  }
+
+  async function handlePruneCapture(payload: CapturePruneOpPayload): Promise<void> {
+    await runAction(payload.dry_run ? "Preview capture prune" : "Prune capture", async () => {
+      const res = await callTool<CapturePruneSummary>(host, "capture_prune", payload);
+      pruneSummary = res;
+      host.notifications.show({
+        title: res.dry_run ? "Prune dry-run complete" : "Capture pruned",
+        description: `${res.lines_before} → ${res.lines_kept} lines`,
+        tone: res.dry_run ? "info" : "success",
+      });
+    });
+  }
+
+  async function handleIngestDataset(payload: IngestOpPayload): Promise<void> {
+    await runAction("Ingest dataset", async () => {
+      const res = await callTool<IngestManifest>(host, "ingest_dataset", payload);
+      ingestManifest = res;
+      host.notifications.show({
+        title: "Dataset ingested",
+        description: `${res.kept_examples} training examples written`,
+        tone: "success",
+      });
     });
   }
 
@@ -188,7 +309,7 @@
       host.notifications.show({ title: `${label} copied`, tone: "success" });
     } catch {
       host.notifications.show({
-        title: `Could not access clipboard`,
+        title: "Could not access clipboard",
         description: "Select and copy the snippet manually.",
         tone: "warning",
       });
@@ -227,7 +348,7 @@
       type="button"
       class="btn"
       disabled={busyOp !== null}
-      onclick={() => refreshAll(true)}
+      onclick={() => refreshAll(true, false)}
     >
       Refresh
     </button>
@@ -252,19 +373,27 @@
     </button>
     <button
       type="button"
+      class="tab {tab === 'evaluate' ? 'active' : ''}"
+      aria-current={tab === "evaluate" ? "page" : undefined}
+      onclick={() => (tab = "evaluate")}
+    >
+      Evaluate &amp; Gate
+    </button>
+    <button
+      type="button"
+      class="tab {tab === 'distill' ? 'active' : ''}"
+      aria-current={tab === "distill" ? "page" : undefined}
+      onclick={() => (tab = "distill")}
+    >
+      Distill &amp; Data
+    </button>
+    <button
+      type="button"
       class="tab {tab === 'slot' ? 'active' : ''}"
       aria-current={tab === "slot" ? "page" : undefined}
       onclick={() => (tab = "slot")}
     >
       Model Slot
-    </button>
-    <button
-      type="button"
-      class="tab {tab === 'prepare' ? 'active' : ''}"
-      aria-current={tab === "prepare" ? "page" : undefined}
-      onclick={() => (tab = "prepare")}
-    >
-      Capture &amp; New Job
     </button>
   </nav>
 
@@ -275,22 +404,50 @@
       {busyOp}
       {selectedJobId}
       {jobLogs}
+      {logLines}
+      {bundleReport}
       onSelectJob={handleSelectJob}
+      onChangeLogLines={handleChangeLogLines}
       onRunJob={handleRunJob}
       onCancelJob={handleCancelJob}
       onPromoteJob={handlePromoteJob}
+      onVerifyBundle={handleVerifyBundle}
     />
-  {:else if tab === "slot"}
-    <ModelSlotTab {slot} {busyOp} onRollback={handleRollback} />
   {/if}
 
-  <div hidden={tab !== "prepare"}>
-    <CaptureAndPlanTab
+  <div hidden={tab !== "evaluate"}>
+    <EvaluateGateTab
+      {busyOp}
+      {compareResult}
+      {gradeResult}
+      onCompare={handleCompare}
+      onGrade={handleGrade}
+    />
+  </div>
+
+  <div hidden={tab !== "distill"}>
+    <DistillWizardTab
       {busyOp}
       {captureSummary}
+      {pruneSummary}
+      {distillReport}
+      {ingestManifest}
+      onDistill={handleDistill}
       onInspectCapture={handleInspectCapture}
+      onPruneCapture={handlePruneCapture}
+      onIngestDataset={handleIngestDataset}
       onPrepareDataset={handlePrepareDataset}
       onPlanJob={handlePlanJob}
+    />
+  </div>
+
+  <div hidden={tab !== "slot"}>
+    <ModelSlotTab
+      {slot}
+      {busyOp}
+      {exportPlan}
+      onRollback={handleRollback}
+      onPreviewExportPlan={handlePreviewExportPlan}
     />
   </div>
 </div>

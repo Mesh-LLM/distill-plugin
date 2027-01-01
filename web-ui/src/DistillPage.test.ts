@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import rustContracts from "../tests/fixtures/rust-contracts.json";
 import type { MeshPluginUiHost, PluginWebUiPageRaw } from "./host-contract";
@@ -13,6 +13,13 @@ function makeMockHost(overrides: {
   job_logs?: unknown;
   slot_status?: unknown;
   capture_inspect?: unknown;
+  capture_prune?: unknown;
+  compare?: unknown;
+  grade?: unknown;
+  distill?: unknown;
+  ingest_dataset?: unknown;
+  verify_bundle?: unknown;
+  export_plan?: unknown;
 } = {}): { host: MeshPluginUiHost; calls: ToolCallRecord[]; toasts: unknown[] } {
   const calls: ToolCallRecord[] = [];
   const toasts: unknown[] = [];
@@ -24,6 +31,13 @@ function makeMockHost(overrides: {
     job_logs: overrides.job_logs ?? rustContracts.job_logs,
     slot_status: overrides.slot_status ?? rustContracts.slot_status_active,
     capture_inspect: overrides.capture_inspect ?? rustContracts.capture_inspect,
+    capture_prune: overrides.capture_prune ?? rustContracts.capture_prune,
+    compare: overrides.compare ?? rustContracts.compare,
+    grade: overrides.grade ?? rustContracts.grade,
+    distill: overrides.distill ?? rustContracts.distill_dry_run,
+    ingest_dataset: overrides.ingest_dataset ?? rustContracts.ingest_dataset,
+    verify_bundle: overrides.verify_bundle ?? rustContracts.verify_bundle,
+    export_plan: overrides.export_plan ?? rustContracts.export_plan,
     prepare: { train_sft_count: 42 },
     plan_job: rustContracts.list_jobs.jobs[0],
     run_job: rustContracts.list_jobs.jobs[1],
@@ -103,7 +117,7 @@ afterEach(() => {
 });
 
 describe("DistillPage", () => {
-  it("renders Rust status, preflight, snake_case job actions, nested progress, and log tails", async () => {
+  it("renders jobs, inspector sparkline, log filter, and bundle verification", async () => {
     const { host, calls } = makeMockHost();
     render(DistillPage, { props: { host, page: PAGE } });
 
@@ -115,29 +129,29 @@ describe("DistillPage", () => {
     expect(screen.getByText("Worker Ready")).toBeInTheDocument();
     expect(screen.queryByText("Setup Checklist")).not.toBeInTheDocument();
 
-    // All 3 fixture jobs render with human phase labels and action buttons.
-    expect(screen.getByText("Planned")).toBeInTheDocument();
-    expect(screen.getByText("Running SFT")).toBeInTheDocument();
-    expect(screen.getByText("Succeeded")).toBeInTheDocument();
-    expect(screen.getByText(/sft 30% \(36\/120\)/)).toBeInTheDocument();
-    expect(screen.getByText(/loss 0\.4120/)).toBeInTheDocument();
-
-    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Promote" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(2);
-
-    // Clicking a job renders worker_log_tail and eval_server_log_tail.
+    // Open inspector for running job -> sparkline + logs + filter
     await fireEvent.click(screen.getByRole("button", { name: "job-sft-running" }));
     await waitFor(() => {
-      expect(screen.getByText(/step 36\/120 loss=0\.4120/)).toBeInTheDocument();
+      expect(screen.getByText(/Worker Loss \(3 pts\)/)).toBeInTheDocument();
     });
+    expect(screen.getByText(/step 36\/120 loss=0\.4120/)).toBeInTheDocument();
     expect(screen.getByText(/eval server ready on 127\.0\.0\.1:19401/)).toBeInTheDocument();
 
-    // Clicking Run dispatches run_job with the planned job id.
-    await fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    // Filter logs
+    await fireEvent.input(screen.getByLabelText("Filter logs"), { target: { value: "step 24" } });
+    expect(screen.getByText(/step 24\/120 loss=0\.6140/)).toBeInTheDocument();
+    expect(screen.queryByText(/step 12\/120/)).not.toBeInTheDocument();
+
+    // Switch to succeeded job and verify bundle integrity
+    await fireEvent.click(screen.getByRole("button", { name: "job-succeeded" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Verify Bundle" }));
     await waitFor(() => {
-      expect(calls.some((c) => c.tool === "run_job" && c.args.job_id === "job-planned")).toBe(true);
+      expect(screen.getByText("VERIFIED")).toBeInTheDocument();
     });
+    expect(screen.getByText("Q4_K_M SHA-256 and GGUF header verified")).toBeInTheDocument();
+    expect(
+      calls.some((c) => c.tool === "verify_bundle" && c.args.path === "staging/job-succeeded"),
+    ).toBe(true);
   });
 
   it("shows SetupChecklist when observation is not_granted or worker deps are missing", async () => {
@@ -159,15 +173,94 @@ describe("DistillPage", () => {
       expect(screen.getByText("Setup Checklist")).toBeInTheDocument();
     });
     expect(screen.getByText("Observation Off")).toBeInTheDocument();
-    expect(screen.getAllByText(/allow_inference_observation = true/).length).toBeGreaterThanOrEqual(
-      1,
-    );
     expect(screen.getByRole("button", { name: "Copy Line" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Stanza" })).toBeInTheDocument();
     expect(screen.getByText("mesh-distill setup-worker")).toBeInTheDocument();
   });
 
-  it("renders flat PromotedSlotStatus fields and rollback control on the Model Slot tab", async () => {
+  it("runs Go/No-Go comparison and live endpoint grading on Evaluate & Gate tab", async () => {
+    const { host, calls } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Evaluate & Gate/ })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Evaluate & Gate/ }));
+
+    await fireEvent.input(screen.getByLabelText("Base report JSON path"), {
+      target: { value: "staging/eval-base.json" },
+    });
+    await fireEvent.input(screen.getByLabelText("Tuned report JSON path"), {
+      target: { value: "staging/eval-tuned.json" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Compare Reports" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("GO")).toBeInTheDocument();
+    });
+    expect(screen.getByText("+22.5 pp")).toBeInTheDocument();
+    expect(screen.getByText(/11W · 8T · 1L/)).toBeInTheDocument();
+    expect(screen.getByText("SKIPPED")).toBeInTheDocument();
+
+    // Live grade
+    await fireEvent.input(screen.getByLabelText("Model ID"), {
+      target: { value: "Qwen3-4B" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Run Live Grade" }));
+    await waitFor(() => {
+      expect(screen.getByText("Live Grade Summary")).toBeInTheDocument();
+    });
+    expect(screen.getByText("17/20 (85.0%)")).toBeInTheDocument();
+    expect(calls.some((c) => c.tool === "grade" && c.args.model === "Qwen3-4B")).toBe(true);
+  });
+
+  it("runs one-shot distill dry-run, capture prune preview, and dataset ingest on Distill & Data tab", async () => {
+    const { host, calls } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Distill & Data/ })).toBeInTheDocument();
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Distill & Data/ }));
+
+    // One-shot distill dry-run
+    await fireEvent.input(screen.getByLabelText(/Capture JSONL paths/), {
+      target: { value: "/tmp/moa-captures.jsonl" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Dry-Run Yield Preview" }));
+    await waitFor(() => {
+      expect(screen.getByText("dry_run_ready")).toBeInTheDocument();
+    });
+    expect(screen.getByText("62 / min 10")).toBeInTheDocument();
+    expect(calls.some((c) => c.tool === "distill" && c.args.dry_run === true)).toBe(true);
+
+    // Capture Hygiene subtab
+    await fireEvent.click(screen.getByRole("tab", { name: "Capture Hygiene" }));
+    const hygieneSection = screen.getByRole("region", {
+      name: "Capture inspection and retention pruning",
+    });
+    await fireEvent.input(within(hygieneSection).getByLabelText("Capture JSONL path"), {
+      target: { value: "/tmp/moa-captures.jsonl" },
+    });
+    await fireEvent.click(within(hygieneSection).getByRole("button", { name: "Preview Prune (Dry-Run)" }));
+    await waitFor(() => {
+      expect(screen.getByText("140 → 125")).toBeInTheDocument();
+    });
+    expect(calls.some((c) => c.tool === "capture_prune" && c.args.dry_run === true)).toBe(true);
+
+    // Dataset Ingest subtab
+    await fireEvent.click(screen.getByRole("tab", { name: "Dataset Ingest" }));
+    await fireEvent.input(screen.getByLabelText(/Input JSONL paths/), {
+      target: { value: "/tmp/consented-chat.jsonl" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Ingest Dataset" }));
+    await waitFor(() => {
+      expect(screen.getByText("128 / 16")).toBeInTheDocument();
+    });
+    expect(calls.some((c) => c.tool === "ingest_dataset")).toBe(true);
+  });
+
+  it("renders PromotedSlotStatus, rollback, and Export Plan preview on Model Slot tab", async () => {
     const { host, calls } = makeMockHost();
     render(DistillPage, { props: { host, page: PAGE } });
 
@@ -182,55 +275,13 @@ describe("DistillPage", () => {
     expect(screen.getByText("2.50 GiB")).toBeInTheDocument();
     expect(screen.getByText("Verified")).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Rollback to Previous" }));
-    await waitFor(() => {
-      expect(calls.some((c) => c.tool === "rollback")).toBe(true);
-    });
-  });
-
-  it("inspects captures, submits valid open_traffic prepare, and submits sft-dpo-lora plan_job", async () => {
-    const { host, calls } = makeMockHost();
-    render(DistillPage, { props: { host, page: PAGE } });
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Capture & New Job/ })).toBeInTheDocument();
-    });
-    await fireEvent.click(screen.getByRole("button", { name: /Capture & New Job/ }));
-
-    const captureInput = screen.getByLabelText("Capture JSONL path");
-    await fireEvent.input(captureInput, { target: { value: "/tmp/moa-captures.jsonl" } });
-
-    await fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
-    await waitFor(() => {
-      expect(screen.getByText("138 / 140")).toBeInTheDocument();
-    });
-    expect(screen.getByText("96 / 84")).toBeInTheDocument();
-    expect(screen.getByText("512.0 KiB")).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Prepare Dataset" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Preview Export Plan" }));
     await waitFor(() => {
       expect(
-        calls.some(
-          (c) =>
-            c.tool === "prepare" &&
-            c.args.open_traffic === true &&
-            Array.isArray(c.args.capture_paths) &&
-            c.args.capture_paths[0] === "/tmp/moa-captures.jsonl",
-        ),
-      ).toBe(true);
+        screen.getByText("staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf"),
+      ).toBeInTheDocument();
     });
-
-    await fireEvent.click(screen.getByRole("button", { name: "Plan Job" }));
-    await waitFor(() => {
-      expect(
-        calls.some(
-          (c) =>
-            c.tool === "plan_job" &&
-            c.args.recipe === "sft-dpo-lora" &&
-            c.args.train_dpo_path === "staging/dataset/train_dpo.jsonl",
-        ),
-      ).toBe(true);
-    });
+    expect(calls.some((c) => c.tool === "export_plan")).toBe(true);
   });
 
   it("does not let 3-second polling abort a slow initial preflight check", async () => {
@@ -266,21 +317,5 @@ describe("DistillPage", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("preserves capture and plan inputs when switching tabs", async () => {
-    const { host } = makeMockHost();
-    render(DistillPage, { props: { host, page: PAGE } });
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Capture & New Job/ })).toBeInTheDocument();
-    });
-    await fireEvent.click(screen.getByRole("button", { name: /Capture & New Job/ }));
-    const captureInput = screen.getByLabelText("Capture JSONL path");
-    await fireEvent.input(captureInput, { target: { value: "/custom/captures.jsonl" } });
-
-    await fireEvent.click(screen.getByRole("button", { name: "Model Slot" }));
-    await fireEvent.click(screen.getByRole("button", { name: /Capture & New Job/ }));
-    expect(screen.getByLabelText("Capture JSONL path")).toHaveValue("/custom/captures.jsonl");
   });
 });

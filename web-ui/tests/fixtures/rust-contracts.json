@@ -198,6 +198,8 @@
     "worker_log_path": "staging/job-sft-running/worker-job-sft-running.log",
     "worker_log_tail": [
       "=== job job-sft-running worker run ===",
+      "step 12/120 loss=0.8910",
+      "step 24/120 loss=0.6140",
       "step 36/120 loss=0.4120"
     ],
     "eval_server_log_path": "staging/job-sft-running/export/eval-server-job-sft-running.log",
@@ -233,6 +235,223 @@
     "oldest_ts_unix_secs": 1759900000,
     "newest_ts_unix_secs": 1760000000
   },
+  "capture_prune": {
+    "path": "/tmp/moa-captures.jsonl",
+    "lines_before": 140,
+    "lines_kept": 125,
+    "lines_removed_age": 12,
+    "lines_removed_secrets": 3,
+    "dry_run": true
+  },
+  "compare": {
+    "verdict": {
+      "decision": "GO",
+      "eval_reasoning_delta": 12.4,
+      "eval_style_delta": 5.1,
+      "eval_strict_pass_pp_delta": 22.5,
+      "eval_grounding_violation_pp_delta": 0.0,
+      "eval_escalation_pp_delta": -8.0,
+      "control_strict_pass_pp_delta": 0.0,
+      "gates": {
+        "reasoning_gain": true,
+        "strict_pass_gain": true,
+        "no_control_regression": true,
+        "no_grounding_regression": true,
+        "no_slice_regression": true
+      },
+      "slices": {
+        "jq": {
+          "status": "SKIPPED",
+          "base_count": 4,
+          "tuned_count": 4,
+          "strict_pass_pp_delta": 0.0,
+          "reasoning_delta": 2.5,
+          "grounding_violation_pp_delta": 0.0,
+          "win_loss_tie": {
+            "wins": 1,
+            "losses": 0,
+            "ties": 3
+          }
+        },
+        "sql": {
+          "status": "PASS",
+          "base_count": 15,
+          "tuned_count": 15,
+          "strict_pass_pp_delta": 26.7,
+          "reasoning_delta": 14.2,
+          "grounding_violation_pp_delta": 0.0,
+          "win_loss_tie": {
+            "wins": 6,
+            "losses": 1,
+            "ties": 8
+          }
+        }
+      },
+      "slice_gate": {
+        "evaluated_slices": 1,
+        "skipped_slices": 1,
+        "min_slice_count": 6,
+        "min_slice_strict_pass_pp_delta": -10.0,
+        "min_slice_strict_pass_loss_count": 3,
+        "min_slice_reasoning_delta": -6.0,
+        "min_slice_total_reasoning_loss": 180.0
+      }
+    },
+    "eval_win_loss_tie": {
+      "wins": 11,
+      "losses": 1,
+      "ties": 8
+    }
+  },
+  "grade": {
+    "control": {
+      "count": 10,
+      "strict_pass": 10,
+      "strict_pass_pct": 100.0,
+      "mean_score": 100.0,
+      "mean_style_score": 40.0,
+      "mean_reasoning_score": 60.0,
+      "grounding_violation_pct": 0.0,
+      "escalation_rate_pct": 0.0,
+      "request_errors": 0,
+      "latency_p50_ms": 350.0,
+      "latency_p95_ms": 610.0,
+      "check_rates_pct": {}
+    },
+    "eval": {
+      "count": 20,
+      "strict_pass": 17,
+      "strict_pass_pct": 85.0,
+      "mean_score": 92.5,
+      "mean_style_score": 37.5,
+      "mean_reasoning_score": 55.0,
+      "grounding_violation_pct": 0.0,
+      "escalation_rate_pct": 5.0,
+      "request_errors": 0,
+      "latency_p50_ms": 410.5,
+      "latency_p95_ms": 780.0,
+      "check_rates_pct": {
+        "schema_exact": 95.0
+      },
+      "slices": {
+        "sql": {
+          "count": 15,
+          "strict_pass": 13,
+          "strict_pass_pct": 86.7,
+          "mean_score": 94.0,
+          "mean_style_score": 38.0,
+          "mean_reasoning_score": 56.0,
+          "grounding_violation_pct": 0.0
+        }
+      }
+    }
+  },
+  "distill_dry_run": {
+    "status": "dry_run_ready",
+    "artifacts_dir": "staging/distill/runs/run-1/artifacts",
+    "prepare_stats": {
+      "capture_lines_read": 140,
+      "skipped_invalid_json": 2,
+      "skipped_not_synthesized": 42,
+      "skipped_too_few_drafts": 12,
+      "skipped_missing_user_or_final": 0,
+      "skipped_eval_or_control_leak": 4,
+      "skipped_unknown_task": 6,
+      "skipped_failed_verification": 8,
+      "skipped_duplicate_prompt": 4,
+      "kept_examples": 62,
+      "kept_replay": 10,
+      "kept_refined": 18,
+      "kept_multi_draft": 58,
+      "kept_recovered_drafts": 7,
+      "kept_dpo_pairs": 24,
+      "skipped_secret_turns": 0,
+      "redacted_turns": 3
+    },
+    "min_examples": 10,
+    "recipe": "sft-dpo-lora",
+    "detail": "dry-run ready: 62 SFT examples and 24 DPO pairs meet min_examples=10"
+  },
+  "ingest_dataset": {
+    "format": "auto",
+    "input_files": ["consented-chat.jsonl"],
+    "secret_policy": "redact",
+    "redact_emails": false,
+    "kept_examples": 128,
+    "kept_val_examples": 16,
+    "skipped_invalid": 2,
+    "skipped_secret_turns": 0,
+    "redacted_turns": 4,
+    "train_sft_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "val_sft_sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+  },
+  "verify_bundle": {
+    "status": "verified",
+    "manifest_path": "staging/job-succeeded/bundle-manifest.json",
+    "bundle_dir": "staging/job-succeeded",
+    "schema_version": 1,
+    "job_id": "job-succeeded",
+    "base_model": "Qwen/Qwen3-4B",
+    "recipe": "sft-dpo-lora",
+    "gate_decision": "GO",
+    "checks": [
+      {
+        "name": "manifest_schema",
+        "passed": true,
+        "detail": "schema v1 valid"
+      },
+      {
+        "name": "adapter_files",
+        "passed": true,
+        "detail": "4 adapter files verified"
+      },
+      {
+        "name": "quant_gguf",
+        "passed": true,
+        "detail": "Q4_K_M SHA-256 and GGUF header verified"
+      }
+    ],
+    "errors": []
+  },
+  "export_plan": {
+    "base_model": "Qwen/Qwen3-4B",
+    "model_revision": null,
+    "adapter_dir": "staging/job-succeeded/adapter",
+    "fused_safetensors_dir": "staging/job-succeeded/export/fused-safetensors",
+    "bf16_gguf": "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-BF16.gguf",
+    "quant_gguf": "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf",
+    "quant_type": "Q4_K_M",
+    "convert_cmd": [
+      "skippy-quantize",
+      "convert",
+      "--output-type",
+      "bf16",
+      "staging/job-succeeded/export/fused-safetensors",
+      "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-BF16.gguf"
+    ],
+    "quantize_cmd": [
+      "skippy-quantize",
+      "quantize",
+      "--backend",
+      "skippy-abi",
+      "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-BF16.gguf",
+      "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf",
+      "Q4_K_M"
+    ],
+    "serve_verify_cmd": [
+      "mesh-llm",
+      "serve",
+      "--local-model-only",
+      "--model",
+      "staging/job-succeeded/export/gguf/Qwen3-4B-MoA-Distill-Q4_K_M.gguf",
+      "--ctx-size",
+      "4096",
+      "--parallel",
+      "1",
+      "--port",
+      "9338"
+    ]
+  },
   "requests": {
     "prepare_open_traffic": {
       "capture_paths": ["/tmp/moa-captures.jsonl"],
@@ -264,6 +483,58 @@
       "train_sft_path": "staging/dataset/train_sft.jsonl",
       "output_dir": "staging/job-run",
       "export_gguf": false
+    },
+    "compare": {
+      "base_report_path": "staging/eval-base.json",
+      "tuned_report_path": "staging/eval-tuned.json",
+      "min_slice_count": 6
+    },
+    "grade": {
+      "base_url": "http://127.0.0.1:9337/v1",
+      "model": "Qwen3-4B",
+      "tasks_path": "benchmarks/gate0/prompts/exec_tasks.jsonl",
+      "out_path": "staging/eval-tuned.json",
+      "model_gguf": "staging/job-succeeded/export/model-Q4_K_M.gguf",
+      "splits": "eval,control",
+      "max_tokens": 1024,
+      "timeout_secs": 180
+    },
+    "distill_dry_run": {
+      "capture_paths": ["/tmp/moa-captures.jsonl"],
+      "work_dir": "staging/distill",
+      "open_traffic": true,
+      "holdout_tasks_path": "benchmarks/gate0/prompts/exec_tasks.jsonl",
+      "base_model": "Qwen/Qwen3-4B",
+      "recipe": "sft-dpo-lora",
+      "secret_policy": "redact",
+      "recover_verified_drafts": true,
+      "min_examples": 10,
+      "export_gguf": true,
+      "dry_run": true
+    },
+    "capture_prune": {
+      "path": "/tmp/moa-captures.jsonl",
+      "max_age_days": 30,
+      "drop_secrets": true,
+      "check_emails": false,
+      "dry_run": true
+    },
+    "ingest_dataset": {
+      "input_paths": ["/tmp/consented-chat.jsonl"],
+      "out_dir": "staging/ingested",
+      "format": "auto",
+      "val_path": "/tmp/consented-val.jsonl",
+      "secret_policy": "redact",
+      "redact_emails": false
+    },
+    "verify_bundle": {
+      "path": "staging/job-succeeded"
+    },
+    "export_plan": {
+      "base_model": "Qwen/Qwen3-4B",
+      "adapter_dir": "staging/job-succeeded/adapter",
+      "work_dir": "staging/job-succeeded/export",
+      "quant_type": "Q4_K_M"
     }
   }
 }
