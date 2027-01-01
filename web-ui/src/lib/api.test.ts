@@ -51,6 +51,10 @@ const ALL_PHASES: readonly JobPhase[] = [
 ];
 
 describe("Rust contract alignment", () => {
+  it("keeps DEFAULT_PROFILES in exact lockstep with Rust distill_core::builtin_profiles()", () => {
+    expect(DEFAULT_PROFILES).toEqual(rustContracts.list_profiles.profiles);
+  });
+
   it("handles every JobPhase variant exhaustively", () => {
     for (const phase of ALL_PHASES) {
       expect(phaseLabel(phase).length).toBeGreaterThan(0);

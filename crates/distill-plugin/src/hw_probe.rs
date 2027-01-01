@@ -126,6 +126,43 @@ fn parse_sysctl_bytes_to_mib(raw: &str) -> Option<u64> {
     (bytes > 0).then_some(bytes / (1024 * 1024))
 }
 
+fn bytes_to_mib(bytes: u64) -> Option<u64> {
+    (bytes > 0).then_some(bytes / (1024 * 1024))
+}
+
+fn probe_host_memory_sysinfo() -> (Option<u64>, Option<u64>, Option<u64>) {
+    let Ok(sys) = sysinfo::System::new_with_specifics(
+        sysinfo::RefreshKind::nothing().with_memory(sysinfo::MemoryRefreshKind::everything()),
+    ) else {
+        return (None, None, None);
+    };
+    let total = bytes_to_mib(sys.total_memory());
+    let avail = bytes_to_mib(sys.available_memory());
+    let swap_free = (sys.total_swap() > 0).then_some(sys.free_swap() / (1024 * 1024));
+    (total, avail, swap_free)
+}
+
+fn probe_host_memory_mib() -> (Option<u64>, Option<u64>, Option<u64>) {
+    let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let total = parse_meminfo_kb(&meminfo, "MemTotal:").map(|k| k / 1024);
+    let avail = parse_meminfo_kb(&meminfo, "MemAvailable:").map(|k| k / 1024);
+    let swap = parse_meminfo_kb(&meminfo, "SwapFree:").map(|k| k / 1024);
+    if total.is_some() && avail.is_some() {
+        return (total, avail, swap);
+    }
+    let (sys_total, sys_avail, sys_swap) = probe_host_memory_sysinfo();
+    let resolved_total = total.or(sys_total).or_else(|| {
+        if std::env::consts::OS == "macos" {
+            run_probe_stdout("sysctl", &["-n", "hw.memsize"])
+                .as_deref()
+                .and_then(parse_sysctl_bytes_to_mib)
+        } else {
+            None
+        }
+    });
+    (resolved_total, avail.or(sys_avail), swap.or(sys_swap))
+}
+
 fn probe_apple_silicon_gpus(mem_total_mib: Option<u64>) -> Vec<GpuDeviceInfo> {
     if std::env::consts::OS != "macos" || std::env::consts::ARCH != "aarch64" {
         return Vec::new();
@@ -324,10 +361,71 @@ fn probe_nvidia_gpu_max_temp_celsius() -> Option<u32> {
         .max()
 }
 
-/// Probe the maximum live GPU or Linux thermal-zone temperature in degrees Celsius.
+#[cfg(any(test, all(target_os = "macos", target_arch = "aarch64")))]
+fn macmon_watts_to_mw(watts: f32) -> Option<u64> {
+    let w = f64::from(watts);
+    if !w.is_finite() || w <= 0.0 || w > 5_000.0 {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "w is finite and strictly within (0.0, 5000.0] so w * 1000.0 fits safely in u64"
+    )]
+    let mw = (w * 1_000.0).round() as u64;
+    (mw > 0).then_some(mw)
+}
+
+#[cfg(any(test, all(target_os = "macos", target_arch = "aarch64")))]
+fn macmon_temps_to_max_celsius(cpu: Option<f32>, gpu: Option<f32>) -> Option<u32> {
+    let to_u32 = |raw: Option<f32>| -> Option<u32> {
+        let v = raw?;
+        if !v.is_finite() || !(0.0..=150.0).contains(&v) {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "v is finite and bounded to 0.0..=150.0 so round() fits safely in u32"
+        )]
+        Some(v.round() as u32)
+    };
+    match (to_u32(cpu), to_u32(gpu)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn probe_apple_silicon_telemetry() -> (Option<u64>, Option<u32>) {
+    // Wrap macmon's private IOReport/SMC FFI defensively so any macOS VM or OS quirk degrades to None.
+    std::panic::catch_unwind(|| {
+        let Ok(mut sampler) = macmon::Sampler::new() else {
+            return (None, None);
+        };
+        let Ok(metrics) = sampler.get_metrics(150) else {
+            return (None, None);
+        };
+        let power_mw =
+            macmon_watts_to_mw(metrics.all_power).or_else(|| macmon_watts_to_mw(metrics.gpu_power));
+        let temp_c =
+            macmon_temps_to_max_celsius(metrics.temp.cpu_temp_avg, metrics.temp.gpu_temp_avg);
+        (power_mw, temp_c)
+    })
+    .unwrap_or((None, None))
+}
+
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+const fn probe_apple_silicon_telemetry() -> (Option<u64>, Option<u32>) {
+    (None, None)
+}
+
+/// Probe the maximum live GPU, Apple Silicon `SoC`, or Linux thermal-zone temperature in degrees Celsius.
 #[must_use]
 pub fn probe_max_temp_celsius() -> Option<u32> {
-    match (
+    let base = match (
         probe_nvidia_gpu_max_temp_celsius(),
         probe_linux_thermal_zones_max_celsius(),
     ) {
@@ -335,7 +433,8 @@ pub fn probe_max_temp_celsius() -> Option<u32> {
         (Some(a), None) => Some(a),
         (None, Some(b)) => Some(b),
         (None, None) => None,
-    }
+    };
+    base.or_else(|| probe_apple_silicon_telemetry().1)
 }
 
 fn parse_nvidia_power_watts_to_mw(stdout: &str) -> Option<u64> {
@@ -372,11 +471,27 @@ fn probe_nvidia_gpu_power_mw() -> Option<u64> {
     parse_nvidia_power_watts_to_mw(&stdout)
 }
 
-/// Probe instantaneous Jetson INA3221 board power draw or desktop NVIDIA GPU power draw
-/// (`nvidia-smi --query-gpu=power.draw`) in milliwatts, if available.
+/// Probe instantaneous Jetson INA3221 board power draw, desktop NVIDIA GPU power draw
+/// (`nvidia-smi --query-gpu=power.draw`), or Apple Silicon `SoC` power draw (`macmon`) in milliwatts.
 #[must_use]
 pub fn probe_board_power_mw() -> Option<u64> {
-    probe_jetson_ina3221_mw().or_else(probe_nvidia_gpu_power_mw)
+    probe_jetson_ina3221_mw()
+        .or_else(probe_nvidia_gpu_power_mw)
+        .or_else(|| probe_apple_silicon_telemetry().0)
+}
+
+#[cfg(any(test, not(unix)))]
+fn select_best_disk_available_mib(target: &Path, mounts: &[(&Path, u64)]) -> Option<u64> {
+    let mut best: Option<(usize, u64)> = None;
+    for &(mount, avail_bytes) in mounts {
+        if target.starts_with(mount) {
+            let depth = mount.as_os_str().len();
+            if best.is_none_or(|(prev_depth, _)| depth >= prev_depth) {
+                best = Some((depth, avail_bytes / (1024 * 1024)));
+            }
+        }
+    }
+    best.map(|(_, mib)| mib)
 }
 
 /// Probe available free disk space in MiB for the filesystem containing `path`
@@ -423,8 +538,26 @@ pub fn probe_free_disk_mib(path: &Path) -> Option<u64> {
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
-        None
+        let mut target = path;
+        while !target.exists() {
+            match target.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => target = parent,
+                _ => {
+                    target = Path::new(".");
+                    break;
+                }
+            }
+        }
+        let resolved = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+        let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+            return None;
+        };
+        let mounts: Vec<(&Path, u64)> = disks
+            .iter()
+            .map(|d| (d.mount_point(), d.available_space()))
+            .collect();
+        select_best_disk_available_mib(&resolved, &mounts)
+            .or_else(|| select_best_disk_available_mib(target, &mounts))
     }
 }
 
@@ -630,9 +763,7 @@ pub struct AutoServeMemoryBudget {
 /// without running the slower Python dependency probe.
 #[must_use]
 pub fn probe_memory_availability() -> (Option<u64>, bool) {
-    let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let mem_total_mib = parse_meminfo_kb(&meminfo, "MemTotal:").map(|k| k / 1024);
-    let mem_available_mib = parse_meminfo_kb(&meminfo, "MemAvailable:").map(|k| k / 1024);
+    let (mem_total_mib, mem_available_mib, _) = probe_host_memory_mib();
     let jetson_tegra = Path::new("/etc/nv_tegra_release").is_file()
         || fs::read_to_string("/proc/device-tree/compatible")
             .is_ok_and(|c| c.contains("nvidia,tegra"));
@@ -644,7 +775,7 @@ pub fn probe_memory_availability() -> (Option<u64>, bool) {
         return (Some(best_free), false);
     }
     if std::env::consts::OS == "macos" && std::env::consts::ARCH == "aarch64" {
-        return (None, true);
+        return (mem_available_mib, true);
     }
     // Keep discrete GPU availability unknown when `nvidia-smi` is absent or fails rather than
     // reporting host `MemAvailable` as GPU VRAM.
@@ -736,29 +867,32 @@ pub fn run_preflight(mesh_llm_bin: &str, worker_python: &str) -> PreflightReport
     let resolved_py = resolve_effective_worker_python(Path::new(worker_python))
         .display()
         .to_string();
-    let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let mem_total_mib = parse_meminfo_kb(&meminfo, "MemTotal:")
-        .map(|k| k / 1024)
-        .or_else(|| {
-            if std::env::consts::OS == "macos" {
-                run_probe_stdout("sysctl", &["-n", "hw.memsize"])
-                    .as_deref()
-                    .and_then(parse_sysctl_bytes_to_mib)
-            } else {
-                None
-            }
-        });
-    let mem_available_mib = parse_meminfo_kb(&meminfo, "MemAvailable:").map(|k| k / 1024);
-    let swap_free_mib = parse_meminfo_kb(&meminfo, "SwapFree:").map(|k| k / 1024);
+    let (mem_total_mib, mem_available_mib, swap_free_mib) = probe_host_memory_mib();
 
     let jetson_tegra = Path::new("/etc/nv_tegra_release").is_file()
         || fs::read_to_string("/proc/device-tree/compatible")
             .is_ok_and(|c| c.contains("nvidia,tegra"));
-    let board_power_mw = probe_board_power_mw();
-    let max_temp_celsius = probe_max_temp_celsius();
+    let apple_silicon = std::env::consts::OS == "macos" && std::env::consts::ARCH == "aarch64";
+    // Sample Apple Silicon macmon at most once per preflight call (avoids paying two 150ms windows).
+    let (apple_power_mw, apple_temp_c) = if apple_silicon {
+        probe_apple_silicon_telemetry()
+    } else {
+        (None, None)
+    };
+    let board_power_mw = probe_jetson_ina3221_mw()
+        .or_else(probe_nvidia_gpu_power_mw)
+        .or(apple_power_mw);
+    let max_temp_celsius = match (
+        probe_nvidia_gpu_max_temp_celsius(),
+        probe_linux_thermal_zones_max_celsius(),
+    ) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => apple_temp_c,
+    };
     let free_disk_mib = probe_free_disk_mib(&crate::paths::default_jobs_dir());
     let mut gpus = probe_nvidia_gpus(jetson_tegra, mem_total_mib, mem_available_mib);
-    let apple_silicon = std::env::consts::OS == "macos" && std::env::consts::ARCH == "aarch64";
     if gpus.is_empty() {
         gpus = probe_apple_silicon_gpus(mem_total_mib);
     }
@@ -891,5 +1025,40 @@ mod tests {
         let nested = dir.path().join("uncreated").join("output");
         let free = probe_free_disk_mib(&nested).expect("statvfs must return free MiB");
         assert!(free > 0);
+    }
+
+    #[test]
+    fn sysinfo_memory_disk_mount_selection_and_macmon_parsers_behave_safely() {
+        let (total, avail, _swap) = probe_host_memory_sysinfo();
+        assert!(total.is_some_and(|m| m > 0));
+        assert!(avail.is_some_and(|m| m > 0));
+
+        let mounts = [
+            (Path::new("/"), 10 * 1024 * 1024 * 1024_u64),
+            (Path::new("/mnt/data"), 500 * 1024 * 1024 * 1024_u64),
+        ];
+        assert_eq!(
+            select_best_disk_available_mib(Path::new("/mnt/data/jobs"), &mounts),
+            Some(500 * 1024)
+        );
+        assert_eq!(
+            select_best_disk_available_mib(Path::new("/var/lib/jobs"), &mounts),
+            Some(10 * 1024)
+        );
+
+        assert_eq!(macmon_watts_to_mw(0.0), None);
+        assert_eq!(macmon_watts_to_mw(f32::NAN), None);
+        assert_eq!(macmon_watts_to_mw(18.25), Some(18_250));
+        assert_eq!(macmon_watts_to_mw(9_999.0), None);
+
+        assert_eq!(
+            macmon_temps_to_max_celsius(Some(52.4), Some(61.6)),
+            Some(62)
+        );
+        assert_eq!(
+            macmon_temps_to_max_celsius(Some(f32::NAN), Some(49.2)),
+            Some(49)
+        );
+        assert_eq!(macmon_temps_to_max_celsius(Some(-5.0), None), None);
     }
 }

@@ -570,5 +570,63 @@
     "delete_job": {
       "job_id": "job-planned"
     }
+  },
+  "list_profiles": {
+    "profiles": [
+      {
+        "id": "edge",
+        "label": "Edge / 8 GB GPU",
+        "hardware_hint": "Jetson Orin Nano & 8–12 GB CUDA",
+        "builtin": true,
+        "base_model": "Qwen/Qwen3-4B",
+        "recipe": "sft-dpo-lora",
+        "secret_policy": "redact",
+        "recover_verified_drafts": true,
+        "min_examples": 10,
+        "max_seq_len": 2048,
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "checkpoint_interval_steps": 25,
+        "max_wall_secs": 3600,
+        "quant_type": "Q4_K_M",
+        "export_gguf": true
+      },
+      {
+        "id": "workstation",
+        "label": "Workstation / 16+ GB GPU",
+        "hardware_hint": "Desktop & server CUDA GPUs (16+ GiB VRAM)",
+        "builtin": true,
+        "base_model": "Qwen/Qwen3-4B",
+        "recipe": "sft-dpo-lora",
+        "secret_policy": "redact",
+        "recover_verified_drafts": true,
+        "min_examples": 10,
+        "max_seq_len": 2048,
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "checkpoint_interval_steps": 50,
+        "max_wall_secs": 7200,
+        "quant_type": "Q4_K_M",
+        "export_gguf": true
+      },
+      {
+        "id": "apple-silicon",
+        "label": "Apple Silicon (MLX)",
+        "hardware_hint": "macOS arm64 unified memory",
+        "builtin": true,
+        "base_model": "Qwen/Qwen3-4B",
+        "recipe": "sft-lora",
+        "secret_policy": "redact",
+        "recover_verified_drafts": true,
+        "min_examples": 10,
+        "max_seq_len": 2048,
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "checkpoint_interval_steps": 25,
+        "max_wall_secs": 3600,
+        "quant_type": "Q4_K_M",
+        "export_gguf": true
+      }
+    ]
   }
 }

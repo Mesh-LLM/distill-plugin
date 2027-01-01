@@ -317,6 +317,10 @@ describe("DistillPage", () => {
       expect(screen.getByRole("button", { name: "Quick Distill" })).toBeInTheDocument();
     });
     await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
+    // Built-in profiles can be edited directly without modifying form fields first.
+    expect(
+      screen.getByRole("button", { name: 'Edit "Workstation / 16+ GB GPU"' }),
+    ).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: /Save as New Profile/ }));
 
     await fireEvent.input(screen.getByLabelText(/Profile ID/), {
