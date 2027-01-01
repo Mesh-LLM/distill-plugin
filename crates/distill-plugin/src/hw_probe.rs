@@ -481,14 +481,52 @@ pub fn probe_board_power_mw() -> Option<u64> {
 }
 
 #[cfg(any(test, not(unix)))]
+fn normalize_windows_disk_path(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let stripped = if raw
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(r"\\?\UNC\"))
+    {
+        format!(r"\\{}", &raw[8..])
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.into_owned()
+    };
+    let bytes = stripped.as_bytes();
+    let is_windows_path = stripped.starts_with(r"\\")
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
+    if !is_windows_path {
+        return None;
+    }
+    let normalized = stripped.replace('/', r"\").to_ascii_lowercase();
+    let trimmed = normalized.trim_end_matches('\\');
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+#[cfg(any(test, not(unix)))]
 fn select_best_disk_available_mib(target: &Path, mounts: &[(&Path, u64)]) -> Option<u64> {
+    let win_target = normalize_windows_disk_path(target);
     let mut best: Option<(usize, u64)> = None;
     for &(mount, avail_bytes) in mounts {
-        if target.starts_with(mount) {
-            let depth = mount.as_os_str().len();
-            if best.is_none_or(|(prev_depth, _)| depth >= prev_depth) {
-                best = Some((depth, avail_bytes / (1024 * 1024)));
-            }
+        let matched_depth = if let Some(ref norm_target) = win_target {
+            normalize_windows_disk_path(mount).and_then(|norm_mount| {
+                let matches = *norm_target == norm_mount
+                    || norm_target
+                        .strip_prefix(&norm_mount)
+                        .is_some_and(|rest| rest.starts_with('\\'));
+                matches.then_some(norm_mount.len())
+            })
+        } else {
+            target.starts_with(mount).then_some(mount.as_os_str().len())
+        };
+        if let Some(depth) = matched_depth
+            && best.is_none_or(|(prev_depth, _)| depth >= prev_depth)
+        {
+            best = Some((depth, avail_bytes / (1024 * 1024)));
         }
     }
     best.map(|(_, mib)| mib)
@@ -557,7 +595,6 @@ pub fn probe_free_disk_mib(path: &Path) -> Option<u64> {
             .map(|d| (d.mount_point(), d.available_space()))
             .collect();
         select_best_disk_available_mib(&resolved, &mounts)
-            .or_else(|| select_best_disk_available_mib(target, &mounts))
     }
 }
 
@@ -1044,6 +1081,33 @@ mod tests {
         assert_eq!(
             select_best_disk_available_mib(Path::new("/var/lib/jobs"), &mounts),
             Some(10 * 1024)
+        );
+
+        let win_mounts = [
+            (Path::new(r"C:\"), 20 * 1024 * 1024 * 1024_u64),
+            (Path::new(r"D:\"), 400 * 1024 * 1024 * 1024_u64),
+            (Path::new(r"D:\mnt"), 900 * 1024 * 1024 * 1024_u64),
+            (Path::new(r"\\server\share\"), 1200 * 1024 * 1024 * 1024_u64),
+        ];
+        assert_eq!(
+            select_best_disk_available_mib(Path::new(r"\\?\D:\jobs"), &win_mounts),
+            Some(400 * 1024)
+        );
+        assert_eq!(
+            select_best_disk_available_mib(Path::new(r"\\?\d:\mnt\sub"), &win_mounts),
+            Some(900 * 1024)
+        );
+        assert_eq!(
+            select_best_disk_available_mib(Path::new(r"\\?\D:\mnt2\sub"), &win_mounts),
+            Some(400 * 1024)
+        );
+        assert_eq!(
+            select_best_disk_available_mib(Path::new(r"\\?\UNC\server\share\jobs"), &win_mounts),
+            Some(1200 * 1024)
+        );
+        assert_eq!(
+            select_best_disk_available_mib(Path::new(r"\\?\E:\orphan"), &win_mounts),
+            None
         );
 
         assert_eq!(macmon_watts_to_mw(0.0), None);
