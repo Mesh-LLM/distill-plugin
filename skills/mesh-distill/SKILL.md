@@ -25,7 +25,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
    - Done when `train_sft.jsonl` (and optional `train_dpo.jsonl`) + `manifest.json` exist with zero leaked holdout prompts.
 4. **Plan, run, and monitor bounded training:**
    - Plan with `mesh-distill job plan ...` (op: `plan_job`) or run end-to-end with `mesh-distill distill ... --dry-run` first (op: `distill`).
-   - Execute via `job run <job-id>` (op: `run_job`), check progress with `status` / `job_status` / `list_jobs` / `job_logs`, and stop cleanly with `cancel_job`.
+   - Execute via `job run <job-id>` (op: `run_job`), check progress with `status` / `job_status` / `list_jobs` / `job_logs`, stop cleanly with `cancel_job`, and remove non-active job records (preserving `output_dir`) with `job delete <job-id>` (op: `delete_job`).
    - Done when the job reaches a terminal completed state and `bundle verify <output-dir>` (op: `verify_bundle`) reports `Verified`.
 5. **Grade, compare, and promote:**
    - Grade baseline and tuned endpoints on the identical task suite (`mesh-distill grade` / op `grade`, passing `--model-gguf` for the tuned candidate so `model_sha256` is recorded).
@@ -38,7 +38,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 | --- | --- | --- |
 | Health & preflight | `status`, `check` | `check` |
 | Captures & data | `capture_inspect`, `capture_prune`, `prepare`, `ingest_dataset` | `capture inspect/prune`, `prepare`, `ingest` |
-| Training jobs | `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `distill` | `job plan/run/status/list/logs/cancel`, `distill` |
+| Training jobs | `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `delete_job`, `distill` | `job plan/run/status/list/logs/cancel/delete`, `distill` |
 | Eval & promotion | `grade`, `compare`, `export_plan`, `promote_job`, `promote`, `rollback`, `slot_status`, `verify_bundle` | `grade`, `compare`, `export-plan`, `job promote`, `promote`, `rollback`, `slot status`, `bundle verify` |
 
 Use `mesh-distill <subcommand> --help` for full flags and defaults rather than guessing flag names.

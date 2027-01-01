@@ -39,7 +39,13 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # svelte-check TypeScript 7 support is still experimental and requires @sveltejs/ts-content-mapper.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
+      vite-toolchain:
+        patterns: ["vite", "@sveltejs/vite-plugin-svelte"]
       web-ui-dependencies:
         patterns: ["*"]
         update-types: ["minor", "patch"]

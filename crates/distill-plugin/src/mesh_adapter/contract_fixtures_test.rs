@@ -567,12 +567,30 @@ fn load_contract_fixture() -> Value {
     serde_json::from_str(&raw).expect("parse rust-contracts.json")
 }
 
+fn normalize_status_version(mut val: Value) -> Value {
+    let ver = val
+        .get("version")
+        .and_then(Value::as_str)
+        .expect("status fixture must carry string version");
+    assert!(!ver.is_empty(), "status fixture version must not be empty");
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("version".to_string(), Value::String(VERSION.to_string()));
+    }
+    val
+}
+
 #[test]
 fn web_ui_response_fixtures_match_rust_serde_types() {
     let fixture = load_contract_fixture();
 
-    assert_eq!(fixture["status"], sample_status());
-    assert_eq!(fixture["status_not_granted"], sample_status_not_granted());
+    assert_eq!(
+        normalize_status_version(fixture["status"].clone()),
+        sample_status()
+    );
+    assert_eq!(
+        normalize_status_version(fixture["status_not_granted"].clone()),
+        sample_status_not_granted()
+    );
     assert_eq!(
         fixture["check"],
         serde_json::to_value(sample_preflight()).expect("serialize preflight")

@@ -7,6 +7,7 @@ High-level crate map, runtime boundaries, and navigation guide for `distill-plug
 ```mermaid
 flowchart LR
   Clients["CLI Users / Mesh-LLM v3 Host"] --> Plugin["crates/distill-plugin (CLI + Mesh Adapter + TrainerSupervisor)"]
+  WebUI["web-ui/ -> bundle/register-mesh-plugin-ui.js (Svelte 5 Console UI)"] --> Clients
   Plugin --> Core["crates/distill-core (Capture, Redact, JobStore, BundleManifest)"]
   Plugin --> Verify["crates/distill-verify (SQLite/jq/CLI Graders + Promotion Gate)"]
   Plugin --> Export["crates/distill-export (GGUF Plan, Atomic Promote, HF Staging)"]
@@ -26,6 +27,7 @@ flowchart LR
 | `workers/cuda-qlora/` | Process-isolated CUDA NF4 QLoRA SFT, DPO, and SafeTensors fusion worker invoked by `TrainerSupervisor` over JSON job envelopes. | `workers/cuda-qlora/worker.py` |
 | `workers/mlx-lora/` | Process-isolated Apple Silicon unified-memory MLX LoRA worker with memory-tier profiles and stage-stamp resume. | `workers/mlx-lora/worker.py` |
 | `benchmarks/gate0/` | Gate 0 empirical task suites (`v1`–`v4.1`), deterministic suite builders, active PyTorch/TRL/PEFT trainer modules, and Python unit tests. | `benchmarks/gate0/src/mesh_moa_distill/train_lora.py`, `benchmarks/gate0/src/mesh_moa_distill/train_dpo.py`, `benchmarks/gate0/src/mesh_moa_distill/fuse_and_export.py` |
+| `web-ui/` | Svelte 5 Mesh-LLM Console dashboard (Jobs, Evaluate & Gate, Distill & Data, Model Slot, Settings Guardrails), Vitest suite, Rust-contract fixtures, and UI token audit compiled to `bundle/register-mesh-plugin-ui.js`. | `web-ui/src/DistillPage.svelte`, `web-ui/src/GuardrailsSection.svelte`, `web-ui/src/lib/api.ts`, `web-ui/scripts/check-ui-tokens.mjs` |
 | `xtask/` | Zero-dependency Rust task runner for version sync, LoC bounds, formatting, `preflight`, and workspace test execution. | `xtask/src/main.rs` |
 
 ## Runtime Boundaries & Invariants
@@ -34,7 +36,7 @@ flowchart LR
 2. **Atomic restart-safe `JobStore`:** Every job state transition in `crates/distill-core/src/job/` holds both an in-process mutex and a filesystem lock, enforces claim tokens (`transition_for_claim`, `commit_promotion_for_claim`), and writes records atomically via temp-file rename (`write_record_atomic`).
 3. **Zero-leak redaction & bundle integrity:** `crates/distill-core/src/redact.rs` scrubs credentials before dataset/HF staging, and `crates/distill-export/src/bundle_verify.rs` verifies SHA-256 `bundle-manifest.json` digests end to end.
 4. **Sandboxed deterministic verification:** `crates/distill-verify/src/exec.rs` grades SQL tasks in read-only in-memory SQLite and JSON tasks via bounded `jq` subprocesses; `crates/distill-verify/src/gate.rs` enforces pre-registered `GO / NO-GO` promotion thresholds.
-5. **Workspace quality & supply-chain gates:** CI enforces `clippy::pedantic`, `missing_docs`, `unreachable_pub`, `unwrap_used`, `allow_attributes` with `-D warnings`, `RUSTDOCFLAGS="-D warnings"`, `cargo deny --locked check` (`deny.toml`), synced `Cargo.toml`/`plugin.toml` versions (`cargo xtask check-versions`), a 2,000 LoC cap per source file (`cargo xtask check-loc`), and Python `ruff` + `pyright` + `mypy` + `unittest`.
+5. **Workspace quality & supply-chain gates:** CI enforces `clippy::pedantic`, `missing_docs`, `unreachable_pub`, `unwrap_used`, `allow_attributes` with `-D warnings`, `RUSTDOCFLAGS="-D warnings"`, `cargo deny --locked check` (`deny.toml`), synced `Cargo.toml`/`plugin.toml`/`web-ui/package.json` versions (`cargo xtask check-versions`), a 2,000 LoC cap per source file across Rust, Python, and `web-ui/src/` (`cargo xtask check-loc`), Python `ruff` + `pyright` + `mypy` + `unittest`, and Web UI `npm audit --audit-level=high` + `svelte-check` + `check-ui-tokens.mjs` + Vitest + bundle parity.
 
 ## Where to Look
 
@@ -45,3 +47,4 @@ flowchart LR
 - **Deterministic SQLite/`jq`/rubric grading or `GO/NO-GO` gate:** `crates/distill-verify/src/exec.rs`, `crates/distill-verify/src/rubric.rs`, and `crates/distill-verify/src/gate.rs`
 - **GGUF conversion plans, bundle verification, or HF staging:** `crates/distill-export/src/gguf.rs`, `crates/distill-export/src/bundle_verify.rs`, and `crates/distill-export/src/hf.rs`
 - **CUDA QLoRA / MLX worker training scripts:** `workers/cuda-qlora/worker.py`, `workers/mlx-lora/worker.py`, and `benchmarks/gate0/src/mesh_moa_distill/`
+- **Console Web UI components, API client, and Rust-contract fixtures:** `web-ui/src/`, `web-ui/tests/fixtures/rust-contracts.json`, and `crates/distill-plugin/tests/contract_fixtures_test.rs`

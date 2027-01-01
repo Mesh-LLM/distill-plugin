@@ -1,0 +1,57 @@
+name: Host E2E Smoke
+
+on:
+  schedule:
+    # Nightly 05:17 UTC smoke against the pinned mesh-llm host release.
+    - cron: "17 5 * * *"
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - "crates/**"
+      - "bundle/**"
+      - "web-ui/**"
+      - "plugin.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/e2e-host-smoke.sh"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  host-smoke:
+    name: Host E2E (mesh-llm v0.81.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build mesh-distill binary
+        run: cargo build --locked --bin mesh-distill
+
+      - name: Run real mesh-llm host smoke test
+        run: bash scripts/e2e-host-smoke.sh
