@@ -667,39 +667,42 @@ def _dpo_stage_digest(
 
 
 def _format_mlx_dpo_pair_tokens(
-    tokenizer: object,
+    tokenizer: Any,
     pair: Mapping[str, object],
     max_seq_len: int,
 ) -> tuple[list[int], list[int], int]:
     """Tokenize `(prompt + chosen, prompt + rejected, prompt_len)` bounded to `max_seq_len`."""
-    prompt_msgs = pair["prompt_messages"]
+    raw_msgs = pair["prompt_messages"]
+    prompt_msgs: list[dict[str, object]] = (
+        [dict(m) for m in raw_msgs if isinstance(m, Mapping)]
+        if isinstance(raw_msgs, list)
+        else []
+    )
     chosen = str(pair["chosen"])
     rejected = str(pair["rejected"])
     apply_chat = getattr(tokenizer, "apply_chat_template", None)
-    encode = tokenizer.encode  # type: ignore[attr-defined]
+    encode = tokenizer.encode
     if callable(apply_chat):
         prompt_text = str(
             apply_chat(prompt_msgs, tokenize=False, add_generation_prompt=True)
         )
         chosen_text = str(
             apply_chat(
-                [*list(prompt_msgs), {"role": "assistant", "content": chosen}],  # type: ignore[arg-type]
+                [*prompt_msgs, {"role": "assistant", "content": chosen}],
                 tokenize=False,
                 add_generation_prompt=False,
             )
         )
         rejected_text = str(
             apply_chat(
-                [*list(prompt_msgs), {"role": "assistant", "content": rejected}],  # type: ignore[arg-type]
+                [*prompt_msgs, {"role": "assistant", "content": rejected}],
                 tokenize=False,
                 add_generation_prompt=False,
             )
         )
     else:
         prompt_text = "\n".join(
-            f"{m.get('role', 'user')}: {m.get('content', '')}"
-            for m in prompt_msgs  # type: ignore[union-attr]
-            if isinstance(m, Mapping)
+            f"{m.get('role', 'user')}: {m.get('content', '')}" for m in prompt_msgs
         )
         chosen_text = f"{prompt_text}\nassistant: {chosen}"
         rejected_text = f"{prompt_text}\nassistant: {rejected}"
