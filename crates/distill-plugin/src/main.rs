@@ -776,6 +776,18 @@ fn run_job_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: JobCmd) -> R
             println!("{}", serde_json::to_string_pretty(&rec)?);
             Ok(())
         }
+        JobCmd::Delete { job_id } => {
+            let id = JobId::try_new(job_id)?;
+            let deleted = store.delete(&id)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "deleted": true,
+                    "job": deleted,
+                }))?
+            );
+            Ok(())
+        }
         JobCmd::Run { job_id } => run_standalone_job(&store, plugin_args, &job_id),
         JobCmd::Logs { job_id, lines } => {
             let id = JobId::try_new(job_id)?;

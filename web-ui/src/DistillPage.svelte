@@ -44,11 +44,17 @@
   } = $props();
 
   type TabId = "jobs" | "evaluate" | "distill" | "slot";
+  type FeedbackBanner = {
+    readonly tone: "good" | "bad" | "warn";
+    readonly title: string;
+    readonly detail?: string;
+  };
 
   let tab = $state<TabId>("jobs");
   let loading = $state(true);
-  let errorMsg = $state<string | null>(null);
+  let feedback = $state.raw<FeedbackBanner | null>(null);
   let busyOp = $state<string | null>(null);
+  let busyJobId = $state<string | null>(null);
 
   let status = $state.raw<StatusResponse | null>(null);
   let preflight = $state.raw<PreflightReport | null>(null);
@@ -104,10 +110,12 @@
         if (!mounted || controller.signal.aborted) return;
         jobLogs = logs;
       }
-      errorMsg = null;
+      if (feedback?.title === "Refresh failed") {
+        feedback = null;
+      }
     } catch (err: unknown) {
       if (controller.signal.aborted || !mounted) return;
-      errorMsg = errorMessage(err);
+      feedback = { tone: "bad", title: "Refresh failed", detail: errorMessage(err) };
     } finally {
       if (activeRefreshController === controller) {
         activeRefreshController = null;
@@ -118,20 +126,34 @@
     }
   }
 
-  async function runAction(label: string, fn: () => Promise<void>): Promise<boolean> {
+  function notifyFeedback(tone: "good" | "bad" | "warn", title: string, detail?: string): void {
+    feedback = { tone, title, detail };
+    host.notifications.show({
+      title,
+      description: detail,
+      tone: tone === "good" ? "success" : tone === "bad" ? "error" : "warning",
+    });
+  }
+
+  async function runAction(
+    label: string,
+    fn: () => Promise<void>,
+    jobId: string | null = null,
+  ): Promise<boolean> {
     busyOp = label;
-    errorMsg = null;
+    busyJobId = jobId;
+    feedback = null;
     try {
       await fn();
       await refreshAll(false, false);
       return true;
     } catch (err: unknown) {
       const msg = errorMessage(err);
-      errorMsg = msg;
-      host.notifications.show({ title: `${label} failed`, description: msg, tone: "error" });
+      notifyFeedback("bad", `${label} failed`, msg);
       return false;
     } finally {
       busyOp = null;
+      busyJobId = null;
     }
   }
 
@@ -140,7 +162,7 @@
       jobLogs = await callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines });
     } catch (err: unknown) {
       jobLogs = null;
-      errorMsg = errorMessage(err);
+      feedback = { tone: "bad", title: "Failed loading logs", detail: errorMessage(err) };
     }
   }
 
@@ -162,28 +184,51 @@
   }
 
   function handleRunJob(id: string): void {
-    void runAction("Run job", async () => {
-      await callTool(host, "run_job", { job_id: id });
-      host.notifications.show({ title: "Training started", description: id, tone: "success" });
-    });
+    void runAction(
+      "Run job",
+      async () => {
+        await callTool(host, "run_job", { job_id: id });
+        notifyFeedback("good", "Training started", id);
+      },
+      id,
+    );
   }
 
   function handleCancelJob(id: string): void {
-    void runAction("Cancel job", async () => {
-      await callTool(host, "cancel_job", { job_id: id });
-      host.notifications.show({ title: "Job cancelled", description: id, tone: "info" });
-    });
+    void runAction(
+      "Cancel job",
+      async () => {
+        await callTool(host, "cancel_job", { job_id: id });
+        notifyFeedback("warn", "Job cancelled", id);
+      },
+      id,
+    );
   }
 
   function handlePromoteJob(payload: PromoteJobPayload): void {
-    void runAction("Promote job", async () => {
-      await callTool(host, "promote_job", payload);
-      host.notifications.show({
-        title: "Model promoted",
-        description: payload.job_id,
-        tone: "success",
-      });
-    });
+    void runAction(
+      "Promote job",
+      async () => {
+        await callTool(host, "promote_job", payload);
+        notifyFeedback("good", "Model promoted", payload.job_id);
+      },
+      payload.job_id,
+    );
+  }
+
+  function handleDeleteJob(id: string): void {
+    void runAction(
+      "Delete job",
+      async () => {
+        await callTool(host, "delete_job", { job_id: id });
+        if (selectedJobId === id) {
+          selectedJobId = null;
+          jobLogs = null;
+        }
+        notifyFeedback("good", "Job deleted", `${id} removed from job list (artifacts on disk kept)`);
+      },
+      id,
+    );
   }
 
   function handleVerifyBundle(path: string): void {
@@ -354,10 +399,6 @@
     </button>
   </header>
 
-  {#if errorMsg}
-    <div class="alert bad" role="alert">{errorMsg}</div>
-  {/if}
-
   <StatusCards {status} {preflight} />
 
   <SetupChecklist {status} {preflight} onCopy={handleCopy} />
@@ -397,11 +438,24 @@
     </button>
   </nav>
 
+  {#if feedback}
+    <div class="alert {feedback.tone}" role={feedback.tone === "bad" ? "alert" : "status"}>
+      <div class="alert-body">
+        <strong>{feedback.title}</strong>
+        {#if feedback.detail}
+          <span>{feedback.detail}</span>
+        {/if}
+      </div>
+      <button type="button" class="btn" onclick={() => (feedback = null)}>Dismiss</button>
+    </div>
+  {/if}
+
   {#if tab === "jobs"}
     <JobsTab
       {jobs}
       {loading}
       {busyOp}
+      {busyJobId}
       {selectedJobId}
       {jobLogs}
       {logLines}
@@ -411,6 +465,7 @@
       onRunJob={handleRunJob}
       onCancelJob={handleCancelJob}
       onPromoteJob={handlePromoteJob}
+      onDeleteJob={handleDeleteJob}
       onVerifyBundle={handleVerifyBundle}
     />
   {/if}
@@ -532,11 +587,33 @@
     cursor: not-allowed;
     opacity: 0.5;
   }
-  .alert.bad {
-    border: 1px solid var(--md-bad);
+  .alert {
+    align-items: flex-start;
+    background: var(--md-panel-strong);
+    border: 1px solid var(--md-border);
     border-radius: var(--md-radius);
-    color: var(--md-bad);
+    display: flex;
+    flex-wrap: wrap;
     font-size: 0.85rem;
+    gap: 10px;
+    justify-content: space-between;
     padding: 10px 12px;
+  }
+  .alert-body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .alert.good {
+    border-color: var(--md-good);
+    color: var(--md-good);
+  }
+  .alert.warn {
+    border-color: var(--md-warn);
+    color: var(--md-warn);
+  }
+  .alert.bad {
+    border-color: var(--md-bad);
+    color: var(--md-bad);
   }
 </style>

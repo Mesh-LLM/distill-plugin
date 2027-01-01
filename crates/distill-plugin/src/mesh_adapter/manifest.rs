@@ -159,6 +159,10 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
             "cancel_job",
             "Immediately reap any running GPU worker process group for job_id and mark it Cancelled.",
         ))
+        .item(operation::<JobIdOpArgs>(
+            "delete_job",
+            "Delete a non-running durable distillation job record from jobs_dir without removing output_dir artifacts.",
+        ))
         .item(operation::<JobLogsOpArgs>(
             "job_logs",
             "Return bounded trailing lines of worker-<job_id>.log and eval-server-<job_id>.log for job_id.",

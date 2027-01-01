@@ -10,6 +10,7 @@ import {
   buildPlanJobPayload,
   buildPreparePayload,
   canCancelJob,
+  canDeleteJob,
   canPromoteJob,
   canRunJob,
   effectiveRecipe,
@@ -72,6 +73,17 @@ describe("Rust contract alignment", () => {
     expect(canPromoteJob("succeeded")).toBe(true);
     expect(canPromoteJob("rejected_by_gate")).toBe(false);
     expect(canPromoteJob("planned")).toBe(false);
+
+    expect(canDeleteJob("planned")).toBe(true);
+    expect(canDeleteJob("preempted")).toBe(true);
+    expect(canDeleteJob("succeeded")).toBe(true);
+    expect(canDeleteJob("failed")).toBe(true);
+    expect(canDeleteJob("cancelled")).toBe(true);
+    expect(canDeleteJob("rejected_by_gate")).toBe(true);
+    expect(canDeleteJob("running_sft")).toBe(false);
+    expect(canDeleteJob("running_dpo")).toBe(false);
+    expect(canDeleteJob("exporting_gguf")).toBe(false);
+    expect(canDeleteJob("evaluating_gate")).toBe(false);
   });
 
   it("computes progressPct from nested JobProgress fixture", () => {

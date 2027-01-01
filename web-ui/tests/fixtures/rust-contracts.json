@@ -452,6 +452,34 @@
       "9338"
     ]
   },
+  "delete_job": {
+    "deleted": true,
+    "job": {
+      "id": "job-planned",
+      "phase": "planned",
+      "created_at_unix_secs": 1760000000,
+      "updated_at_unix_secs": 1760000010,
+      "preempt_count": 0,
+      "last_detail": "queued for idle GPU",
+      "promoted_gguf_path": null,
+      "spec": {
+        "base_model": "Qwen/Qwen3-4B",
+        "recipe": "sft-lora",
+        "train_sft_path": "staging/dataset/train_sft.jsonl",
+        "train_dpo_path": null,
+        "output_dir": "staging/job-planned",
+        "max_seq_len": 2048,
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "learning_rate": 0.00007,
+        "sft_epochs": 4,
+        "dpo_beta": 0.25,
+        "dpo_learning_rate": 0.000005,
+        "dpo_epochs": 1,
+        "quant_type": "Q4_K_M"
+      }
+    }
+  },
   "requests": {
     "prepare_open_traffic": {
       "capture_paths": ["/tmp/moa-captures.jsonl"],
@@ -535,6 +563,9 @@
       "adapter_dir": "staging/job-succeeded/adapter",
       "work_dir": "staging/job-succeeded/export",
       "quant_type": "Q4_K_M"
+    },
+    "delete_job": {
+      "job_id": "job-planned"
     }
   }
 }

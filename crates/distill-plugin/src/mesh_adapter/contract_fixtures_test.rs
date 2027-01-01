@@ -29,7 +29,7 @@ use crate::worker_log::JobLogsSnapshot;
 use super::VERSION;
 use super::args::{
     CapturePruneOpArgs, CompareOpArgs, DistillOpArgs, ExportPlanOpArgs, GradeOpArgs,
-    IngestDatasetOpArgs, PlanJobOpArgs, PrepareOpArgs, VerifyBundleOpArgs,
+    IngestDatasetOpArgs, JobIdOpArgs, PlanJobOpArgs, PrepareOpArgs, VerifyBundleOpArgs,
 };
 
 fn sample_status() -> Value {
@@ -621,6 +621,10 @@ fn web_ui_response_fixtures_match_rust_serde_types() {
             serde_json::to_value(sample_export_plan()).expect("serialize export plan")
         )
     );
+    assert_eq!(
+        fixture["delete_job"],
+        json!({ "deleted": true, "job": sample_jobs()[0] })
+    );
 }
 
 #[test]
@@ -713,4 +717,8 @@ fn web_ui_request_fixtures_deserialize_into_op_args() {
         serde_json::from_value(fixture["requests"]["export_plan"].clone())
             .expect("export_plan must match ExportPlanOpArgs");
     assert_eq!(export_req.quant_type, "Q4_K_M");
+
+    let delete_req: JobIdOpArgs = serde_json::from_value(fixture["requests"]["delete_job"].clone())
+        .expect("delete_job must match JobIdOpArgs");
+    assert_eq!(delete_req.job_id, "job-planned");
 }
