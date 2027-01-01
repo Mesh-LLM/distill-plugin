@@ -304,7 +304,12 @@ fn cli_init_config_setup_worker_dry_run_and_check_json_work() -> Result<()> {
     assert!(setup_out.status.success(), "setup-worker --dry-run failed");
     let plan: Value = serde_json::from_slice(&setup_out.stdout)?;
     assert_eq!(plan["backend"], "cuda");
-    assert!(plan["commands"].as_array().is_some_and(|c| c.len() == 2));
+    let expected_cmds = if cfg!(windows) { 3 } else { 2 };
+    assert!(
+        plan["commands"]
+            .as_array()
+            .is_some_and(|c| c.len() == expected_cmds)
+    );
 
     let check_out = std::process::Command::new(bin)
         .args(["check", "--json"])
