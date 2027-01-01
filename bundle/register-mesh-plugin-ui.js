@@ -3742,106 +3742,112 @@ ${c}`);
 		onSetupWorker: ue
 	});
 	var pn = H(fn, 2);
-	(function(e, t) {
-		ut(t, !0), tm(e, fx);
-		let n = /* @__PURE__ */ L(!1), r = /* @__PURE__ */ L(!1), i = /* @__PURE__ */ I(() => t.guide?.recommended_next_steps ?? []), a = /* @__PURE__ */ I(() => W(i)[0] ?? null), o = /* @__PURE__ */ I(() => W(i).slice(1));
-		function s(e) {
-			switch (e) {
-				case "setup_worker": return "Run Worker Setup";
-				case "distill":
-				case "prepare":
-				case "ingest_dataset":
-				case "discover_paths": return "Open Distill & Data";
-				case "compare":
-				case "grade":
-				case "list_reports": return "Open Evaluate & Gate";
-				case "test_endpoint":
-				case "promote":
-				case "stage_hf_model":
-				case "stage_hf_dataset": return "Open Model Slot";
-				case "job_logs":
-				case "job_status":
-				case "run_job":
-				case "promote_job": return "Open Job";
-				default: return "Go";
+	{
+		let e = /* @__PURE__ */ I(() => W(f) !== null && !W(f).worker_deps.ready_to_train);
+		(function(e, t) {
+			ut(t, !0), tm(e, fx);
+			let n = rh(t, "hideSetupWorker", 3, !1), r = /* @__PURE__ */ L(!1), i = /* @__PURE__ */ L(!1), a = /* @__PURE__ */ I(() => (t.guide?.recommended_next_steps ?? []).filter((e) => !(n() && e.tool === "setup_worker"))), o = /* @__PURE__ */ I(() => W(a)[0] ?? null), s = /* @__PURE__ */ I(() => W(a).slice(1));
+			function c(e) {
+				switch (e) {
+					case "setup_worker": return "Run Worker Setup";
+					case "distill":
+					case "prepare":
+					case "ingest_dataset":
+					case "discover_paths": return "Open Distill & Data";
+					case "compare":
+					case "grade":
+					case "list_reports": return "Open Evaluate & Gate";
+					case "test_endpoint":
+					case "promote":
+					case "stage_hf_model":
+					case "stage_hf_dataset": return "Open Model Slot";
+					case "job_logs":
+					case "job_status":
+					case "run_job":
+					case "promote_job": return "Open Job";
+					default: return "Go";
+				}
 			}
-		}
-		var c = ff(), l = B(c), u = (e) => {
-			var i = dx(), c = z(i), l = z(c), u = H(z(l), 2), d = V(u, !0), f = V(H(u, 2), !0);
-			F(l);
-			var p = V(H(l, 2), !0);
-			F(c);
-			var m = H(c, 2), h = z(m), g = V(h, !0), _ = H(h, 2), v = (e) => {
-				var t = cx(), n = V(t, !0);
-				U(() => {
-					Q(t, "aria-expanded", W(r)), q(n, W(r) ? "Fewer" : `+${W(o).length} More`);
-				}), G("click", t, () => R(r, !W(r))), K(e, t);
+			var l = ff(), u = B(l), d = (e) => {
+				var n = dx(), a = z(n), l = z(a), u = H(z(l), 2), d = V(u, !0), f = V(H(u, 2), !0);
+				F(l);
+				var p = V(H(l, 2), !0);
+				F(a);
+				var m = H(a, 2), h = z(m), g = V(h, !0), _ = H(h, 2), v = (e) => {
+					var t = cx(), n = V(t, !0);
+					U(() => {
+						Q(t, "aria-expanded", W(i)), q(n, W(i) ? "Fewer" : `+${W(s).length} More`);
+					}), G("click", t, () => R(i, !W(i))), K(e, t);
+				};
+				J(_, (e) => {
+					W(s).length > 0 && e(v);
+				});
+				var y = H(_, 2);
+				F(m);
+				var b = H(m, 2), x = (e) => {
+					var n = ux();
+					mp(n, 21, () => W(s), (e) => e.tool + ":" + e.action, (e, n) => {
+						var r = lx(), i = z(r), a = z(i), o = V(a, !0), s = H(a, 2), l = V(s, !0), u = V(H(s, 2), !0);
+						F(i);
+						var d = H(i, 2), f = V(d, !0);
+						F(r), U((e) => {
+							q(o, W(n).action), q(l, W(n).tool), q(u, W(n).reason), Z(d, "disabled", t.busyOp !== null), q(f, e);
+						}, [() => c(W(n).tool)]), G("click", d, () => t.onJumpToStep(W(n))), K(e, r);
+					}), F(n), K(e, n);
+				};
+				J(b, (e) => {
+					W(i) && W(s).length > 0 && e(x);
+				}), F(n), U((e) => {
+					q(d, W(o).action), q(f, W(o).tool), q(p, W(o).reason), Z(h, "disabled", t.busyOp !== null), q(g, e);
+				}, [() => c(W(o).tool)]), G("click", h, () => t.onJumpToStep(W(o))), G("click", y, () => R(r, !0)), K(e, n);
 			};
-			J(_, (e) => {
-				W(o).length > 0 && e(v);
-			});
-			var y = H(_, 2);
-			F(m);
-			var b = H(m, 2), x = (e) => {
-				var n = ux();
-				mp(n, 21, () => W(o), (e) => e.tool + ":" + e.action, (e, n) => {
-					var r = lx(), i = z(r), a = z(i), o = V(a, !0), c = H(a, 2), l = V(c, !0), u = V(H(c, 2), !0);
-					F(i);
-					var d = H(i, 2), f = V(d, !0);
-					F(r), U((e) => {
-						q(o, W(n).action), q(l, W(n).tool), q(u, W(n).reason), Z(d, "disabled", t.busyOp !== null), q(f, e);
-					}, [() => s(W(n).tool)]), G("click", d, () => t.onJumpToStep(W(n))), K(e, r);
-				}), F(n), K(e, n);
-			};
-			J(b, (e) => {
-				W(r) && W(o).length > 0 && e(x);
-			}), F(i), U((e) => {
-				q(d, W(a).action), q(f, W(a).tool), q(p, W(a).reason), Z(h, "disabled", t.busyOp !== null), q(g, e);
-			}, [() => s(W(a).tool)]), G("click", h, () => t.onJumpToStep(W(a))), G("click", y, () => R(n, !0)), K(e, i);
-		};
-		J(l, (e) => {
-			W(a) && !W(n) && e(u);
-		}), K(e, c), dt();
-	})(pn, {
-		get guide() {
-			return W(te);
-		},
-		get busyOp() {
-			return W(l);
-		},
-		onJumpToStep: function(e) {
-			let t = typeof e.suggested_args.job_id == "string" ? e.suggested_args.job_id : null;
-			switch (e.tool) {
-				case "setup_worker":
-					ue();
-					break;
-				case "distill":
-				case "prepare":
-				case "ingest_dataset":
-				case "discover_paths":
-					R(r, "distill");
-					break;
-				case "compare":
-				case "grade":
-				case "list_reports":
-					s("advanced"), R(r, "evaluate");
-					break;
-				case "test_endpoint":
-				case "promote":
-				case "stage_hf_model":
-				case "stage_hf_dataset":
-					s("advanced"), R(r, "slot");
-					break;
-				case "job_logs":
-				case "job_status":
-				case "run_job":
-				case "promote_job":
-					R(r, "jobs"), t && (R(v, gi(t)), pe(t, W(b)));
-					break;
-				default: ce(!0, !1);
+			J(u, (e) => {
+				W(o) && !W(r) && e(d);
+			}), K(e, l), dt();
+		})(pn, {
+			get guide() {
+				return W(te);
+			},
+			get busyOp() {
+				return W(l);
+			},
+			get hideSetupWorker() {
+				return W(e);
+			},
+			onJumpToStep: function(e) {
+				let t = typeof e.suggested_args.job_id == "string" ? e.suggested_args.job_id : null;
+				switch (e.tool) {
+					case "setup_worker":
+						ue();
+						break;
+					case "distill":
+					case "prepare":
+					case "ingest_dataset":
+					case "discover_paths":
+						R(r, "distill");
+						break;
+					case "compare":
+					case "grade":
+					case "list_reports":
+						s("advanced"), R(r, "evaluate");
+						break;
+					case "test_endpoint":
+					case "promote":
+					case "stage_hf_model":
+					case "stage_hf_dataset":
+						s("advanced"), R(r, "slot");
+						break;
+					case "job_logs":
+					case "job_status":
+					case "run_job":
+					case "promote_job":
+						R(r, "jobs"), t && (R(v, gi(t)), pe(t, W(b)));
+						break;
+					default: ce(!0, !1);
+				}
 			}
-		}
-	});
+		});
+	}
 	var mn = H(pn, 2), hn = z(mn), gn = V(hn), _n = H(hn, 2), er = (e) => {
 		var t = mx();
 		U(() => {

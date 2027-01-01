@@ -1728,4 +1728,65 @@ mod tests {
             "if true; then git status --short; fi"
         ));
     }
+
+    #[test]
+    fn readonly_diagnosis_covers_sed_vcs_query_bins_and_shell_flags() {
+        // sed script flags, transliteration, in-place, expression parsing.
+        assert!(is_readonly_diagnosis_cmd("printf ab | sed 'y/ab/ba/'"));
+        assert!(is_readonly_diagnosis_cmd(
+            "printf ab | sed --expression='1p' -l 80"
+        ));
+        assert!(is_readonly_diagnosis_cmd("printf ab | sed -ne '1p'"));
+        assert!(!is_readonly_diagnosis_cmd("sed --in-place 's/a/b/' file"));
+        assert!(!is_readonly_diagnosis_cmd("sed --file=script.sed file"));
+        assert!(!is_readonly_diagnosis_cmd("sed -e"));
+        assert!(!is_readonly_diagnosis_cmd("printf ab | sed 's/a/b/e'"));
+        assert!(!is_readonly_diagnosis_cmd("printf ab | sed 's/a/b/W out'"));
+
+        // Query-capable system binaries: read-only queries vs mutating invocations.
+        assert!(!is_readonly_diagnosis_cmd("mount -a"));
+        assert!(!is_readonly_diagnosis_cmd("mount -o ro"));
+        assert!(is_readonly_diagnosis_cmd("swapon -s"));
+        assert!(!is_readonly_diagnosis_cmd("swapon -a"));
+        assert!(is_readonly_diagnosis_cmd("iptables -S"));
+        assert!(!is_readonly_diagnosis_cmd("iptables -L -F"));
+        assert!(is_readonly_diagnosis_cmd("nft describe tcp"));
+        assert!(!is_readonly_diagnosis_cmd("nft add table inet filter"));
+        assert!(is_readonly_diagnosis_cmd("ufw show raw"));
+        assert!(!is_readonly_diagnosis_cmd("ufw enable"));
+
+        // git config flags and positional forms.
+        assert!(is_readonly_diagnosis_cmd(
+            "git config -f .git/config --get-all core.bare"
+        ));
+        assert!(is_readonly_diagnosis_cmd("git config get user.name"));
+        assert!(!is_readonly_diagnosis_cmd("git config --add user.name x"));
+        assert!(!is_readonly_diagnosis_cmd("git config --unset user.name"));
+        assert!(!is_readonly_diagnosis_cmd("git config --edit"));
+        assert!(!is_readonly_diagnosis_cmd("git config -- user.name x"));
+
+        // jj subcommands (git/bookmark/resolve).
+        assert!(is_readonly_diagnosis_cmd("jj -R repo bookmark list"));
+        assert!(is_readonly_diagnosis_cmd("jj git remote list"));
+        assert!(!is_readonly_diagnosis_cmd("jj -R repo git fetch"));
+        assert!(!is_readonly_diagnosis_cmd("jj bookmark create topic"));
+        assert!(!is_readonly_diagnosis_cmd("jj bookmark delete topic"));
+        assert!(!is_readonly_diagnosis_cmd("jj resolve"));
+
+        // cargo toolchain prefix and update dry-run.
+        assert!(is_readonly_diagnosis_cmd("cargo +nightly check"));
+        assert!(is_readonly_diagnosis_cmd("cargo update -n"));
+        assert!(!is_readonly_diagnosis_cmd("cargo +nightly clean"));
+        assert!(!is_readonly_diagnosis_cmd("cargo update"));
+
+        // Shell interpreter flags and script-file/stdin fallbacks.
+        assert!(is_readonly_diagnosis_cmd("bash --version"));
+        assert!(is_readonly_diagnosis_cmd("sh --help"));
+        assert!(is_readonly_diagnosis_cmd(
+            "bash -o pipefail -c 'git status'"
+        ));
+        assert!(!is_readonly_diagnosis_cmd("bash -o pipefail -c 'rm -rf x'"));
+        assert!(!is_readonly_diagnosis_cmd("sh ./run.sh"));
+        assert!(!is_readonly_diagnosis_cmd("sh -c"));
+    }
 }
