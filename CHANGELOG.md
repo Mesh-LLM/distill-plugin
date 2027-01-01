@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
 ### Added
 - **AI-first MCP / plugin ergonomics:**
   - New `workflow_guide` read-only operation returning live host/job/slot state, deterministic ordered `recommended_next_steps` with suggested arguments, and the embedded `SKILL.md` playbook.

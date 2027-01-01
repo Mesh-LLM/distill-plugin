@@ -1,7 +1,7 @@
 {
   "status": {
     "plugin_name": "mesh-distill",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "jobs_dir": "/var/lib/mesh-distill/jobs",
     "supervisor": {
       "observation_state": "active",
@@ -33,7 +33,7 @@
   },
   "status_not_granted": {
     "plugin_name": "mesh-distill",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "jobs_dir": "/var/lib/mesh-distill/jobs",
     "supervisor": {
       "observation_state": "not_granted: plugin `mesh-distill` may not observe local inference: the operator has not set allow_inference_observation = true for it",

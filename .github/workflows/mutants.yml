@@ -22,9 +22,11 @@ jobs:
           - crate: distill-core
             shard: "1/2"
           - crate: distill-verify
-            shard: "0/2"
+            shard: "0/3"
           - crate: distill-verify
-            shard: "1/2"
+            shard: "1/3"
+          - crate: distill-verify
+            shard: "2/3"
           - crate: distill-export
             shard: "0/1"
     steps:
@@ -50,7 +52,7 @@ jobs:
             -p "${{ matrix.crate }}" \
             --shard "${{ matrix.shard }}" \
             --jobs 2 \
-            --timeout 45
+            --timeout 20
           rc=$?
           {
             echo "### Mutation Testing: \`${{ matrix.crate }}\` (shard \`${{ matrix.shard }}\`)"
