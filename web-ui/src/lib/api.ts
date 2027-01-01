@@ -541,6 +541,11 @@ export type PromoteJobPayload = {
   readonly slot_dir?: string;
 };
 
+export type DeleteJobResponse = {
+  readonly deleted: boolean;
+  readonly job: JobRecord;
+};
+
 export type ObservationSummary = {
   readonly pillLabel: string;
   readonly tone: StatusTone;
@@ -617,6 +622,17 @@ export function canCancelJob(phase: JobPhase): boolean {
 
 export function canPromoteJob(phase: JobPhase): boolean {
   return phase === "succeeded";
+}
+
+export function canDeleteJob(phase: JobPhase): boolean {
+  return (
+    phase === "planned" ||
+    phase === "preempted" ||
+    phase === "succeeded" ||
+    phase === "cancelled" ||
+    phase === "rejected_by_gate" ||
+    phase === "failed"
+  );
 }
 
 export function effectiveRecipe(spec: JobSpec): TrainRecipe {

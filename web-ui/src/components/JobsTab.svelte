@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     canCancelJob,
+    canDeleteJob,
     canPromoteJob,
     canRunJob,
     effectiveRecipe,
@@ -20,6 +21,7 @@
     jobs,
     loading,
     busyOp,
+    busyJobId,
     selectedJobId,
     jobLogs,
     logLines,
@@ -29,11 +31,13 @@
     onRunJob,
     onCancelJob,
     onPromoteJob,
+    onDeleteJob,
     onVerifyBundle,
   }: {
     jobs: readonly JobRecord[];
     loading: boolean;
     busyOp: string | null;
+    busyJobId: string | null;
     selectedJobId: string | null;
     jobLogs: JobLogsSnapshot | null;
     logLines: number;
@@ -43,6 +47,7 @@
     onRunJob: (id: string) => void;
     onCancelJob: (id: string) => void;
     onPromoteJob: (payload: PromoteJobPayload) => void;
+    onDeleteJob: (id: string) => void;
     onVerifyBundle: (path: string) => void;
   } = $props();
 
@@ -59,6 +64,7 @@
   const activeStepIndex = $derived(selectedJob ? stepIndex(selectedJob.phase) : -1);
   let logFilter = $state("");
   let showPromoteForm = $state(false);
+  let confirmDeleteId = $state<string | null>(null);
   let promoteBaseReport = $state("");
   let promoteTunedReport = $state("");
   let promoteSlotDir = $state("");
@@ -81,6 +87,17 @@
 
   function stepIndex(phase: JobPhase): number {
     return PIPELINE_STEPS.findIndex((s) => s.id === phase);
+  }
+
+  function handleRowPromote(job: JobRecord): void {
+    if (job.spec.post_train?.promote) {
+      onPromoteJob({ job_id: job.id });
+      return;
+    }
+    if (selectedJobId !== job.id) {
+      onSelectJob(job.id);
+    }
+    showPromoteForm = true;
   }
 
   function submitManualPromote(jobId: string): void {
@@ -196,7 +213,11 @@
                     disabled={busyOp !== null}
                     onclick={() => onRunJob(job.id)}
                   >
-                    {job.phase === "preempted" ? "Resume" : "Run"}
+                    {busyJobId === job.id && busyOp === "Run job"
+                      ? "Starting…"
+                      : job.phase === "preempted"
+                        ? "Resume"
+                        : "Run"}
                   </button>
                 {/if}
                 {#if canCancelJob(job.phase)}
@@ -206,7 +227,7 @@
                     disabled={busyOp !== null}
                     onclick={() => onCancelJob(job.id)}
                   >
-                    Cancel
+                    {busyJobId === job.id && busyOp === "Cancel job" ? "Cancelling…" : "Cancel"}
                   </button>
                 {/if}
                 {#if canPromoteJob(job.phase)}
@@ -214,9 +235,9 @@
                     type="button"
                     class="btn primary"
                     disabled={busyOp !== null}
-                    onclick={() => onPromoteJob({ job_id: job.id })}
+                    onclick={() => handleRowPromote(job)}
                   >
-                    Promote
+                    {busyJobId === job.id && busyOp === "Promote job" ? "Promoting…" : "Promote"}
                   </button>
                 {/if}
                 <button
@@ -229,6 +250,40 @@
                 >
                   {selectedJobId === job.id ? "Hide Inspector" : "Inspect"}
                 </button>
+                {#if canDeleteJob(job.phase)}
+                  {#if confirmDeleteId === job.id}
+                    <button
+                      type="button"
+                      class="btn danger"
+                      disabled={busyOp !== null}
+                      onclick={() => {
+                        confirmDeleteId = null;
+                        onDeleteJob(job.id);
+                      }}
+                    >
+                      {busyJobId === job.id && busyOp === "Delete job"
+                        ? "Deleting…"
+                        : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn"
+                      disabled={busyOp !== null}
+                      onclick={() => (confirmDeleteId = null)}
+                    >
+                      Keep
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      class="btn"
+                      disabled={busyOp !== null}
+                      onclick={() => (confirmDeleteId = job.id)}
+                    >
+                      Delete
+                    </button>
+                  {/if}
+                {/if}
               </td>
             </tr>
           {/each}
@@ -288,7 +343,11 @@
 
     {#if showPromoteForm && canPromoteJob(selectedJob.phase)}
       <div class="subcard">
-        <h4>Manual Promotion Overrides</h4>
+        <h4>Promote Job with Go/No-Go Reports</h4>
+        <p class="muted">
+          Provide Base and Tuned evaluation report JSON paths to run Go/No-Go verification and
+          atomically promote this job's exported GGUF into the active slot.
+        </p>
         <div class="inline-form">
           <label>
             Base report JSON (optional)
@@ -484,6 +543,10 @@
     background: var(--md-accent);
     border-color: var(--md-accent);
     color: var(--md-accent-ink);
+  }
+  .btn.danger {
+    border-color: var(--md-bad);
+    color: var(--md-bad);
   }
   .btn:disabled {
     cursor: not-allowed;

@@ -349,13 +349,14 @@ fn register_run_and_cancel_job_ops(router: &mut OperationRouter, supervisor: Tra
         },
     );
 
+    let cancel_sup = supervisor.clone();
     router.add_json::<JobIdOpArgs, Value, _>(
         json_schema_operation::<JobIdOpArgs>(
             "cancel_job",
             "Immediately reap any running GPU worker process group for job_id and mark it Cancelled.",
         ),
         move |args, _ctx| {
-            let sup = supervisor.clone();
+            let sup = cancel_sup.clone();
             Box::pin(async move {
                 let id = JobId::try_new(args.job_id)
                     .map_err(|e| PluginError::invalid_params(e.to_string()))?;
@@ -364,6 +365,36 @@ fn register_run_and_cancel_job_ops(router: &mut OperationRouter, supervisor: Tra
                     .await
                     .map_err(|e| PluginError::invalid_params(format!("{e:#}")))?;
                 serde_json::to_value(rec).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+
+    router.add_json::<JobIdOpArgs, Value, _>(
+        json_schema_operation::<JobIdOpArgs>(
+            "delete_job",
+            "Delete a non-running durable distillation job record from jobs_dir without removing output_dir artifacts.",
+        ),
+        move |args, _ctx| {
+            let sup = supervisor.clone();
+            Box::pin(async move {
+                let id = JobId::try_new(args.job_id)
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                if sup.status().await.active_job_id.as_ref() == Some(&id) {
+                    return Err(PluginError::invalid_params(format!(
+                        "job {id} is currently active on the supervisor; cancel it first"
+                    )));
+                }
+                let deleted = tokio::task::spawn_blocking(move || sup.open_store()?.delete(&id))
+                    .await
+                    .map_err(|e| PluginError::internal(format!("delete_job join failed: {e}")))?
+                    .map_err(|e| match e {
+                        distill_core::JobError::NotFound(_)
+                        | distill_core::JobError::ActiveJobCannotBeDeleted { .. } => {
+                            PluginError::invalid_params(e.to_string())
+                        }
+                        other => PluginError::internal(other.to_string()),
+                    })?;
+                Ok(json!({ "deleted": true, "job": deleted }))
             })
         },
     );

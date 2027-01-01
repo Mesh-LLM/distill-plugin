@@ -42,6 +42,7 @@ function makeMockHost(overrides: {
     plan_job: rustContracts.list_jobs.jobs[0],
     run_job: rustContracts.list_jobs.jobs[1],
     cancel_job: { ...rustContracts.list_jobs.jobs[1], phase: "cancelled" },
+    delete_job: rustContracts.delete_job,
     promote_job: { slot: rustContracts.slot_status_active },
     rollback: rustContracts.slot_status_active,
   };
@@ -152,6 +153,35 @@ describe("DistillPage", () => {
     expect(
       calls.some((c) => c.tool === "verify_bundle" && c.args.path === "staging/job-succeeded"),
     ).toBe(true);
+  });
+
+  it("supports two-click delete confirmation, smart Promote drawer, and inline feedback banner", async () => {
+    const { host, calls } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "job-planned" })).toBeInTheDocument();
+    });
+
+    // Clicking Promote on a succeeded job without post_train.promote opens the report form.
+    await fireEvent.click(screen.getByRole("button", { name: "Promote" }));
+    await waitFor(() => {
+      expect(screen.getByText("Promote Job with Go/No-Go Reports")).toBeInTheDocument();
+    });
+    expect(calls.some((c) => c.tool === "promote_job")).toBe(false);
+
+    // Non-running jobs expose Delete -> Confirm Delete (running_sft has no Delete button).
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+    expect(deleteButtons).toHaveLength(2);
+    await fireEvent.click(deleteButtons[0]!);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.tool === "delete_job" && c.args.job_id === "job-planned")).toBe(
+        true,
+      );
+    });
+    expect(screen.getByText("Job deleted")).toBeInTheDocument();
   });
 
   it("shows SetupChecklist when observation is not_granted or worker deps are missing", async () => {

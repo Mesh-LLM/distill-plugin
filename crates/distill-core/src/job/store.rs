@@ -215,6 +215,60 @@ impl JobStore {
         Ok(records)
     }
 
+    /// Delete a non-running durable job record JSON from `root` without removing `output_dir`
+    /// artifacts on disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JobError::NotFound`] if the record does not exist,
+    /// [`JobError::ActiveJobCannotBeDeleted`] if the job is actively running or holds an active
+    /// claim lease, or [`JobError::Io`] if unlinking or syncing fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal write mutex was poisoned by a panic in another thread.
+    pub fn delete(&self, id: &JobId) -> Result<JobRecord, JobError> {
+        let _locks = self.acquire_locks()?;
+        let rec = self.load(id)?;
+        if rec.phase.is_running() || rec.claim_token.is_some() {
+            return Err(JobError::ActiveJobCannotBeDeleted {
+                id: id.clone(),
+                phase: rec.phase,
+            });
+        }
+        let path = self.record_path(id);
+        let meta = fs::symlink_metadata(&path).map_err(|source| JobError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        if !meta.file_type().is_file() {
+            return Err(JobError::Io {
+                path: path.display().to_string(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "refusing to delete non-regular job record",
+                ),
+            });
+        }
+        #[cfg(unix)]
+        let dir_handle = File::open(&self.root).map_err(|source| JobError::Io {
+            path: self.root.display().to_string(),
+            source,
+        })?;
+        fs::remove_file(&path).map_err(|source| JobError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        #[cfg(unix)]
+        dir_handle
+            .sync_all()
+            .map_err(|source| JobError::SyncAfterCommit {
+                path: self.root.display().to_string(),
+                source,
+            })?;
+        Ok(rec)
+    }
+
     /// Persist `record` atomically via temporary sibling file, `sync_all`, rename, and directory sync.
     ///
     /// # Errors
@@ -318,4 +372,50 @@ fn create_dir_all_and_sync(root: &Path) -> Result<(), JobError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_removes_non_running_record_and_rejects_running_job() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = JobStore::open(dir.path()).expect("open store");
+        let out_dir = dir.path().join("artifacts");
+        fs::create_dir_all(&out_dir).expect("mkdir artifacts");
+        let marker = out_dir.join("keep.txt");
+        fs::write(&marker, b"keep").expect("write marker");
+
+        let spec = JobSpec::new(
+            "Qwen/Qwen3-4B".to_string(),
+            PathBuf::from("train.jsonl"),
+            out_dir,
+        );
+        let planned = store.plan(spec.clone()).expect("plan");
+        let deleted = store.delete(&planned.id).expect("delete planned");
+        assert_eq!(deleted.id, planned.id);
+        assert!(matches!(
+            store.load(&planned.id),
+            Err(JobError::NotFound(_))
+        ));
+        assert!(marker.is_file(), "output_dir artifacts must remain on disk");
+
+        // Running job cannot be deleted until cancelled.
+        let running = store.plan(spec).expect("plan running");
+        let mut running_rec = store.load(&running.id).expect("load");
+        running_rec.phase = JobPhase::RunningSft;
+        store.save_atomic(&running_rec).expect("save running");
+        let err = store
+            .delete(&running.id)
+            .expect_err("running job must refuse delete");
+        assert!(matches!(
+            err,
+            JobError::ActiveJobCannotBeDeleted {
+                phase: JobPhase::RunningSft,
+                ..
+            }
+        ));
+        assert!(store.load(&running.id).is_ok());
+    }
 }

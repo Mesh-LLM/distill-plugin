@@ -688,6 +688,11 @@ pub enum JobCmd {
         /// Target job identifier.
         job_id: String,
     },
+    /// Delete a non-running durable job record from `jobs_dir` (artifacts in `output_dir` are kept).
+    Delete {
+        /// Target job identifier.
+        job_id: String,
+    },
     /// Show bounded tails of a job's `worker-<id>.log` and `eval-server-<id>.log`.
     Logs {
         /// Target job identifier.

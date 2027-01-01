@@ -123,6 +123,14 @@ pub enum JobError {
         /// Current persisted phase.
         phase: JobPhase,
     },
+    /// Attempted to delete a job record while it is actively running or claimed by a supervisor.
+    #[error("job {id} cannot be deleted while in active phase {phase}; cancel it first")]
+    ActiveJobCannotBeDeleted {
+        /// Target job ID.
+        id: JobId,
+        /// Current persisted phase.
+        phase: JobPhase,
+    },
     /// Another active or preempted job already owns checkpoints in the same `output_dir`.
     #[error(
         "job {id} cannot claim output_dir {path}: active/preempted job {other_id} ({other_phase}) owns checkpoints there"
