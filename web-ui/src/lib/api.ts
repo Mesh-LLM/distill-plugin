@@ -194,6 +194,16 @@ export type PromotedSlotStatus = {
   readonly rollback_available: boolean;
 };
 
+export type CaptureSamplePreview = {
+  readonly line_number: number;
+  readonly prompt_preview: string;
+  readonly response_preview: string;
+  readonly synthesized: boolean;
+  readonly draft_count: number;
+  readonly has_secret: boolean;
+  readonly ts_unix_secs?: number | null;
+};
+
 export type CaptureInspection = {
   readonly path: string;
   readonly file_bytes: number;
@@ -204,6 +214,7 @@ export type CaptureInspection = {
   readonly turns_with_secrets: number;
   readonly oldest_ts_unix_secs?: number | null;
   readonly newest_ts_unix_secs?: number | null;
+  readonly sample_preview?: readonly CaptureSamplePreview[];
 };
 
 export type CapturePruneSummary = {

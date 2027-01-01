@@ -29,9 +29,9 @@ pub use profiles::{
     builtin_profile_config, builtin_profiles, validate_profile_id,
 };
 pub use redact::{
-    CaptureInspection, CapturePruneSummary, SecretPolicy, inspect_capture_file,
-    messages_have_secrets, prune_capture_file, redact_json_value, redact_messages, redact_text,
-    text_has_secrets, value_has_secrets,
+    CaptureInspection, CapturePruneSummary, CaptureSamplePreview, SecretPolicy,
+    inspect_capture_file, messages_have_secrets, prune_capture_file, redact_json_value,
+    redact_messages, redact_text, text_has_secrets, value_has_secrets,
 };
 pub use schema::{
     CLI_SYSTEM_PROMPT, CONTROL_SYSTEM_PROMPT, ChatMessage, CliCategory, CliTool,
