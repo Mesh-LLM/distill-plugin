@@ -44,10 +44,17 @@
     <svg
       class="spark"
       viewBox="0 0 {width} {height}"
+      preserveAspectRatio="none"
       role="img"
       aria-label="Training loss sparkline from {stats.first.toFixed(4)} to {stats.last.toFixed(4)}"
     >
-      <polyline points={stats.polyline} fill="none" stroke="var(--md-accent)" stroke-width="2" />
+      <polyline
+        points={stats.polyline}
+        fill="none"
+        stroke="var(--md-accent)"
+        stroke-width="2"
+        vector-effect="non-scaling-stroke"
+      />
     </svg>
   </div>
 {/if}

@@ -41,24 +41,24 @@ function Sn(e, t) {
     if (r.push(a), r.length === t) break;
   return r;
 }
-const je = 2, oa = 4, Po = 1 << 24, Xt = 16, zt = 32, Lt = 64, Kn = 128, Il = 256, Ct = 512, Be = 2048, wt = 4096, mt = 8192, tt = 16384, Kr = 32768, Gl = 1 << 25, qa = 65536, Ns = 1 << 17, pl = 1 << 19, Ye = 1 << 28, Eo = 1 << 20, ll = 1 << 21, Ra = 1 << 22, Bt = 1 << 23, qo = 1 << 27, Ut = 1 << 26, Xa = Symbol("$state"), Yn = Symbol("component"), Tl = Symbol("attributes"), Ls = Symbol("class"), Cs = Symbol("style"), Qa = Symbol("text"), Dl = Symbol("form reset"), Wc = Symbol("hmr anchor"), Ro = 1, To = 2, Zn = 4, Do = 8, Oo = 16, Mo = 1, Xn = {}, ht = Symbol("uninitialized"), No = "http://www.w3.org/1999/xhtml";
+const je = 2, oa = 4, Po = 1 << 24, Xt = 16, At = 32, Lt = 64, Kn = 128, Il = 256, Ct = 512, Be = 2048, wt = 4096, mt = 8192, tt = 16384, Kr = 32768, Gl = 1 << 25, qa = 65536, Ns = 1 << 17, pl = 1 << 19, Ye = 1 << 28, Eo = 1 << 20, ll = 1 << 21, Ra = 1 << 22, Bt = 1 << 23, qo = 1 << 27, Ut = 1 << 26, Xa = Symbol("$state"), Yn = Symbol("component"), Tl = Symbol("attributes"), Ls = Symbol("class"), Cs = Symbol("style"), Qa = Symbol("text"), Dl = Symbol("form reset"), Wc = Symbol("hmr anchor"), Ro = 1, To = 2, Zn = 4, Do = 8, Oo = 16, Mo = 1, Xn = {}, ht = Symbol("uninitialized"), No = "http://www.w3.org/1999/xhtml";
 function Lo(e) {
   console.warn("https://svelte.dev/e/derived_inert");
 }
 function Co(e) {
   console.warn("https://svelte.dev/e/select_multiple_invalid_value");
 }
-function zo(e) {
+function Ao(e) {
   console.warn("https://svelte.dev/e/svelte_boundary_reset_noop");
 }
 function $n(e) {
   return e === this.v;
 }
-function Ao(e, t) {
+function zo(e, t) {
   return e != e ? t == t : e !== t || e !== null && typeof e == "object" || typeof e == "function";
 }
 function ei(e) {
-  return !Ao(e, this.v);
+  return !zo(e, this.v);
 }
 function Io(e) {
   throw new Error("https://svelte.dev/e/lifecycle_outside_component");
@@ -195,10 +195,10 @@ function sn(e) {
 // @__NO_SIDE_EFFECTS__
 function _e(e) {
   const t = /* @__PURE__ */ sn(e);
-  return Ai(t), t;
+  return zi(t), t;
 }
 // @__NO_SIDE_EFFECTS__
-function zs(e) {
+function As(e) {
   const t = /* @__PURE__ */ sn(e);
   return t.equals = ei, t;
 }
@@ -247,7 +247,7 @@ function ni(e) {
       t.teardown && t.fn !== null && ol(t);
 }
 let da = null, _a = null, ke = null, El = null, me = null;
-function As(e) {
+function zs(e) {
   me = e;
 }
 function Bl(e) {
@@ -482,7 +482,7 @@ const $l = class $l {
   revalidate_branch(t) {
     for (var r = t.first; r !== null; r = r.next) {
       var a = r.f;
-      (a & (tt | mt)) === 0 && !te(this, W, Nl).call(this, r) && ((a & (zt | Lt | Ns)) === 0 && r.fn !== null && this.schedule(r, wt), this.revalidate_branch(r));
+      (a & (tt | mt)) === 0 && !te(this, W, Nl).call(this, r) && ((a & (At | Lt | Ns)) === 0 && r.fn !== null && this.schedule(r, wt), this.revalidate_branch(r));
     }
   }
   /**
@@ -680,7 +680,7 @@ oi = function(t) {
       for (var a = o, s = !1; a.parent !== null; ) {
         a = a.parent;
         var i = a.f;
-        if ((i & (Lt | zt)) !== 0) {
+        if ((i & (Lt | At)) !== 0) {
           if (a.wv === t) {
             s = !0;
             break;
@@ -801,7 +801,7 @@ sd = function(t) {
 ui = function(t, r, a, s) {
   t.wv = s - 1;
   for (var i = t.first; i !== null; ) {
-    var o = i.f, u = (o & (zt | Lt)) !== 0, p = u && i.wv < s, f = p || (o & (mt | Ns)) !== 0 || te(this, W, Nl).call(this, i);
+    var o = i.f, u = (o & (At | Lt)) !== 0, p = u && i.wv < s, f = p || (o & (mt | Ns)) !== 0 || te(this, W, Nl).call(this, i);
     if (!f && i.fn !== null) {
       u ? (o & Lt) !== 0 && (i.wv = s - 1) : (o & oa) !== 0 ? r.push(i) : (o & Eo) !== 0 ? a.push(i) : hn(i) && ol(i);
       var v = i.first;
@@ -1051,7 +1051,7 @@ function sl(e, t) {
 // @__NO_SIDE_EFFECTS__
 function q(e, t) {
   const r = sl(e);
-  return Ai(r), r;
+  return zi(r), r;
 }
 // @__NO_SIDE_EFFECTS__
 function bd(e, t = !1, r = !0) {
@@ -1077,7 +1077,7 @@ function Us(e, t, r = null) {
     (e.f & (je | Be | Ut)) === (je | Be) && nn(
       /** @type {Derived} */
       e
-    ), i.capture(e, t, a, !1, r), Pe !== null && (Pe.f & (Be | wt | zt | Lt)) === 0 && Wd(e);
+    ), i.capture(e, t, a, !1, r), Pe !== null && (Pe.f & (Be | wt | At | Lt)) === 0 && Wd(e);
   } else hr && on(e);
   return t;
 }
@@ -1481,10 +1481,10 @@ function Zr(e, t) {
   }
   return a;
 }
-function zd() {
+function Ad() {
   return ye !== null && !fr;
 }
-function Ad(e) {
+function zd(e) {
   const t = Zr(0, null);
   return kt(t, 0), t.teardown = e, t;
 }
@@ -1493,7 +1493,7 @@ function Id(e) {
   var t = (
     /** @type {Effect} */
     Pe.f
-  ), r = !ye && (t & zt) !== 0 && Tt !== null && !Tt.i;
+  ), r = !ye && (t & At) !== 0 && Tt !== null && !Tt.i;
   if (r) {
     var a = (
       /** @type {ComponentContext} */
@@ -1533,7 +1533,7 @@ function vn(e, t = 0) {
   return r;
 }
 function Hr(e) {
-  return Zr(zt | pl, e);
+  return Zr(At | pl, e);
 }
 function Ri(e) {
   var t = e.teardown;
@@ -1546,7 +1546,7 @@ function Ri(e) {
     } catch (o) {
       ns(o, e.parent);
     } finally {
-      Rn(r, a), As(s), _r(i);
+      Rn(r, a), zs(s), _r(i);
     }
   }
 }
@@ -1560,7 +1560,7 @@ function un(e, t = !1, r = null) {
 function Fd(e) {
   for (var t = e.first; t !== null; ) {
     var r = t.next;
-    (t.f & Lt) !== 0 ? (is(t), Ti(t)) : (t.f & zt) === 0 && $t(t), t = r;
+    (t.f & Lt) !== 0 ? (is(t), Ti(t)) : (t.f & At) === 0 && $t(t), t = r;
   }
 }
 function Ti(e) {
@@ -1610,9 +1610,9 @@ function Oa(e, t, r = !0) {
       if (!--i) {
         var f = me;
         try {
-          o && ((v = o.derived_cache) == null || v.clear(), As(o)), s();
+          o && ((v = o.derived_cache) == null || v.clear(), zs(o)), s();
         } finally {
-          o && As(f);
+          o && zs(f);
         }
       }
     };
@@ -1634,7 +1634,7 @@ function Di(e, t, r) {
         var o = (s.f & qa) !== 0 || // If this is a branch effect without a block effect parent,
         // it means the parent block effect was pruned. In that case,
         // transparency information was transferred to the branch effect.
-        (s.f & zt) !== 0 && (e.f & Xt) !== 0;
+        (s.f & At) !== 0 && (e.f & Xt) !== 0;
         Di(s, t, o ? r : !1);
       }
       s = i;
@@ -1652,7 +1652,7 @@ function Oi(e, t, r) {
   var a = Ta;
   ((e.f & (Be | wt)) !== 0 || a) && qr.ensure().schedule(e, wt);
   for (var s = e.first; s !== null; ) {
-    var i = s.next, o = (s.f & qa) !== 0 || (s.f & zt) !== 0;
+    var i = s.next, o = (s.f & qa) !== 0 || (s.f & At) !== 0;
     (s.f & (Il | Lt | Ye)) === 0 && Oi(s, o ? t : !1, r), s = i;
   }
   var u = e.nodes && e.nodes.t;
@@ -1748,7 +1748,7 @@ let hr = !1, os = 0;
 function Rn(e, t = il) {
   hr = e, os = t;
 }
-let zi = { v: void 0, wv: 0, e: !1, assigned: !1 }, ye = null, zl = null, fr = !1;
+let Ai = { v: void 0, wv: 0, e: !1, assigned: !1 }, ye = null, Al = null, fr = !1;
 function _r(e) {
   ye = e;
 }
@@ -1757,12 +1757,12 @@ function Yr(e) {
   Pe = e;
 }
 let pr = null;
-function Ai(e) {
+function zi(e) {
   ye !== null && ((ye.f & ll) !== 0 || (ye.f & je) !== 0) && (pr ?? (pr = /* @__PURE__ */ new Set())).add(e);
 }
 let Ue = null, rl = null, dr = null;
 function Wd(e) {
-  zl !== null && (dr ?? (dr = [])).push(e);
+  Al !== null && (dr ?? (dr = [])).push(e);
 }
 let il = 1;
 const Ii = [];
@@ -1893,16 +1893,16 @@ function Ui(e, t, r, a = Be) {
       } else t === o && qr.ensure().schedule(t, a);
     }
 }
-let zr = null;
+let Ar = null;
 function Yd(e) {
   return (e & Ra) === 0 && (e & (Xt | Kr)) !== (Xt | Kr) ? !1 : Ce !== null && Ce === ke;
 }
 function Vi(e) {
-  var t = Ue, r = Jt, a = rl, s = dr, i = ye, o = zl, u = pr, p = Tt, f = fr, v = Er, c = e.f, h = e.deps;
+  var t = Ue, r = Jt, a = rl, s = dr, i = ye, o = Al, u = pr, p = Tt, f = fr, v = Er, c = e.f, h = e.deps;
   Jt = ba, Ue = /** @type {null | Value[]} */
-  null, rl = null, dr = null, ye = (c & (zt | Lt)) === 0 ? e : null, pr = null, zl = e, Fl(e.ctx), fr = !1, Er = ++Qd;
-  var y = zr;
-  zr = null;
+  null, rl = null, dr = null, ye = (c & (At | Lt)) === 0 ? e : null, pr = null, Al = e, Fl(e.ctx), fr = !1, Er = ++Qd;
+  var y = Ar;
+  Ar = null;
   try {
     e.f |= ll;
     var S = (
@@ -1930,7 +1930,7 @@ function Vi(e) {
     }
     return T;
   } finally {
-    zr == null || zr.signal, Ue !== null && Dn(Ue, Ue.length), h !== null && Dn(h, fn()), e.f ^= ll, ba = Jt, Jt = r, Ue = t, rl = a, dr = s, ye = i, zl = o, pr = u, Fl(p), fr = f, Er = v, zr = y;
+    Ar == null || Ar.signal, Ue !== null && Dn(Ue, Ue.length), h !== null && Dn(h, fn()), e.f ^= ll, ba = Jt, Jt = r, Ue = t, rl = a, dr = s, ye = i, Al = o, pr = u, Fl(p), fr = f, Er = v, Ar = y;
   }
 }
 function Dn(e, t) {
@@ -1978,7 +1978,7 @@ function Zd(e, t, r, a, s) {
   for (var f = (!i && rt === null ? e.dv : rl) ?? [], v, c = 0; c < r; c++) f[c] = /** @type {Value[]} */
   u[c].wv;
   f.length !== r && (f.length = r);
-  var h = i || Qi(e), y = zd() && (e.f & Ct) !== 0, S = e.edges;
+  var h = i || Qi(e), y = Ad() && (e.f & Ct) !== 0, S = e.edges;
   if (i && S !== null) {
     if (Ue !== null) {
       e.edges = S = S.slice();
@@ -2019,8 +2019,8 @@ function Zd(e, t, r, a, s) {
           /** @type {Derived} */
           e
         ),
-        ac: zr
-      } : { deps: u, dv: f, ac: zr }
+        ac: Ar
+      } : { deps: u, dv: f, ac: Ar }
     );
   } else
     e.deps = u, e.dv = f, (t & je) !== 0 && (Hi(
@@ -2118,7 +2118,7 @@ function ol(e) {
     try {
       if ((t & (Xt | Po)) !== 0 ? Fd(e) : un(e), Ri(e), (e.f & tt) !== 0) return;
       var a = Vi(e);
-      e.teardown = typeof a == "function" ? a : null, (t & (zt | Lt)) === 0 && (e.wv = il);
+      e.teardown = typeof a == "function" ? a : null, (t & (At | Lt)) === 0 && (e.wv = il);
       var s;
     } finally {
       Pe = r;
@@ -2206,7 +2206,7 @@ function av(e, t, r, a, s) {
     );
     i = Math.max(i, Xi(p));
   }
-  zi = {
+  Ai = {
     v: a,
     wv: i,
     e: s,
@@ -2233,7 +2233,7 @@ function Zi(e) {
     var h = Xi(p[c]);
     f = u === null ? h <= i.wv : h === u[c];
   }
-  return f ? s = i : (nn(r), s = zi, i.wv < s.wv && !i.e && !s.e && r.equals.call(i, s.v) && (s.wv = i.wv)), a.set(r, s), s;
+  return f ? s = i : (nn(r), s = Ai, i.wv < s.wv && !i.e && !s.e && r.equals.call(i, s.v) && (s.wv = i.wv)), a.set(r, s), s;
 }
 function Xi(e) {
   return (Zi(e) ?? (rt == null ? void 0 : rt.get(e)) ?? e).wv;
@@ -2579,7 +2579,7 @@ eo = function(t) {
   const s = () => {
     if (!te(this, gt, Ws).call(this)) {
       if (r) {
-        zo();
+        Ao();
         return;
       }
       r = !0, a && Qo(), b(this, la) !== null && Oa(b(this, la), () => {
@@ -2832,7 +2832,7 @@ Ys = function(t, r) {
     }
   }
 }, Pa = new WeakMap();
-function z(e, t, r = !1) {
+function A(e, t, r = !1) {
   var a = new bv(e), s = r ? qa : 0;
   function i(o, u) {
     a.ensure(o, u);
@@ -2968,12 +2968,12 @@ function wv(e, t) {
   }
   return !1;
 }
-var zn = /* @__PURE__ */ new WeakMap(), An = {};
+var An = /* @__PURE__ */ new WeakMap(), zn = {};
 function In() {
-  var e = zn.get(An);
+  var e = An.get(zn);
   if (e) return e;
   var t = Da();
-  return zn.set(An, t), t;
+  return An.set(zn, t), t;
 }
 function ha(e, t, r, a, s, i = null) {
   var o = e, u = /* @__PURE__ */ new Map(), p = (t & Zn) !== 0;
@@ -2985,7 +2985,7 @@ function ha(e, t, r, a, s, i = null) {
     o = /** @type {Text} */
     Rr(f, Da());
   }
-  var v = null, c = /* @__PURE__ */ zs(() => {
+  var v = null, c = /* @__PURE__ */ As(() => {
     var P = r();
     return (
       /** @type {V[]} */
@@ -3011,7 +3011,7 @@ function ha(e, t, r, a, s, i = null) {
   function _() {
     for (var P, L = T.effect.last; L !== null; ) {
       var Q = L.prev;
-      if ((L.f & zt) !== 0 && L !== v) {
+      if ((L.f & At) !== 0 && L !== v) {
         if ((L.f & Ye) === 0) break;
         P ?? (P = ro(T)), !P.has(L) && !wv(T, L) && $t(L);
       }
@@ -3056,12 +3056,12 @@ function ha(e, t, r, a, s, i = null) {
   }), T = { effect: j, flags: t, items: u, pending: h, outrogroups: null, fallback: v };
 }
 function Ha(e) {
-  for (; e !== null && (e.f & zt) === 0; )
+  for (; e !== null && (e.f & At) === 0; )
     e = e.next;
   return e;
 }
 function kv(e, t, r, a, s) {
-  var ve, J, we, ge, qe, Me, Y, E, A, Z, ce, C;
+  var ve, J, we, ge, qe, Me, Y, E, z, Z, ce, C;
   var i = (a & Do) !== 0, o = t.length, u = e.items, p = Ha(e.effect.first), f, v = null, c, h = [], y = [], S, G, _, j;
   if (i)
     for (j = 0; j < o; j += 1)
@@ -3122,7 +3122,7 @@ function kv(e, t, r, a, s) {
           var $ = (E = k[j].nodes) == null ? void 0 : E.a;
           $ == null || $.measure(), $ == null || $.capture_size();
         }
-        for (j = 0; j < R; j += 1) (Z = (A = k[j].nodes) == null ? void 0 : A.a) == null || Z.set_position();
+        for (j = 0; j < R; j += 1) (Z = (z = k[j].nodes) == null ? void 0 : z.a) == null || Z.set_position();
         for (j = 0; j < R; j += 1) (C = (ce = k[j].nodes) == null ? void 0 : ce.a) == null || C.set_transform();
       }
       yv(e, k, V);
@@ -3267,7 +3267,7 @@ function Pr(e) {
     // because that property is not reflected as an attribute)
     attributes: !0,
     attributeFilter: ["value"]
-  }), Ad(() => {
+  }), zd(() => {
     t.disconnect();
   });
 }
@@ -3386,7 +3386,7 @@ function ne(e, t, r = t) {
     ) || qs(e) && s === Rs(e.value) || e.type === "date" && !s && !e.value || s !== e.value && (e.value = s ?? "");
   });
 }
-function Ar(e, t, r = t) {
+function zr(e, t, r = t) {
   cn(e, "change", (a) => {
     var s = a ? e.defaultChecked : e.checked;
     r(s);
@@ -3484,10 +3484,10 @@ function Cv(e) {
 function Ts(e) {
   return e === "succeeded";
 }
-function zv(e) {
+function Av(e) {
   return e.recipe ? e.recipe : e.train_dpo_path ? "sft-dpo-lora" : "sft-lora";
 }
-function Av(e) {
+function zv(e) {
   if (!(e != null && e.total) || e.total <= 0) return null;
   const t = e.completed ?? 0;
   return Math.min(100, Math.max(0, Math.round(t / e.total * 100)));
@@ -3729,7 +3729,7 @@ function Wv(e) {
     quant_type: s
   };
 }
-function Al(e) {
+function zl(e) {
   return e instanceof Error ? e.message : String(e);
 }
 function so(e) {
@@ -3799,22 +3799,22 @@ function tu(e, t) {
       var Ne = Kv(), F = n(d(Ne));
       ne(F, () => l(o), (ee) => w(o, ee)), g(U, Ne);
     };
-    z(J, (U) => {
+    A(J, (U) => {
       l(s) === "benchmark_tasks" ? U(we) : U(ge, -1);
     });
   }
-  var qe = n(J, 2), Me = d(qe), Y = n(d(Me)), E = n(Me, 2), A = n(d(E)), Z = d(A);
+  var qe = n(J, 2), Me = d(qe), Y = n(d(Me)), E = n(Me, 2), z = n(d(E)), Z = d(z);
   Z.value = Z.__value = "redact";
   var ce = n(Z);
   ce.value = ce.__value = "drop";
   var C = n(ce);
-  C.value = C.__value = "off", Pr(A);
+  C.value = C.__value = "off", Pr(z);
   var B = n(qe, 2), ie = d(B), xe = n(B, 2), Ee = d(xe), re = n(Ee, 2), fe = n(xe, 2);
   {
     var oe = (U) => {
       var Ne = Zv(), F = d(Ne), ee = n(d(F), 2), pe = x(ee), se = n(F, 2), N = n(d(se), 2), H = x(N), ue = n(se, 2), Te = n(d(ue), 2), Je = x(Te, !0), vt = n(ue, 2), _t = n(d(vt), 2), et = x(_t, !0), jt = n(vt, 2);
       {
-        var Ie = (ze) => {
+        var Ie = (Ae) => {
           var ut = Yv(), nt = n(d(ut), 2), Dt = x(nt);
           I(
             (Pt, rr) => m(Dt, `${Pt ?? ""} →
@@ -3823,20 +3823,20 @@ function tu(e, t) {
               () => Zl(t.captureSummary.oldest_ts_unix_secs),
               () => Zl(t.captureSummary.newest_ts_unix_secs)
             ]
-          ), g(ze, ut);
+          ), g(Ae, ut);
         };
-        z(jt, (ze) => {
-          (t.captureSummary.oldest_ts_unix_secs || t.captureSummary.newest_ts_unix_secs) && ze(Ie);
+        A(jt, (Ae) => {
+          (t.captureSummary.oldest_ts_unix_secs || t.captureSummary.newest_ts_unix_secs) && Ae(Ie);
         });
       }
       I(
-        (ze) => {
-          m(pe, `${t.captureSummary.valid_json_lines ?? ""} / ${t.captureSummary.total_lines ?? ""}`), m(H, `${t.captureSummary.synthesized_turns ?? ""} / ${t.captureSummary.multi_draft_turns ?? ""}`), Oe(Te, 1, mn(t.captureSummary.turns_with_secrets > 0 ? "warn-text" : ""), "svelte-17jdxoj"), m(Je, t.captureSummary.turns_with_secrets), m(et, ze);
+        (Ae) => {
+          m(pe, `${t.captureSummary.valid_json_lines ?? ""} / ${t.captureSummary.total_lines ?? ""}`), m(H, `${t.captureSummary.synthesized_turns ?? ""} / ${t.captureSummary.multi_draft_turns ?? ""}`), Oe(Te, 1, mn(t.captureSummary.turns_with_secrets > 0 ? "warn-text" : ""), "svelte-17jdxoj"), m(Je, t.captureSummary.turns_with_secrets), m(et, Ae);
         },
         [() => xn(t.captureSummary.file_bytes)]
       ), g(U, Ne);
     };
-    z(fe, (U) => {
+    A(fe, (U) => {
       t.captureSummary && U(oe);
     });
   }
@@ -3850,7 +3850,7 @@ function tu(e, t) {
       var Ne = Xv(), F = n(d(Ne));
       ne(F, () => l(h), (ee) => w(h, ee)), g(U, Ne);
     };
-    z(Qe, (U) => {
+    A(Qe, (U) => {
       l(v) === "sft-dpo-lora" && U(Ve);
     });
   }
@@ -3860,7 +3860,7 @@ function tu(e, t) {
       Le(Ee, "disabled", U), Le(re, "disabled", !l(G)), Le(dt, "disabled", !l(_));
     },
     [() => !l(r).trim() || t.busyOp !== null]
-  ), ne(k, () => l(r), (U) => w(r, U)), Fr(V, () => l(s), (U) => w(s, V.multiple ? Gr(l(s), U) : U)), ne(Y, () => l(a), (U) => w(a, U)), Fr(A, () => l(u), (U) => w(u, A.multiple ? Gr(l(u), U) : U)), Ar(ie, () => l(p), (U) => w(p, U)), X("click", Ee, () => t.onInspectCapture(l(r).trim())), X("click", re, j), ne(at, () => l(f), (U) => w(f, U)), Fr(Ze, () => l(v), (U) => w(v, Ze.multiple ? Gr(l(v), U) : U)), ne(be, () => l(c), (U) => w(c, U)), ne(ae, () => l(y), (U) => w(y, U)), Ar(Se, () => l(S), (U) => w(S, U)), X("click", dt, T), g(e, P), tr();
+  ), ne(k, () => l(r), (U) => w(r, U)), Fr(V, () => l(s), (U) => w(s, V.multiple ? Gr(l(s), U) : U)), ne(Y, () => l(a), (U) => w(a, U)), Fr(z, () => l(u), (U) => w(u, z.multiple ? Gr(l(u), U) : U)), zr(ie, () => l(p), (U) => w(p, U)), X("click", Ee, () => t.onInspectCapture(l(r).trim())), X("click", re, j), ne(at, () => l(f), (U) => w(f, U)), Fr(Ze, () => l(v), (U) => w(v, Ze.multiple ? Gr(l(v), U) : U)), ne(be, () => l(c), (U) => w(c, U)), ne(ae, () => l(y), (U) => w(y, U)), zr(Se, () => l(S), (U) => w(S, U)), X("click", dt, T), g(e, P), tr();
 }
 Tr(["click"]);
 var ru = /* @__PURE__ */ M('<label class="svelte-1hxpfyd">Benchmark tasks JSONL path (optional, defaults to fleet_sql_tasks.jsonl) <input placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl" class="svelte-1hxpfyd"/></label>'), au = /* @__PURE__ */ M('<label class="svelte-1hxpfyd">Holdout tasks JSONL path (optional, blocks eval leakage) <input placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl" class="svelte-1hxpfyd"/></label>'), lu = /* @__PURE__ */ M('<div class="field-row svelte-1hxpfyd"><label class="svelte-1hxpfyd">Base evaluation report JSON <input placeholder="staging/eval-base.json" class="svelte-1hxpfyd"/></label> <label class="svelte-1hxpfyd">Evaluation tasks JSONL <input placeholder="benchmarks/gate0/prompts/exec_tasks.jsonl" class="svelte-1hxpfyd"/></label> <label class="svelte-1hxpfyd">Target slot dir (optional) <input placeholder="/var/lib/mesh-distill/slot" class="svelte-1hxpfyd"/></label></div>'), su = /* @__PURE__ */ M('<label class="chk svelte-1hxpfyd"><input type="checkbox" class="svelte-1hxpfyd"/> <span>Auto-serve candidate GGUF for Go/No-Go gate &amp; automatic slot promotion</span></label> <!>', 1), nu = /* @__PURE__ */ M('<section class="panel svelte-1hxpfyd" aria-label="Distillation preview or launch report"><div class="panel-hdr svelte-1hxpfyd"><div class="title-row svelte-1hxpfyd"><h3 class="svelte-1hxpfyd">Distill Result</h3> <span> </span></div> <span class="muted svelte-1hxpfyd">Recipe: <code> </code></span></div> <p class="muted svelte-1hxpfyd"> </p> <dl class="metric-grid svelte-1hxpfyd"><div><dt class="svelte-1hxpfyd">Kept SFT Examples</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Kept DPO Pairs</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Recovered Drafts</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Blocked Eval Leaks</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Redacted / Dropped Secrets</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Capture Lines Read</dt> <dd class="svelte-1hxpfyd"> </dd></div></dl></section>'), iu = /* @__PURE__ */ M('<div class="span-2 svelte-1hxpfyd"><dt class="svelte-1hxpfyd">Timestamp Range</dt> <dd class="svelte-1hxpfyd"> </dd></div>'), ou = /* @__PURE__ */ M('<dl class="metric-grid svelte-1hxpfyd"><div><dt class="svelte-1hxpfyd">Valid / Total Lines</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Synthesized / Multi-Draft</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Turns With Secrets</dt> <dd> </dd></div> <div><dt class="svelte-1hxpfyd">File Size</dt> <dd class="svelte-1hxpfyd"> </dd></div> <!></dl>'), du = /* @__PURE__ */ M('<div class="subcard svelte-1hxpfyd" aria-label="Capture prune result"><div class="panel-hdr svelte-1hxpfyd"><h4 class="svelte-1hxpfyd">Prune Summary</h4> <span> </span></div> <dl class="metric-grid svelte-1hxpfyd"><div><dt class="svelte-1hxpfyd">Before → Kept</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Removed (Age)</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Removed (Secrets)</dt> <dd class="svelte-1hxpfyd"> </dd></div></dl></div>'), vu = /* @__PURE__ */ M('<dl class="metric-grid svelte-1hxpfyd"><div><dt class="svelte-1hxpfyd">Kept Train / Val</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Redacted / Dropped</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div><dt class="svelte-1hxpfyd">Skipped Invalid</dt> <dd class="svelte-1hxpfyd"> </dd></div> <div class="span-2 svelte-1hxpfyd"><dt class="svelte-1hxpfyd">train_sft.jsonl SHA-256</dt> <dd class="svelte-1hxpfyd"><code> </code></dd></div></dl>'), uu = /* @__PURE__ */ M(`<div class="stack svelte-1hxpfyd"><div class="subtabs svelte-1hxpfyd" role="tablist" aria-label="Distillation and data tools"><button type="button" role="tab">One-Shot Distill</button> <button type="button" role="tab">Capture Hygiene</button> <button type="button" role="tab">Dataset Ingest</button> <button type="button" role="tab">Manual Prepare &amp; Plan</button></div> <div class="stack svelte-1hxpfyd"><section class="panel svelte-1hxpfyd" aria-label="One-shot distillation wizard"><h3 class="svelte-1hxpfyd">One-Shot Distillation Wizard</h3> <p class="muted svelte-1hxpfyd">Prepare MoA captures, verify the minimum yield gate, and launch an isolated preemptible
@@ -3881,7 +3881,7 @@ function fu(e, t) {
   let r = /* @__PURE__ */ q("distill"), a = /* @__PURE__ */ q(""), s = /* @__PURE__ */ q("staging/distill"), i = /* @__PURE__ */ q("open_traffic"), o = /* @__PURE__ */ q(""), u = /* @__PURE__ */ q(""), p = /* @__PURE__ */ q("Qwen/Qwen3-4B"), f = /* @__PURE__ */ q("sft-dpo-lora"), v = /* @__PURE__ */ q("redact"), c = /* @__PURE__ */ q(!0), h = /* @__PURE__ */ q(10), y = /* @__PURE__ */ q(!0), S = /* @__PURE__ */ q(!1), G = /* @__PURE__ */ q(""), _ = /* @__PURE__ */ q(""), j = /* @__PURE__ */ q(""), T = /* @__PURE__ */ q(""), P = /* @__PURE__ */ q("30"), L = /* @__PURE__ */ q(!0), Q = /* @__PURE__ */ q(!1), K = /* @__PURE__ */ q(""), k = /* @__PURE__ */ q("staging/ingested"), R = /* @__PURE__ */ q("auto"), V = /* @__PURE__ */ q(""), $ = /* @__PURE__ */ q(""), ve = /* @__PURE__ */ q("redact"), J = /* @__PURE__ */ q(!1);
   const we = /* @__PURE__ */ _e(() => t.busyOp === null && Xl(l(a)).length > 0 && l(s).trim().length > 0 && l(p).trim().length > 0 && (!l(S) || !l(y) || l(G).trim().length > 0 && l(_).trim().length > 0)), ge = /* @__PURE__ */ _e(() => t.busyOp === null && l(T).trim().length > 0 && (l(P).trim().length > 0 || l(L))), qe = /* @__PURE__ */ _e(() => t.busyOp === null && Xl(l(K)).length > 0 && l(k).trim().length > 0);
   async function Me(O) {
-    const Ae = Jv({
+    const ze = Jv({
       capturePathsRaw: l(a),
       workDir: l(s),
       mode: l(i),
@@ -3899,17 +3899,17 @@ function fu(e, t) {
       promoteSlotDir: l(j),
       dryRun: O
     });
-    await t.onDistill(Ae);
+    await t.onDistill(ze);
   }
   async function Y(O) {
-    const Ae = Bv({
+    const ze = Bv({
       path: l(T),
       maxAgeDays: l(P),
       dropSecrets: l(L),
       checkEmails: l(Q),
       dryRun: O
     });
-    await t.onPruneCapture(Ae);
+    await t.onPruneCapture(ze);
   }
   async function E() {
     const O = Uv({
@@ -3923,7 +3923,7 @@ function fu(e, t) {
     });
     await t.onIngestDataset(O);
   }
-  function A(O) {
+  function z(O) {
     return O === "dry_run_ready" || O === "started" || O === "completed" ? "good" : O === "insufficient_yield" || O === "preempted" ? "warn" : "bad";
   }
   var Z = uu(), ce = d(Z), C = d(ce), B = n(C, 2), ie = n(B, 2), xe = n(ie, 2), Ee = n(ce, 2), re = d(Ee), fe = n(d(re), 4), oe = d(fe), he = n(d(oe)), Re = n(oe, 2), We = d(Re), at = n(d(We)), lt = n(We, 2), Ze = n(d(lt)), ot = n(lt, 2), Xe = n(d(ot)), le = d(Xe);
@@ -3943,55 +3943,55 @@ function fu(e, t) {
   var F = n(Se, 2), ee = n(d(F)), pe = n(Qe, 2);
   {
     var se = (O) => {
-      var Ae = ru(), it = n(d(Ae));
-      ne(it, () => l(o), (yt) => w(o, yt)), g(O, Ae);
+      var ze = ru(), it = n(d(ze));
+      ne(it, () => l(o), (yt) => w(o, yt)), g(O, ze);
     }, N = (O) => {
-      var Ae = au(), it = n(d(Ae));
-      ne(it, () => l(u), (yt) => w(u, yt)), g(O, Ae);
+      var ze = au(), it = n(d(ze));
+      ne(it, () => l(u), (yt) => w(u, yt)), g(O, ze);
     };
-    z(pe, (O) => {
+    A(pe, (O) => {
       l(i) === "benchmark_tasks" ? O(se) : O(N, -1);
     });
   }
   var H = n(pe, 2), ue = d(H), Te = n(H, 2), Je = d(Te), vt = n(Te, 2);
   {
     var _t = (O) => {
-      var Ae = su(), it = St(Ae), yt = d(it), lr = n(it, 2);
+      var ze = su(), it = St(ze), yt = d(it), lr = n(it, 2);
       {
         var Wt = (Et) => {
           var sr = lu(), It = d(sr), Gt = n(d(It)), nr = n(It, 2), ir = n(d(nr)), or = n(nr, 2), xr = n(d(or));
           ne(Gt, () => l(G), (Ot) => w(G, Ot)), ne(ir, () => l(_), (Ot) => w(_, Ot)), ne(xr, () => l(j), (Ot) => w(j, Ot)), g(Et, sr);
         };
-        z(lr, (Et) => {
+        A(lr, (Et) => {
           l(S) && Et(Wt);
         });
       }
-      Ar(yt, () => l(S), (Et) => w(S, Et)), g(O, Ae);
+      zr(yt, () => l(S), (Et) => w(S, Et)), g(O, ze);
     };
-    z(vt, (O) => {
+    A(vt, (O) => {
       l(y) && O(_t);
     });
   }
-  var et = n(vt, 2), jt = d(et), Ie = n(jt, 2), ze = n(re, 2);
+  var et = n(vt, 2), jt = d(et), Ie = n(jt, 2), Ae = n(re, 2);
   {
     var ut = (O) => {
-      var Ae = nu(), it = d(Ae), yt = d(it), lr = n(d(yt), 2), Wt = x(lr, !0), Et = n(yt, 2), sr = n(d(Et)), It = x(sr, !0), Gt = n(it, 2), nr = x(Gt, !0), ir = n(Gt, 2), or = d(ir), xr = n(d(or), 2), Ot = x(xr), kl = n(or, 2), ta = n(d(kl), 2), Sl = x(ta, !0), jl = n(kl, 2), gs = n(d(jl), 2), xs = x(gs, !0), Pl = n(jl, 2), vo = n(d(Pl), 2), uo = x(vo, !0), yn = n(Pl, 2), co = n(d(yn), 2), fo = x(co), po = n(yn, 2), _o = n(d(po), 2), ho = x(_o, !0);
+      var ze = nu(), it = d(ze), yt = d(it), lr = n(d(yt), 2), Wt = x(lr, !0), Et = n(yt, 2), sr = n(d(Et)), It = x(sr, !0), Gt = n(it, 2), nr = x(Gt, !0), ir = n(Gt, 2), or = d(ir), xr = n(d(or), 2), Ot = x(xr), kl = n(or, 2), ta = n(d(kl), 2), Sl = x(ta, !0), jl = n(kl, 2), gs = n(d(jl), 2), xs = x(gs, !0), Pl = n(jl, 2), vo = n(d(Pl), 2), uo = x(vo, !0), yn = n(Pl, 2), co = n(d(yn), 2), fo = x(co), po = n(yn, 2), _o = n(d(po), 2), ho = x(_o, !0);
       I(
         (bo) => {
           Oe(lr, 1, `pill ${bo ?? ""}`, "svelte-1hxpfyd"), m(Wt, t.distillReport.status), m(It, t.distillReport.recipe), m(nr, t.distillReport.detail), m(Ot, `${t.distillReport.prepare_stats.kept_examples ?? ""} / min ${t.distillReport.min_examples ?? ""}`), m(Sl, t.distillReport.prepare_stats.kept_dpo_pairs), m(xs, t.distillReport.prepare_stats.kept_recovered_drafts), m(uo, t.distillReport.prepare_stats.skipped_eval_or_control_leak), m(fo, `${t.distillReport.prepare_stats.redacted_turns ?? ""} /
               ${t.distillReport.prepare_stats.skipped_secret_turns ?? ""}`), m(ho, t.distillReport.prepare_stats.capture_lines_read);
         },
-        [() => A(t.distillReport.status)]
-      ), g(O, Ae);
+        [() => z(t.distillReport.status)]
+      ), g(O, ze);
     };
-    z(ze, (O) => {
+    A(Ae, (O) => {
       t.distillReport && O(ut);
     });
   }
-  var nt = n(Ee, 2), Dt = d(nt), Pt = n(d(Dt), 4), rr = d(Pt), Dr = n(d(rr)), Or = n(rr, 2), La = d(Or), ca = n(d(La)), fa = n(Or, 2), Ca = d(fa), Xr = n(fa, 2), za = d(Xr), Aa = n(Xr, 2), Ia = d(Aa), Ga = n(Ia, 2), bl = n(Ga, 2), Fa = n(Pt, 2);
+  var nt = n(Ee, 2), Dt = d(nt), Pt = n(d(Dt), 4), rr = d(Pt), Dr = n(d(rr)), Or = n(rr, 2), La = d(Or), ca = n(d(La)), fa = n(Or, 2), Ca = d(fa), Xr = n(fa, 2), Aa = d(Xr), za = n(Xr, 2), Ia = d(za), Ga = n(Ia, 2), bl = n(Ga, 2), Fa = n(Pt, 2);
   {
     var vs = (O) => {
-      var Ae = ou(), it = d(Ae), yt = n(d(it), 2), lr = x(yt), Wt = n(it, 2), Et = n(d(Wt), 2), sr = x(Et), It = n(Wt, 2), Gt = n(d(It), 2), nr = x(Gt, !0), ir = n(It, 2), or = n(d(ir), 2), xr = x(or, !0), Ot = n(ir, 2);
+      var ze = ou(), it = d(ze), yt = n(d(it), 2), lr = x(yt), Wt = n(it, 2), Et = n(d(Wt), 2), sr = x(Et), It = n(Wt, 2), Gt = n(d(It), 2), nr = x(Gt, !0), ir = n(It, 2), or = n(d(ir), 2), xr = x(or, !0), Ot = n(ir, 2);
       {
         var kl = (ta) => {
           var Sl = iu(), jl = n(d(Sl), 2), gs = x(jl);
@@ -4004,7 +4004,7 @@ function fu(e, t) {
             ]
           ), g(ta, Sl);
         };
-        z(Ot, (ta) => {
+        A(Ot, (ta) => {
           (t.captureSummary.oldest_ts_unix_secs || t.captureSummary.newest_ts_unix_secs) && ta(kl);
         });
       }
@@ -4013,25 +4013,25 @@ function fu(e, t) {
           m(lr, `${t.captureSummary.valid_json_lines ?? ""} / ${t.captureSummary.total_lines ?? ""}`), m(sr, `${t.captureSummary.synthesized_turns ?? ""} / ${t.captureSummary.multi_draft_turns ?? ""}`), Oe(Gt, 1, mn(t.captureSummary.turns_with_secrets > 0 ? "warn-text" : ""), "svelte-1hxpfyd"), m(nr, t.captureSummary.turns_with_secrets), m(xr, ta);
         },
         [() => xn(t.captureSummary.file_bytes)]
-      ), g(O, Ae);
+      ), g(O, ze);
     };
-    z(Fa, (O) => {
+    A(Fa, (O) => {
       t.captureSummary && O(vs);
     });
   }
   var us = n(Fa, 2);
   {
     var cs = (O) => {
-      var Ae = du(), it = d(Ae), yt = n(d(it), 2), lr = x(yt, !0), Wt = n(it, 2), Et = d(Wt), sr = n(d(Et), 2), It = x(sr), Gt = n(Et, 2), nr = n(d(Gt), 2), ir = x(nr, !0), or = n(Gt, 2), xr = n(d(or), 2), Ot = x(xr, !0);
+      var ze = du(), it = d(ze), yt = n(d(it), 2), lr = x(yt, !0), Wt = n(it, 2), Et = d(Wt), sr = n(d(Et), 2), It = x(sr), Gt = n(Et, 2), nr = n(d(Gt), 2), ir = x(nr, !0), or = n(Gt, 2), xr = n(d(or), 2), Ot = x(xr, !0);
       I(() => {
         Oe(yt, 1, `pill ${t.pruneSummary.dry_run ? "warn" : "good"}`, "svelte-1hxpfyd"), m(lr, t.pruneSummary.dry_run ? "DRY RUN" : "APPLIED"), m(It, `${t.pruneSummary.lines_before ?? ""} → ${t.pruneSummary.lines_kept ?? ""}`), m(ir, t.pruneSummary.lines_removed_age), m(Ot, t.pruneSummary.lines_removed_secrets);
-      }), g(O, Ae);
+      }), g(O, ze);
     };
-    z(us, (O) => {
+    A(us, (O) => {
       t.pruneSummary && O(cs);
     });
   }
-  var ct = n(nt, 2), At = d(ct), Vt = n(d(At), 4), Mr = d(Vt), mr = n(d(Mr)), ar = n(Mr, 2), Nr = d(ar), Ja = n(d(Nr)), ft = n(Nr, 2), gr = n(d(ft)), Lr = d(gr);
+  var ct = n(nt, 2), zt = d(ct), Vt = n(d(zt), 4), Mr = d(Vt), mr = n(d(Mr)), ar = n(Mr, 2), Nr = d(ar), Ja = n(d(Nr)), ft = n(Nr, 2), gr = n(d(ft)), Lr = d(gr);
   Lr.value = Lr.__value = "auto";
   var $r = n(Lr);
   $r.value = $r.__value = "chat";
@@ -4050,12 +4050,12 @@ function fu(e, t) {
   var Va = n(ar, 2), gl = d(Va), xl = n(d(gl)), ps = n(gl, 2), _s = n(d(ps)), yl = n(Va, 2), hs = d(yl), bs = n(yl, 2), Ht = x(bs), Cr = n(Vt, 2);
   {
     var ms = (O) => {
-      var Ae = vu(), it = d(Ae), yt = n(d(it), 2), lr = x(yt), Wt = n(it, 2), Et = n(d(Wt), 2), sr = x(Et), It = n(Wt, 2), Gt = n(d(It), 2), nr = x(Gt, !0), ir = n(It, 2), or = n(d(ir), 2), xr = d(or), Ot = x(xr, !0);
+      var ze = vu(), it = d(ze), yt = n(d(it), 2), lr = x(yt), Wt = n(it, 2), Et = n(d(Wt), 2), sr = x(Et), It = n(Wt, 2), Gt = n(d(It), 2), nr = x(Gt, !0), ir = n(It, 2), or = n(d(ir), 2), xr = d(or), Ot = x(xr, !0);
       I(() => {
         m(lr, `${t.ingestManifest.kept_examples ?? ""} / ${t.ingestManifest.kept_val_examples ?? ""}`), m(sr, `${t.ingestManifest.redacted_turns ?? ""} / ${t.ingestManifest.skipped_secret_turns ?? ""}`), m(nr, t.ingestManifest.skipped_invalid), m(Ot, t.ingestManifest.train_sft_sha256);
-      }), g(O, Ae);
+      }), g(O, ze);
     };
-    z(Cr, (O) => {
+    A(Cr, (O) => {
       t.ingestManifest && O(ms);
     });
   }
@@ -4081,7 +4081,7 @@ function fu(e, t) {
       Oe(C, 1, `subtab ${l(r) === "distill" ? "active" : ""}`, "svelte-1hxpfyd"), De(C, "aria-selected", l(r) === "distill"), Oe(B, 1, `subtab ${l(r) === "hygiene" ? "active" : ""}`, "svelte-1hxpfyd"), De(B, "aria-selected", l(r) === "hygiene"), Oe(ie, 1, `subtab ${l(r) === "ingest" ? "active" : ""}`, "svelte-1hxpfyd"), De(ie, "aria-selected", l(r) === "ingest"), Oe(xe, 1, `subtab ${l(r) === "manual" ? "active" : ""}`, "svelte-1hxpfyd"), De(xe, "aria-selected", l(r) === "manual"), De(Ee, "hidden", l(r) !== "distill"), Le(jt, "disabled", !l(we)), Le(Ie, "disabled", !l(we)), De(nt, "hidden", l(r) !== "hygiene"), Le(Ia, "disabled", O), Le(Ga, "disabled", !l(ge)), Le(bl, "disabled", !l(ge)), De(ct, "hidden", l(r) !== "ingest"), Le(Ht, "disabled", !l(qe)), De(wl, "hidden", l(r) !== "manual");
     },
     [() => !l(T).trim() || t.busyOp !== null]
-  ), X("click", C, () => w(r, "distill")), X("click", B, () => w(r, "hygiene")), X("click", ie, () => w(r, "ingest")), X("click", xe, () => w(r, "manual")), ne(he, () => l(a), (O) => w(a, O)), ne(at, () => l(s), (O) => w(s, O)), ne(Ze, () => l(p), (O) => w(p, O)), Fr(Xe, () => l(f), (O) => w(f, Xe.multiple ? Gr(l(f), O) : O)), Fr(st, () => l(i), (O) => w(i, st.multiple ? Gr(l(i), O) : O)), Fr($e, () => l(v), (O) => w(v, $e.multiple ? Gr(l(v), O) : O)), ne(ee, () => l(h), (O) => w(h, O)), Ar(ue, () => l(c), (O) => w(c, O)), Ar(Je, () => l(y), (O) => w(y, O)), X("click", jt, () => Me(!0)), X("click", Ie, () => Me(!1)), ne(Dr, () => l(T), (O) => w(T, O)), ne(ca, () => l(P), (O) => w(P, O)), Ar(Ca, () => l(L), (O) => w(L, O)), Ar(za, () => l(Q), (O) => w(Q, O)), X("click", Ia, () => t.onInspectCapture(l(T).trim())), X("click", Ga, () => Y(!0)), X("click", bl, () => Y(!1)), ne(mr, () => l(K), (O) => w(K, O)), ne(Ja, () => l(k), (O) => w(k, O)), Fr(gr, () => l(R), (O) => w(R, gr.multiple ? Gr(l(R), O) : O)), Fr(ea, () => l(ve), (O) => w(ve, ea.multiple ? Gr(l(ve), O) : O)), ne(xl, () => l(V), (O) => w(V, O)), ne(_s, () => l($), (O) => w($, O)), Ar(hs, () => l(J), (O) => w(J, O)), X("click", Ht, E), g(e, Z), tr();
+  ), X("click", C, () => w(r, "distill")), X("click", B, () => w(r, "hygiene")), X("click", ie, () => w(r, "ingest")), X("click", xe, () => w(r, "manual")), ne(he, () => l(a), (O) => w(a, O)), ne(at, () => l(s), (O) => w(s, O)), ne(Ze, () => l(p), (O) => w(p, O)), Fr(Xe, () => l(f), (O) => w(f, Xe.multiple ? Gr(l(f), O) : O)), Fr(st, () => l(i), (O) => w(i, st.multiple ? Gr(l(i), O) : O)), Fr($e, () => l(v), (O) => w(v, $e.multiple ? Gr(l(v), O) : O)), ne(ee, () => l(h), (O) => w(h, O)), zr(ue, () => l(c), (O) => w(c, O)), zr(Je, () => l(y), (O) => w(y, O)), X("click", jt, () => Me(!0)), X("click", Ie, () => Me(!1)), ne(Dr, () => l(T), (O) => w(T, O)), ne(ca, () => l(P), (O) => w(P, O)), zr(Ca, () => l(L), (O) => w(L, O)), zr(Aa, () => l(Q), (O) => w(Q, O)), X("click", Ia, () => t.onInspectCapture(l(T).trim())), X("click", Ga, () => Y(!0)), X("click", bl, () => Y(!1)), ne(mr, () => l(K), (O) => w(K, O)), ne(Ja, () => l(k), (O) => w(k, O)), Fr(gr, () => l(R), (O) => w(R, gr.multiple ? Gr(l(R), O) : O)), Fr(ea, () => l(ve), (O) => w(ve, ea.multiple ? Gr(l(ve), O) : O)), ne(xl, () => l(V), (O) => w(V, O)), ne(_s, () => l($), (O) => w($, O)), zr(hs, () => l(J), (O) => w(J, O)), X("click", Ht, E), g(e, Z), tr();
 }
 Tr(["click"]);
 var pu = /* @__PURE__ */ M('<button type="button" class="btn svelte-91ll7b">Use as Base</button> <button type="button" class="btn svelte-91ll7b">Use as Tuned</button>', 1), _u = /* @__PURE__ */ M('<span class="muted svelte-91ll7b"> </span>'), hu = /* @__PURE__ */ M('<div class="seg win svelte-91ll7b"></div>'), bu = /* @__PURE__ */ M('<div class="seg tie svelte-91ll7b"></div>'), mu = /* @__PURE__ */ M('<div class="seg loss svelte-91ll7b"></div>'), gu = /* @__PURE__ */ M('<div class="wlt-box svelte-91ll7b"><div class="panel-hdr svelte-91ll7b"><span class="k svelte-91ll7b">Paired Eval Win / Loss / Tie</span> <span class="muted svelte-91ll7b"> </span></div> <div class="wlt-bar svelte-91ll7b"><!> <!> <!></div></div>'), xu = /* @__PURE__ */ M('<tr><td class="svelte-91ll7b"><code> </code></td><td class="svelte-91ll7b"><span> </span></td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"><!></td></tr>'), yu = /* @__PURE__ */ M('<div class="table-wrap svelte-91ll7b"><table class="svelte-91ll7b"><thead><tr><th class="svelte-91ll7b">Slice</th><th class="svelte-91ll7b">Status</th><th class="svelte-91ll7b">Count</th><th class="svelte-91ll7b">Strict Pass Δ</th><th class="svelte-91ll7b">Reasoning Δ</th><th class="svelte-91ll7b">Grounding Δ</th><th class="svelte-91ll7b">W / L / T</th></tr></thead><tbody></tbody></table></div>'), wu = /* @__PURE__ */ M('<section class="panel svelte-91ll7b" aria-label="Comparison verdict"><div class="panel-hdr svelte-91ll7b"><div class="title-row svelte-91ll7b"><h3 class="svelte-91ll7b">Gate Verdict</h3> <span> </span></div> <!></div> <div class="gate-pills svelte-91ll7b" aria-label="Individual gate checks"><span> </span> <span> </span> <span> </span> <span> </span> <span> </span></div> <dl class="delta-grid svelte-91ll7b"><div><dt class="svelte-91ll7b">Eval Strict Pass Δ</dt> <dd class="svelte-91ll7b"> </dd></div> <div><dt class="svelte-91ll7b">Eval Reasoning Δ (/60)</dt> <dd class="svelte-91ll7b"> </dd></div> <div><dt class="svelte-91ll7b">Eval Style Δ (/40)</dt> <dd class="svelte-91ll7b"> </dd></div> <div><dt class="svelte-91ll7b">Control Strict Pass Δ</dt> <dd class="svelte-91ll7b"> </dd></div> <div><dt class="svelte-91ll7b">Grounding Violation Δ</dt> <dd class="svelte-91ll7b"> </dd></div> <div><dt class="svelte-91ll7b">Router Escalation Δ</dt> <dd class="svelte-91ll7b"> </dd></div></dl> <!> <!></section>'), ku = /* @__PURE__ */ M('<tr><td class="svelte-91ll7b"><code> </code></td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td><td class="svelte-91ll7b"> </td></tr>'), Su = /* @__PURE__ */ M('<section class="panel svelte-91ll7b" aria-label="Live grading summary"><h3 class="svelte-91ll7b">Live Grade Summary</h3> <div class="table-wrap svelte-91ll7b"><table class="svelte-91ll7b"><thead><tr><th class="svelte-91ll7b">Split</th><th class="svelte-91ll7b">Tasks</th><th class="svelte-91ll7b">Strict Pass</th><th class="svelte-91ll7b">Mean Score</th><th class="svelte-91ll7b">Reasoning /60</th><th class="svelte-91ll7b">Style /40</th><th class="svelte-91ll7b">Grounding</th><th class="svelte-91ll7b">Latency p50 / p95</th></tr></thead><tbody></tbody></table></div></section>'), ju = /* @__PURE__ */ M(`<div class="stack svelte-91ll7b"><div class="two-col svelte-91ll7b"><section class="panel svelte-91ll7b" aria-label="Go/No-Go report comparison"><h3 class="svelte-91ll7b">Go/No-Go Gate Comparison</h3> <p class="muted svelte-91ll7b">Compare Base vs. Tuned evaluation JSON reports against pre-registered reasoning, strict
@@ -4131,13 +4131,13 @@ function Eu(e, t) {
     });
     await t.onGrade(D) && w(y, bt(D.out_path));
   }
-  var R = ju(), V = d(R), $ = d(V), ve = n(d($), 4), J = d(ve), we = n(d(J)), ge = n(J, 2), qe = n(d(ge)), Me = n(ge, 2), Y = n(d(Me)), E = n(Me, 2), A = x(E), Z = n($, 2), ce = n(d(Z), 4), C = d(ce), B = d(C), ie = n(d(B)), xe = n(B, 2), Ee = n(d(xe)), re = n(C, 2), fe = n(d(re)), oe = n(re, 2), he = d(oe), Re = n(d(he)), We = n(he, 2), at = n(d(We)), lt = n(oe, 2), Ze = n(d(lt)), ot = n(lt, 2), Xe = d(ot), le = n(Xe, 2);
+  var R = ju(), V = d(R), $ = d(V), ve = n(d($), 4), J = d(ve), we = n(d(J)), ge = n(J, 2), qe = n(d(ge)), Me = n(ge, 2), Y = n(d(Me)), E = n(Me, 2), z = x(E), Z = n($, 2), ce = n(d(Z), 4), C = d(ce), B = d(C), ie = n(d(B)), xe = n(B, 2), Ee = n(d(xe)), re = n(C, 2), fe = n(d(re)), oe = n(re, 2), he = d(oe), Re = n(d(he)), We = n(he, 2), at = n(d(We)), lt = n(oe, 2), Ze = n(d(lt)), ot = n(lt, 2), Xe = d(ot), le = n(Xe, 2);
   {
     var be = (D) => {
       var Se = pu(), $e = St(Se), dt = n($e, 2);
       X("click", $e, () => w(r, bt(l(y) ?? ""))), X("click", dt, () => w(a, bt(l(y) ?? ""))), g(D, Se);
     };
-    z(le, (D) => {
+    A(le, (D) => {
       l(y) && D(be);
     });
   }
@@ -4147,24 +4147,24 @@ function Eu(e, t) {
       var Se = wu(), $e = d(Se), dt = d($e), U = n(d(dt), 2), Ne = x(U, !0), F = n(dt, 2);
       {
         var ee = (ct) => {
-          var At = _u(), Vt = x(At);
+          var zt = _u(), Vt = x(zt);
           I(() => m(Vt, `Slices evaluated: ${l(_).slice_gate.evaluated_slices ?? ""} · skipped:
-            ${l(_).slice_gate.skipped_slices ?? ""} (min n=${l(_).slice_gate.min_slice_count ?? ""})`)), g(ct, At);
+            ${l(_).slice_gate.skipped_slices ?? ""} (min n=${l(_).slice_gate.min_slice_count ?? ""})`)), g(ct, zt);
         };
-        z(F, (ct) => {
+        A(F, (ct) => {
           l(_).slice_gate && ct(ee);
         });
       }
-      var pe = n($e, 2), se = d(pe), N = x(se), H = n(se, 2), ue = x(H), Te = n(H, 2), Je = x(Te), vt = n(Te, 2), _t = x(vt), et = n(vt, 2), jt = x(et), Ie = n(pe, 2), ze = d(Ie), ut = n(d(ze), 2), nt = x(ut, !0), Dt = n(ze, 2), Pt = n(d(Dt), 2), rr = x(Pt, !0), Dr = n(Dt, 2), Or = n(d(Dr), 2), La = x(Or, !0), ca = n(Dr, 2), fa = n(d(ca), 2), Ca = x(fa, !0), Xr = n(ca, 2), za = n(d(Xr), 2), Aa = x(za, !0), Ia = n(Xr, 2), Ga = n(d(Ia), 2), bl = x(Ga, !0), Fa = n(Ie, 2);
+      var pe = n($e, 2), se = d(pe), N = x(se), H = n(se, 2), ue = x(H), Te = n(H, 2), Je = x(Te), vt = n(Te, 2), _t = x(vt), et = n(vt, 2), jt = x(et), Ie = n(pe, 2), Ae = d(Ie), ut = n(d(Ae), 2), nt = x(ut, !0), Dt = n(Ae, 2), Pt = n(d(Dt), 2), rr = x(Pt, !0), Dr = n(Dt, 2), Or = n(d(Dr), 2), La = x(Or, !0), ca = n(Dr, 2), fa = n(d(ca), 2), Ca = x(fa, !0), Xr = n(ca, 2), Aa = n(d(Xr), 2), za = x(Aa, !0), Ia = n(Xr, 2), Ga = n(d(Ia), 2), bl = x(Ga, !0), Fa = n(Ie, 2);
       {
         var vs = (ct) => {
-          var At = gu(), Vt = d(At), Mr = n(d(Vt), 2), mr = x(Mr), ar = n(Vt, 2), Nr = d(ar);
+          var zt = gu(), Vt = d(zt), Mr = n(d(Vt), 2), mr = x(Mr), ar = n(Vt, 2), Nr = d(ar);
           {
             var Ja = (pt) => {
               var xt = hu();
               I(() => ma(xt, `width: ${l(j).wins / l(T) * 100}%`)), g(pt, xt);
             };
-            z(Nr, (pt) => {
+            A(Nr, (pt) => {
               l(j).wins > 0 && pt(Ja);
             });
           }
@@ -4174,7 +4174,7 @@ function Eu(e, t) {
               var xt = bu();
               I(() => ma(xt, `width: ${l(j).ties / l(T) * 100}%`)), g(pt, xt);
             };
-            z(ft, (pt) => {
+            A(ft, (pt) => {
               l(j).ties > 0 && pt(gr);
             });
           }
@@ -4184,24 +4184,24 @@ function Eu(e, t) {
               var xt = mu();
               I(() => ma(xt, `width: ${l(j).losses / l(T) * 100}%`)), g(pt, xt);
             };
-            z(Lr, (pt) => {
+            A(Lr, (pt) => {
               l(j).losses > 0 && pt($r);
             });
           }
           I(() => {
             m(mr, `${l(j).wins ?? ""}W · ${l(j).ties ?? ""}T · ${l(j).losses ?? ""}L (${l(T) ?? ""} tasks)`), De(ar, "aria-label", `${l(j).wins ?? ""} wins, ${l(j).ties ?? ""} ties, ${l(j).losses ?? ""} losses`);
-          }), g(ct, At);
+          }), g(ct, zt);
         };
-        z(Fa, (ct) => {
+        A(Fa, (ct) => {
           l(T) > 0 && ct(vs);
         });
       }
       var us = n(Fa, 2);
       {
         var cs = (ct) => {
-          var At = yu(), Vt = d(At), Mr = n(d(Vt));
+          var zt = yu(), Vt = d(zt), Mr = n(d(Vt));
           ha(Mr, 21, () => l(P), ([mr, ar]) => mr, (mr, ar) => {
-            let Nr = /* @__PURE__ */ zs(() => Sn(l(ar), 2)), Ja = () => l(Nr)[0], ft = () => l(Nr)[1];
+            let Nr = /* @__PURE__ */ As(() => Sn(l(ar), 2)), Ja = () => l(Nr)[0], ft = () => l(Nr)[1];
             var gr = xu(), Lr = d(gr), $r = d(Lr), pt = x($r, !0), xt = n(Lr), Ba = d(xt), fs = x(Ba, !0), ea = n(xt), Ua = x(ea), pa = n(ea), ml = x(pa, !0), Va = n(pa), gl = x(Va, !0), xl = n(Va), ps = x(xl, !0), _s = n(xl), yl = d(_s);
             {
               var hs = (Ht) => {
@@ -4211,7 +4211,7 @@ function Eu(e, t) {
                 var Cr = Fe("—");
                 g(Ht, Cr);
               };
-              z(yl, (Ht) => {
+              A(yl, (Ht) => {
                 ft().win_loss_tie ? Ht(hs) : Ht(bs, -1);
               });
             }
@@ -4226,15 +4226,15 @@ function Eu(e, t) {
                 () => yr(ft().grounding_violation_pp_delta, " pp")
               ]
             ), g(mr, gr);
-          }), g(ct, At);
+          }), g(ct, zt);
         };
-        z(us, (ct) => {
+        A(us, (ct) => {
           l(P).length > 0 && ct(cs);
         });
       }
       I(
-        (ct, At, Vt, Mr, mr, ar) => {
-          Oe(U, 1, `pill ${l(_).decision === "GO" ? "good" : "bad"}`, "svelte-91ll7b"), m(Ne, l(_).decision), Oe(se, 1, `pill ${l(_).gates.reasoning_gain ? "good" : "bad"}`, "svelte-91ll7b"), m(N, `Reasoning Gain: ${l(_).gates.reasoning_gain ? "PASS" : "FAIL"}`), Oe(H, 1, `pill ${l(_).gates.strict_pass_gain ? "good" : "bad"}`, "svelte-91ll7b"), m(ue, `Strict Pass: ${l(_).gates.strict_pass_gain ? "PASS" : "FAIL"}`), Oe(Te, 1, `pill ${l(_).gates.no_control_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(Je, `Control Holdout: ${l(_).gates.no_control_regression ? "PASS" : "FAIL"}`), Oe(vt, 1, `pill ${l(_).gates.no_grounding_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(_t, `Grounding: ${l(_).gates.no_grounding_regression ? "PASS" : "FAIL"}`), Oe(et, 1, `pill ${l(_).gates.no_slice_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(jt, `Slices: ${l(_).gates.no_slice_regression ? "PASS" : "FAIL"}`), m(nt, ct), m(rr, At), m(La, Vt), m(Ca, Mr), m(Aa, mr), m(bl, ar);
+        (ct, zt, Vt, Mr, mr, ar) => {
+          Oe(U, 1, `pill ${l(_).decision === "GO" ? "good" : "bad"}`, "svelte-91ll7b"), m(Ne, l(_).decision), Oe(se, 1, `pill ${l(_).gates.reasoning_gain ? "good" : "bad"}`, "svelte-91ll7b"), m(N, `Reasoning Gain: ${l(_).gates.reasoning_gain ? "PASS" : "FAIL"}`), Oe(H, 1, `pill ${l(_).gates.strict_pass_gain ? "good" : "bad"}`, "svelte-91ll7b"), m(ue, `Strict Pass: ${l(_).gates.strict_pass_gain ? "PASS" : "FAIL"}`), Oe(Te, 1, `pill ${l(_).gates.no_control_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(Je, `Control Holdout: ${l(_).gates.no_control_regression ? "PASS" : "FAIL"}`), Oe(vt, 1, `pill ${l(_).gates.no_grounding_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(_t, `Grounding: ${l(_).gates.no_grounding_regression ? "PASS" : "FAIL"}`), Oe(et, 1, `pill ${l(_).gates.no_slice_regression ? "good" : "bad"}`, "svelte-91ll7b"), m(jt, `Slices: ${l(_).gates.no_slice_regression ? "PASS" : "FAIL"}`), m(nt, ct), m(rr, zt), m(La, Vt), m(Ca, Mr), m(za, mr), m(bl, ar);
         },
         [
           () => yr(l(_).eval_strict_pass_pp_delta, " pp"),
@@ -4246,7 +4246,7 @@ function Eu(e, t) {
         ]
       ), g(D, Se);
     };
-    z(Qe, (D) => {
+    A(Qe, (D) => {
       l(_) && l(j) && D(Ve);
     });
   }
@@ -4255,11 +4255,11 @@ function Eu(e, t) {
     var ae = (D) => {
       var Se = Su(), $e = n(d(Se), 2), dt = d($e), U = n(d(dt));
       ha(U, 21, () => l(L), ([Ne, F]) => Ne, (Ne, F) => {
-        let ee = /* @__PURE__ */ zs(() => Sn(l(F), 2)), pe = () => l(ee)[0], se = () => l(ee)[1];
-        var N = ku(), H = d(N), ue = d(H), Te = x(ue, !0), Je = n(H), vt = x(Je, !0), _t = n(Je), et = x(_t), jt = n(_t), Ie = x(jt, !0), ze = n(jt), ut = x(ze, !0), nt = n(ze), Dt = x(nt, !0), Pt = n(nt), rr = x(Pt), Dr = n(Pt), Or = x(Dr);
+        let ee = /* @__PURE__ */ As(() => Sn(l(F), 2)), pe = () => l(ee)[0], se = () => l(ee)[1];
+        var N = ku(), H = d(N), ue = d(H), Te = x(ue, !0), Je = n(H), vt = x(Je, !0), _t = n(Je), et = x(_t), jt = n(_t), Ie = x(jt, !0), Ae = n(jt), ut = x(Ae, !0), nt = n(Ae), Dt = x(nt, !0), Pt = n(nt), rr = x(Pt), Dr = n(Pt), Or = x(Dr);
         I(
-          (La, ca, fa, Ca, Xr, za, Aa) => {
-            m(Te, pe()), m(vt, se().count), m(et, `${se().strict_pass ?? ""}/${se().count ?? ""} (${La ?? ""}%)`), m(Ie, ca), m(ut, fa), m(Dt, Ca), m(rr, `${Xr ?? ""}%`), m(Or, `${za ?? ""} / ${Aa ?? ""} ms`);
+          (La, ca, fa, Ca, Xr, Aa, za) => {
+            m(Te, pe()), m(vt, se().count), m(et, `${se().strict_pass ?? ""}/${se().count ?? ""} (${La ?? ""}%)`), m(Ie, ca), m(ut, fa), m(Dt, Ca), m(rr, `${Xr ?? ""}%`), m(Or, `${Aa ?? ""} / ${za ?? ""} ms`);
           },
           [
             () => se().strict_pass_pct.toFixed(1),
@@ -4273,16 +4273,16 @@ function Eu(e, t) {
         ), g(Ne, N);
       }), g(D, Se);
     };
-    z(st, (D) => {
+    A(st, (D) => {
       l(L).length > 0 && D(ae);
     });
   }
   I(() => {
-    Le(A, "disabled", !l(S)), Le(Xe, "disabled", !l(G));
-  }), ne(we, () => l(r), (D) => w(r, D)), ne(qe, () => l(a), (D) => w(a, D)), ne(Y, () => l(s), (D) => w(s, D)), X("click", A, K), ne(ie, () => l(i), (D) => w(i, D)), ne(Ee, () => l(o), (D) => w(o, D)), ne(fe, () => l(u), (D) => w(u, D)), ne(Re, () => l(p), (D) => w(p, D)), ne(at, () => l(v), (D) => w(v, D)), ne(Ze, () => l(f), (D) => w(f, D)), X("click", Xe, k), g(e, R), tr();
+    Le(z, "disabled", !l(S)), Le(Xe, "disabled", !l(G));
+  }), ne(we, () => l(r), (D) => w(r, D)), ne(qe, () => l(a), (D) => w(a, D)), ne(Y, () => l(s), (D) => w(s, D)), X("click", z, K), ne(ie, () => l(i), (D) => w(i, D)), ne(Ee, () => l(o), (D) => w(o, D)), ne(fe, () => l(u), (D) => w(u, D)), ne(Re, () => l(p), (D) => w(p, D)), ne(at, () => l(v), (D) => w(v, D)), ne(Ze, () => l(f), (D) => w(f, D)), X("click", Xe, k), g(e, R), tr();
 }
 Tr(["click"]);
-var qu = /* @__PURE__ */ M('<div class="spark-wrap svelte-1p7ogni"><div class="spark-meta svelte-1p7ogni"><span class="k svelte-1p7ogni"> </span> <span class="nums svelte-1p7ogni"> <strong class="svelte-1p7ogni"> </strong> </span></div> <svg class="spark svelte-1p7ogni" role="img"><polyline fill="none" stroke="var(--md-accent)" stroke-width="2"></polyline></svg></div>');
+var qu = /* @__PURE__ */ M('<div class="spark-wrap svelte-1p7ogni"><div class="spark-meta svelte-1p7ogni"><span class="k svelte-1p7ogni"> </span> <span class="nums svelte-1p7ogni"> <strong class="svelte-1p7ogni"> </strong> </span></div> <svg class="spark svelte-1p7ogni" preserveAspectRatio="none" role="img"><polyline fill="none" stroke="var(--md-accent)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline></svg></div>');
 const Ru = {
   hash: "svelte-1p7ogni",
   code: ".spark-wrap.svelte-1p7ogni {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:6px;padding:10px 12px;}.spark-meta.svelte-1p7ogni {align-items:baseline;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;}.k.svelte-1p7ogni {color:var(--md-muted);font-size:0.78rem;letter-spacing:0.03em;text-transform:uppercase;}.nums.svelte-1p7ogni {color:var(--md-muted);font-size:0.85rem;}.nums.svelte-1p7ogni strong:where(.svelte-1p7ogni) {color:var(--md-fg);font-weight:600;}.spark.svelte-1p7ogni {display:block;height:56px;width:100%;}"
@@ -4323,7 +4323,7 @@ function Tu(e, t) {
         ]
       ), g(f, v);
     };
-    z(u, (f) => {
+    A(u, (f) => {
       l(i) && f(p);
     });
   }
@@ -4341,7 +4341,7 @@ const Du = (e, t = Ms, r = Ms) => {
           var P = Fe();
           I(() => m(P, `(${t().progress.completed ?? ""}/${t().progress.total ?? ""})`)), g(T, P);
         };
-        z(_, (T) => {
+        A(_, (T) => {
           var P, L;
           ((P = t().progress) == null ? void 0 : P.completed) != null && ((L = t().progress) == null ? void 0 : L.total) != null && T(j);
         });
@@ -4357,7 +4357,7 @@ const Du = (e, t = Ms, r = Ms) => {
       var c = Nu();
       g(v, c);
     };
-    z(s, (v) => {
+    A(s, (v) => {
       var c;
       r() !== null ? v(i) : (c = t().progress) != null && c.stage ? v(o, 1) : v(u, -1);
     });
@@ -4371,7 +4371,7 @@ const Du = (e, t = Ms, r = Ms) => {
           var P = Fe();
           I((L) => m(P, `loss ${L ?? ""}`), [() => t().progress.loss.toFixed(4)]), g(T, P);
         };
-        z(h, (T) => {
+        A(h, (T) => {
           var P;
           ((P = t().progress) == null ? void 0 : P.loss) != null && T(y);
         });
@@ -4382,7 +4382,7 @@ const Du = (e, t = Ms, r = Ms) => {
           var P = Fe("·");
           g(T, P);
         };
-        z(S, (T) => {
+        A(S, (T) => {
           var P, L;
           ((P = t().progress) == null ? void 0 : P.loss) != null && ((L = t().progress) != null && L.message) && T(G);
         });
@@ -4393,21 +4393,21 @@ const Du = (e, t = Ms, r = Ms) => {
           var P = Fe();
           I(() => m(P, t().progress.message)), g(T, P);
         };
-        z(_, (T) => {
+        A(_, (T) => {
           var P;
           (P = t().progress) != null && P.message && T(j);
         });
       }
       g(v, c);
     };
-    z(p, (v) => {
+    A(p, (v) => {
       var c, h;
       (((c = t().progress) == null ? void 0 : c.loss) != null || (h = t().progress) != null && h.message) && v(f);
     });
   }
   g(e, a);
 };
-var Ou = /* @__PURE__ */ M('<div class="prog svelte-66ywof"><div class="bar svelte-66ywof" role="progressbar"><div class="fill svelte-66ywof"></div></div> <span> <!></span></div>'), Mu = /* @__PURE__ */ M('<span class="muted svelte-66ywof"> </span>'), Nu = /* @__PURE__ */ M('<span class="muted svelte-66ywof">—</span>'), Lu = /* @__PURE__ */ M('<div class="muted svelte-66ywof"><!> <!> <!></div>'), Cu = /* @__PURE__ */ M("<!> <!>", 1), zu = /* @__PURE__ */ M('<p class="muted svelte-66ywof">Loading distillation jobs…</p>'), Au = /* @__PURE__ */ M('<p class="muted svelte-66ywof">No distillation jobs yet. Use <strong>Distill &amp; Data</strong> or run <code>mesh-distill distill</code>.</p>'), Jn = /* @__PURE__ */ M('<div class="detail svelte-66ywof"> </div>'), Iu = /* @__PURE__ */ M('<button type="button" class="btn primary svelte-66ywof"> </button>'), Gu = /* @__PURE__ */ M('<button type="button" class="btn svelte-66ywof">Cancel</button>'), Fu = /* @__PURE__ */ M('<button type="button" class="btn primary svelte-66ywof">Promote</button>'), Ju = /* @__PURE__ */ M('<tr><td class="svelte-66ywof"><button type="button" class="link svelte-66ywof"> </button> <!> <!></td><td class="svelte-66ywof"><div> </div> <div class="muted svelte-66ywof"> </div></td><td class="svelte-66ywof"><span> </span></td><td class="svelte-66ywof"><!></td><td class="row-actions svelte-66ywof"><!> <!> <!> <button type="button" class="btn svelte-66ywof"> </button></td></tr>'), Bu = /* @__PURE__ */ M('<div class="table-wrap svelte-66ywof"><table class="svelte-66ywof"><thead><tr><th class="svelte-66ywof">Job</th><th class="svelte-66ywof">Model &amp; Recipe</th><th class="svelte-66ywof">Phase</th><th class="svelte-66ywof">Progress</th><th class="svelte-66ywof">Actions</th></tr></thead><tbody></tbody></table></div>'), Uu = /* @__PURE__ */ M("· GGUF: <code> </code>", 1), Vu = /* @__PURE__ */ M('<button type="button" class="btn svelte-66ywof"> </button>'), Hu = /* @__PURE__ */ M("<li> </li>"), Wu = /* @__PURE__ */ M('<li class="step current svelte-66ywof"> </li>'), Qu = /* @__PURE__ */ M('<div class="subcard svelte-66ywof"><h4 class="svelte-66ywof">Manual Promotion Overrides</h4> <div class="inline-form svelte-66ywof"><label class="svelte-66ywof">Base report JSON (optional) <input placeholder="staging/eval-base.json" class="svelte-66ywof"/></label> <label class="svelte-66ywof">Tuned report JSON (optional) <input placeholder="staging/eval-tuned.json" class="svelte-66ywof"/></label> <label class="svelte-66ywof">Target slot dir (optional) <input placeholder="/var/lib/mesh-distill/slot" class="svelte-66ywof"/></label></div> <div class="row-actions svelte-66ywof"><button type="button" class="btn primary svelte-66ywof">Verify &amp; Promote Job</button></div></div>'), Ku = /* @__PURE__ */ M("· Gate: <strong> </strong>", 1), Yu = /* @__PURE__ */ M('<li class="svelte-66ywof"><span> </span> <strong> </strong> <span class="muted svelte-66ywof"> </span></li>'), Zu = /* @__PURE__ */ M('<p class="err-line svelte-66ywof"> </p>'), Xu = /* @__PURE__ */ M('<div class="err-list svelte-66ywof"></div>'), $u = /* @__PURE__ */ M('<div class="subcard svelte-66ywof" aria-label="Bundle verification result"><div class="panel-hdr svelte-66ywof"><h4 class="svelte-66ywof">Bundle Integrity</h4> <span> </span></div> <p class="muted svelte-66ywof">Manifest: <code> </code> <!></p> <ul class="checks svelte-66ywof"></ul> <!></div>'), ec = /* @__PURE__ */ M('<pre class="logs svelte-66ywof"> </pre>'), tc = /* @__PURE__ */ M('<p class="muted svelte-66ywof"> </p>'), rc = /* @__PURE__ */ M('<p class="muted svelte-66ywof">No worker log lines recorded yet.</p>'), ac = /* @__PURE__ */ M('<h4 class="svelte-66ywof">Eval Server Log</h4> <pre class="logs svelte-66ywof"> </pre>', 1), lc = /* @__PURE__ */ M('<section class="panel svelte-66ywof"><div class="panel-hdr svelte-66ywof"><div><h3 class="svelte-66ywof"> </h3> <p class="muted svelte-66ywof">Output: <code> </code> <!></p></div> <div class="row-actions svelte-66ywof"><button type="button" class="btn svelte-66ywof">Verify Bundle</button> <!> <button type="button" class="btn svelte-66ywof">Close</button></div></div> <ol class="stepper svelte-66ywof" aria-label="Job lifecycle stages"><!> <!></ol> <!> <!> <!> <div class="log-controls svelte-66ywof"><label class="filter-label svelte-66ywof">Filter logs <input type="search" placeholder="Search worker or eval logs…" class="svelte-66ywof"/></label> <label class="tail-label svelte-66ywof">Tail lines <select class="svelte-66ywof"><option>80 lines</option><option>200 lines</option><option>500 lines</option></select></label></div> <!> <!></section>'), sc = /* @__PURE__ */ M('<section class="panel svelte-66ywof" aria-label="Distillation jobs"><!></section> <!>', 1);
+var Ou = /* @__PURE__ */ M('<div class="prog svelte-66ywof"><div class="bar svelte-66ywof" role="progressbar"><div class="fill svelte-66ywof"></div></div> <span> <!></span></div>'), Mu = /* @__PURE__ */ M('<span class="muted svelte-66ywof"> </span>'), Nu = /* @__PURE__ */ M('<span class="muted svelte-66ywof">—</span>'), Lu = /* @__PURE__ */ M('<div class="muted svelte-66ywof"><!> <!> <!></div>'), Cu = /* @__PURE__ */ M("<!> <!>", 1), Au = /* @__PURE__ */ M('<p class="muted svelte-66ywof">Loading distillation jobs…</p>'), zu = /* @__PURE__ */ M('<p class="muted svelte-66ywof">No distillation jobs yet. Use <strong>Distill &amp; Data</strong> or run <code>mesh-distill distill</code>.</p>'), Jn = /* @__PURE__ */ M('<div class="detail svelte-66ywof"> </div>'), Iu = /* @__PURE__ */ M('<button type="button" class="btn primary svelte-66ywof"> </button>'), Gu = /* @__PURE__ */ M('<button type="button" class="btn svelte-66ywof">Cancel</button>'), Fu = /* @__PURE__ */ M('<button type="button" class="btn primary svelte-66ywof">Promote</button>'), Ju = /* @__PURE__ */ M('<tr><td class="svelte-66ywof"><button type="button" class="link svelte-66ywof"> </button> <!> <!></td><td class="svelte-66ywof"><div> </div> <div class="muted svelte-66ywof"> </div></td><td class="svelte-66ywof"><span> </span></td><td class="svelte-66ywof"><!></td><td class="row-actions svelte-66ywof"><!> <!> <!> <button type="button" class="btn svelte-66ywof"> </button></td></tr>'), Bu = /* @__PURE__ */ M('<div class="table-wrap svelte-66ywof"><table class="svelte-66ywof"><thead><tr><th class="svelte-66ywof">Job</th><th class="svelte-66ywof">Model &amp; Recipe</th><th class="svelte-66ywof">Phase</th><th class="svelte-66ywof">Progress</th><th class="svelte-66ywof">Actions</th></tr></thead><tbody></tbody></table></div>'), Uu = /* @__PURE__ */ M("· GGUF: <code> </code>", 1), Vu = /* @__PURE__ */ M('<button type="button" class="btn svelte-66ywof"> </button>'), Hu = /* @__PURE__ */ M("<li> </li>"), Wu = /* @__PURE__ */ M('<li class="step current svelte-66ywof"> </li>'), Qu = /* @__PURE__ */ M('<div class="subcard svelte-66ywof"><h4 class="svelte-66ywof">Manual Promotion Overrides</h4> <div class="inline-form svelte-66ywof"><label class="svelte-66ywof">Base report JSON (optional) <input placeholder="staging/eval-base.json" class="svelte-66ywof"/></label> <label class="svelte-66ywof">Tuned report JSON (optional) <input placeholder="staging/eval-tuned.json" class="svelte-66ywof"/></label> <label class="svelte-66ywof">Target slot dir (optional) <input placeholder="/var/lib/mesh-distill/slot" class="svelte-66ywof"/></label></div> <div class="row-actions svelte-66ywof"><button type="button" class="btn primary svelte-66ywof">Verify &amp; Promote Job</button></div></div>'), Ku = /* @__PURE__ */ M("· Gate: <strong> </strong>", 1), Yu = /* @__PURE__ */ M('<li class="svelte-66ywof"><span> </span> <strong> </strong> <span class="muted svelte-66ywof"> </span></li>'), Zu = /* @__PURE__ */ M('<p class="err-line svelte-66ywof"> </p>'), Xu = /* @__PURE__ */ M('<div class="err-list svelte-66ywof"></div>'), $u = /* @__PURE__ */ M('<div class="subcard svelte-66ywof" aria-label="Bundle verification result"><div class="panel-hdr svelte-66ywof"><h4 class="svelte-66ywof">Bundle Integrity</h4> <span> </span></div> <p class="muted svelte-66ywof">Manifest: <code> </code> <!></p> <ul class="checks svelte-66ywof"></ul> <!></div>'), ec = /* @__PURE__ */ M('<pre class="logs svelte-66ywof"> </pre>'), tc = /* @__PURE__ */ M('<p class="muted svelte-66ywof"> </p>'), rc = /* @__PURE__ */ M('<p class="muted svelte-66ywof">No worker log lines recorded yet.</p>'), ac = /* @__PURE__ */ M('<h4 class="svelte-66ywof">Eval Server Log</h4> <pre class="logs svelte-66ywof"> </pre>', 1), lc = /* @__PURE__ */ M('<section class="panel svelte-66ywof"><div class="panel-hdr svelte-66ywof"><div><h3 class="svelte-66ywof"> </h3> <p class="muted svelte-66ywof">Output: <code> </code> <!></p></div> <div class="row-actions svelte-66ywof"><button type="button" class="btn svelte-66ywof">Verify Bundle</button> <!> <button type="button" class="btn svelte-66ywof">Close</button></div></div> <ol class="stepper svelte-66ywof" aria-label="Job lifecycle stages"><!> <!></ol> <!> <!> <!> <div class="log-controls svelte-66ywof"><label class="filter-label svelte-66ywof">Filter logs <input type="search" placeholder="Search worker or eval logs…" class="svelte-66ywof"/></label> <label class="tail-label svelte-66ywof">Tail lines <select class="svelte-66ywof"><option>80 lines</option><option>200 lines</option><option>500 lines</option></select></label></div> <!> <!></section>'), sc = /* @__PURE__ */ M('<section class="panel svelte-66ywof" aria-label="Distillation jobs"><!></section> <!>', 1);
 const nc = {
   hash: "svelte-66ywof",
   code: `.panel.svelte-66ywof {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-66ywof {align-items:flex-start;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;}.panel-hdr.svelte-66ywof h3:where(.svelte-66ywof),
@@ -4454,10 +4454,10 @@ function ic(e, t) {
   var G = sc(), _ = St(G), j = d(_);
   {
     var T = (k) => {
-      var R = zu();
+      var R = Au();
       g(k, R);
     }, P = (k) => {
-      var R = Au();
+      var R = zu();
       g(k, R);
     }, L = (k) => {
       var R = Bu(), V = d(R), $ = n(d(V));
@@ -4468,23 +4468,23 @@ function ic(e, t) {
             var D = Jn(), Se = x(D, !0);
             I(() => m(Se, l(J).last_detail)), g(ae, D);
           };
-          z(Y, (ae) => {
+          A(Y, (ae) => {
             l(J).last_detail && ae(E);
           });
         }
-        var A = n(Y, 2);
+        var z = n(Y, 2);
         {
           var Z = (ae) => {
             var D = Jn(), Se = x(D);
             I(() => m(Se, `Preempted ${l(J).preempt_count ?? ""}×`)), g(ae, D);
           };
-          z(A, (ae) => {
+          A(z, (ae) => {
             l(J).preempt_count > 0 && ae(Z);
           });
         }
         var ce = n(ge), C = d(ce), B = x(C, !0), ie = n(C, 2), xe = x(ie), Ee = n(ce), re = d(Ee), fe = x(re, !0), oe = n(Ee), he = d(oe);
         {
-          let ae = /* @__PURE__ */ _e(() => Av(l(J).progress));
+          let ae = /* @__PURE__ */ _e(() => zv(l(J).progress));
           Du(he, () => l(J), () => l(ae));
         }
         var Re = n(oe), We = d(Re);
@@ -4495,7 +4495,7 @@ function ic(e, t) {
               Le(D, "disabled", t.busyOp !== null), m(Se, l(J).phase === "preempted" ? "Resume" : "Run");
             }), X("click", D, () => t.onRunJob(l(J).id)), g(ae, D);
           }, lt = /* @__PURE__ */ _e(() => Lv(l(J).phase));
-          z(We, (ae) => {
+          A(We, (ae) => {
             l(lt) && ae(at);
           });
         }
@@ -4505,7 +4505,7 @@ function ic(e, t) {
             var D = Gu();
             I(() => Le(D, "disabled", t.busyOp !== null)), X("click", D, () => t.onCancelJob(l(J).id)), g(ae, D);
           }, Xe = /* @__PURE__ */ _e(() => Cv(l(J).phase));
-          z(Ze, (ae) => {
+          A(Ze, (ae) => {
             l(Xe) && ae(ot);
           });
         }
@@ -4515,7 +4515,7 @@ function ic(e, t) {
             var D = Fu();
             I(() => Le(D, "disabled", t.busyOp !== null)), X("click", D, () => t.onPromoteJob({ job_id: l(J).id })), g(ae, D);
           }, Qe = /* @__PURE__ */ _e(() => Ts(l(J).phase));
-          z(le, (ae) => {
+          A(le, (ae) => {
             l(Qe) && ae(be);
           });
         }
@@ -4525,7 +4525,7 @@ function ic(e, t) {
             Oe(we, 1, mn(t.selectedJobId === l(J).id ? "selected" : ""), "svelte-66ywof"), De(qe, "aria-expanded", t.selectedJobId === l(J).id), m(Me, l(J).id), m(B, l(J).spec.base_model), m(xe, `${ae ?? ""} · ${l(J).spec.quant_type ?? ""}`), Oe(re, 1, `pill ${D ?? ""}`, "svelte-66ywof"), m(fe, Se), m(st, t.selectedJobId === l(J).id ? "Hide Inspector" : "Inspect");
           },
           [
-            () => zv(l(J).spec),
+            () => Av(l(J).spec),
             () => Nv(l(J).phase),
             () => Fn(l(J).phase)
           ]
@@ -4536,7 +4536,7 @@ function ic(e, t) {
         }), g(ve, we);
       }), g(k, R);
     };
-    z(j, (k) => {
+    A(j, (k) => {
       t.loading && t.jobs.length === 0 ? k(T) : t.jobs.length === 0 ? k(P, 1) : k(L, -1);
     });
   }
@@ -4549,17 +4549,17 @@ function ic(e, t) {
           var ee = Uu(), pe = n(St(ee)), se = x(pe, !0);
           I(() => m(se, l(a).promoted_gguf_path)), g(F, ee);
         };
-        z(Me, (F) => {
+        A(Me, (F) => {
           l(a).promoted_gguf_path && F(Y);
         });
       }
-      var E = n($, 2), A = d(E), Z = n(A, 2);
+      var E = n($, 2), z = d(E), Z = n(z, 2);
       {
         var ce = (F) => {
           var ee = Vu(), pe = x(ee, !0);
           I(() => m(pe, l(o) ? "Hide Promote Options" : "Promote with Reports…")), X("click", ee, () => w(o, !l(o))), g(F, ee);
         }, C = /* @__PURE__ */ _e(() => Ts(l(a).phase));
-        z(Z, (F) => {
+        A(Z, (F) => {
           l(C) && F(ce);
         });
       }
@@ -4581,7 +4581,7 @@ function ic(e, t) {
           var ee = Wu(), pe = x(ee, !0);
           I((se) => m(pe, se), [() => Fn(l(a).phase)]), g(F, ee);
         };
-        z(Ee, (F) => {
+        A(Ee, (F) => {
           l(s) === -1 && F(re);
         });
       }
@@ -4591,7 +4591,7 @@ function ic(e, t) {
           var ee = Qu(), pe = n(d(ee), 2), se = d(pe), N = n(d(se)), H = n(se, 2), ue = n(d(H)), Te = n(H, 2), Je = n(d(Te)), vt = n(pe, 2), _t = x(vt);
           I(() => Le(_t, "disabled", t.busyOp !== null)), ne(N, () => l(u), (et) => w(u, et)), ne(ue, () => l(p), (et) => w(p, et)), ne(Je, () => l(f), (et) => w(f, et)), X("click", _t, () => S(l(a).id)), g(F, ee);
         }, he = /* @__PURE__ */ _e(() => l(o) && Ts(l(a).phase));
-        z(fe, (F) => {
+        A(fe, (F) => {
           l(he) && F(oe);
         });
       }
@@ -4601,30 +4601,30 @@ function ic(e, t) {
           var ee = $u(), pe = d(ee), se = n(d(pe), 2), N = x(se, !0), H = n(pe, 2), ue = n(d(H)), Te = x(ue, !0), Je = n(ue, 2);
           {
             var vt = (Ie) => {
-              var ze = Ku(), ut = n(St(ze)), nt = x(ut, !0);
-              I(() => m(nt, t.bundleReport.gate_decision)), g(Ie, ze);
+              var Ae = Ku(), ut = n(St(Ae)), nt = x(ut, !0);
+              I(() => m(nt, t.bundleReport.gate_decision)), g(Ie, Ae);
             };
-            z(Je, (Ie) => {
+            A(Je, (Ie) => {
               t.bundleReport.gate_decision && Ie(vt);
             });
           }
           var _t = n(H, 2);
-          ha(_t, 21, () => t.bundleReport.checks, (Ie) => Ie.name, (Ie, ze) => {
+          ha(_t, 21, () => t.bundleReport.checks, (Ie) => Ie.name, (Ie, Ae) => {
             var ut = Yu(), nt = d(ut), Dt = x(nt, !0), Pt = n(nt, 2), rr = x(Pt, !0), Dr = n(Pt, 2), Or = x(Dr, !0);
             I(() => {
-              Oe(nt, 1, `pill ${l(ze).passed ? "good" : "bad"}`, "svelte-66ywof"), m(Dt, l(ze).passed ? "PASS" : "FAIL"), m(rr, l(ze).name), m(Or, l(ze).detail);
+              Oe(nt, 1, `pill ${l(Ae).passed ? "good" : "bad"}`, "svelte-66ywof"), m(Dt, l(Ae).passed ? "PASS" : "FAIL"), m(rr, l(Ae).name), m(Or, l(Ae).detail);
             }), g(Ie, ut);
           });
           var et = n(_t, 2);
           {
             var jt = (Ie) => {
-              var ze = Xu();
-              ha(ze, 20, () => t.bundleReport.errors, (ut) => ut, (ut, nt) => {
+              var Ae = Xu();
+              ha(Ae, 20, () => t.bundleReport.errors, (ut) => ut, (ut, nt) => {
                 var Dt = Zu(), Pt = x(Dt, !0);
                 I(() => m(Pt, nt)), g(ut, Dt);
-              }), g(Ie, ze);
+              }), g(Ie, Ae);
             };
-            z(et, (Ie) => {
+            A(et, (Ie) => {
               t.bundleReport.errors.length > 0 && Ie(jt);
             });
           }
@@ -4640,7 +4640,7 @@ function ic(e, t) {
             [() => t.bundleReport.status.toUpperCase()]
           ), g(F, ee);
         };
-        z(Re, (F) => {
+        A(Re, (F) => {
           t.bundleReport && t.bundleReport.bundle_dir === l(a).spec.output_dir && F(We);
         });
       }
@@ -4653,7 +4653,7 @@ function ic(e, t) {
             }
           });
         };
-        z(at, (F) => {
+        A(at, (F) => {
           l(v).length >= 2 && F(lt);
         });
       }
@@ -4678,7 +4678,7 @@ function ic(e, t) {
           var ee = rc();
           g(F, ee);
         };
-        z(D, (F) => {
+        A(D, (F) => {
           l(c).length > 0 ? F(Se) : t.jobLogs && t.jobLogs.worker_log_tail.length > 0 ? F($e, 1) : F(dt, -1);
         });
       }
@@ -4689,15 +4689,15 @@ function ic(e, t) {
           I((N) => m(se, N), [() => l(h).join(`
 `)]), g(F, ee);
         };
-        z(U, (F) => {
+        A(U, (F) => {
           l(h).length > 0 && F(Ne);
         });
       }
       I(() => {
-        De(R, "aria-label", `Job inspector for ${l(a).id ?? ""}`), m(J, `Inspector · ${l(a).id ?? ""}`), m(qe, l(a).spec.output_dir), Le(A, "disabled", t.busyOp !== null), ae !== (ae = t.logLines) && (be.value = (be.__value = ae) ?? "", gn(be, ae));
-      }), X("click", A, () => t.onVerifyBundle(l(a).spec.output_dir)), X("click", B, () => t.onSelectJob(l(a).id)), ne(Xe, () => l(i), (F) => w(i, F)), X("change", be, (F) => t.onChangeLogLines(Number(F.currentTarget.value))), g(k, R);
+        De(R, "aria-label", `Job inspector for ${l(a).id ?? ""}`), m(J, `Inspector · ${l(a).id ?? ""}`), m(qe, l(a).spec.output_dir), Le(z, "disabled", t.busyOp !== null), ae !== (ae = t.logLines) && (be.value = (be.__value = ae) ?? "", gn(be, ae));
+      }), X("click", z, () => t.onVerifyBundle(l(a).spec.output_dir)), X("click", B, () => t.onSelectJob(l(a).id)), ne(Xe, () => l(i), (F) => w(i, F)), X("change", be, (F) => t.onChangeLogLines(Number(F.currentTarget.value))), g(k, R);
     };
-    z(Q, (k) => {
+    A(Q, (k) => {
       l(a) && k(K);
     });
   }
@@ -4728,10 +4728,10 @@ function kc(e, t) {
   var p = yc(), f = d(p), v = d(f), c = d(v), h = n(d(c), 2);
   {
     var y = (Y) => {
-      var E = oc(), A = d(E), Z = x(A, !0);
+      var E = oc(), z = d(E), Z = x(z, !0);
       I(() => m(Z, t.slot.slot_dir)), g(Y, E);
     };
-    z(h, (Y) => {
+    A(h, (Y) => {
       var E;
       (E = t.slot) != null && E.slot_dir && Y(y);
     });
@@ -4740,12 +4740,12 @@ function kc(e, t) {
   {
     var G = (Y) => {
       var E = dc();
-      I(() => Le(E, "disabled", t.busyOp !== null)), X("click", E, function(...A) {
+      I(() => Le(E, "disabled", t.busyOp !== null)), X("click", E, function(...z) {
         var Z;
-        (Z = t.onRollback) == null || Z.apply(this, A);
+        (Z = t.onRollback) == null || Z.apply(this, z);
       }), g(Y, E);
     };
-    z(S, (Y) => {
+    A(S, (Y) => {
       var E;
       (E = t.slot) != null && E.rollback_available && Y(G);
     });
@@ -4753,7 +4753,7 @@ function kc(e, t) {
   var _ = n(v, 2);
   {
     var j = (Y) => {
-      var E = mc(), A = n(d(E), 2), Z = d(A), ce = x(Z, !0), C = n(Z, 2);
+      var E = mc(), z = n(d(E), 2), Z = d(z), ce = x(Z, !0), C = n(Z, 2);
       {
         var B = (le) => {
           var be = vc();
@@ -4762,11 +4762,11 @@ function kc(e, t) {
           var be = uc();
           g(le, be);
         };
-        z(C, (le) => {
+        A(C, (le) => {
           t.slot.active_file_exists ? le(B) : le(ie, -1);
         });
       }
-      var xe = n(A, 4), Ee = x(xe, !0), re = n(xe, 4), fe = d(re), oe = x(fe, !0), he = n(fe, 2);
+      var xe = n(z, 4), Ee = x(xe, !0), re = n(xe, 4), fe = d(re), oe = x(fe, !0), he = n(fe, 2);
       {
         var Re = (le) => {
           var be = cc();
@@ -4778,7 +4778,7 @@ function kc(e, t) {
           var be = pc();
           g(le, be);
         };
-        z(he, (le) => {
+        A(he, (le) => {
           t.slot.active_sha256_verified === !0 ? le(Re) : t.slot.active_sha256_verified === !1 ? le(We, 1) : le(at, -1);
         });
       }
@@ -4791,7 +4791,7 @@ function kc(e, t) {
               var Se = _c();
               g(D, Se);
             };
-            z(st, (D) => {
+            A(st, (D) => {
               t.slot.rollback_available || D(ae);
             });
           }
@@ -4800,7 +4800,7 @@ function kc(e, t) {
           var be = bc();
           g(le, be);
         };
-        z(Ze, (le) => {
+        A(Ze, (le) => {
           t.slot.previous_gguf ? le(ot) : le(Xe, -1);
         });
       }
@@ -4811,13 +4811,13 @@ function kc(e, t) {
         [() => xn(t.slot.active_file_bytes)]
       ), g(Y, E);
     }, T = (Y) => {
-      var E = gc(), A = n(d(E)), Z = x(A, !0);
+      var E = gc(), z = n(d(E)), Z = x(z, !0);
       I(() => {
         var ce;
         return m(Z, ((ce = t.slot) == null ? void 0 : ce.slot_dir) ?? "default slot");
       }), g(Y, E);
     };
-    z(_, (Y) => {
+    A(_, (Y) => {
       var E;
       (E = t.slot) != null && E.has_active ? Y(j) : Y(T, -1);
     });
@@ -4825,7 +4825,7 @@ function kc(e, t) {
   var P = n(f, 2), L = n(d(P), 4), Q = d(L), K = n(d(Q)), k = n(Q, 2), R = n(d(k)), V = n(k, 2), $ = n(d(V)), ve = n(V, 2), J = n(d(ve)), we = n(L, 2), ge = x(we), qe = n(we, 2);
   {
     var Me = (Y) => {
-      var E = xc(), A = St(E), Z = n(d(A), 2), ce = d(Z), C = x(ce, !0), B = n(Z, 4), ie = d(B), xe = x(ie, !0), Ee = n(B, 4), re = d(Ee), fe = x(re, !0), oe = n(A, 2), he = x(oe);
+      var E = xc(), z = St(E), Z = n(d(z), 2), ce = d(Z), C = x(ce, !0), B = n(Z, 4), ie = d(B), xe = x(ie, !0), Ee = n(B, 4), re = d(Ee), fe = x(re, !0), oe = n(z, 2), he = x(oe);
       I(
         (Re, We, at) => {
           m(C, t.exportPlan.fused_safetensors_dir), m(xe, t.exportPlan.bf16_gguf), m(fe, t.exportPlan.quant_gguf), m(he, `${Re ?? ""}
@@ -4839,7 +4839,7 @@ ${at ?? ""}`);
         ]
       ), g(Y, E);
     };
-    z(qe, (Y) => {
+    A(qe, (Y) => {
       t.exportPlan && Y(Me);
     });
   }
@@ -4876,7 +4876,7 @@ ${o}`), p = "mesh-distill setup-worker";
             m(V, l(i)), m(ve, l(u));
           }), X("click", we, () => t.onCopy("Observation setting", o)), X("click", ge, () => t.onCopy("Full TOML stanza", l(u))), g(P, L);
         };
-        z(G, (P) => {
+        A(G, (P) => {
           l(r) && P(_);
         });
       }
@@ -4890,13 +4890,13 @@ ${o}`), p = "mesh-distill setup-worker";
             () => l(a).join(", ") || "training dependencies"
           ]), X("click", $, () => t.onCopy("Setup command", p)), g(P, L);
         };
-        z(j, (P) => {
+        A(j, (P) => {
           l(s) && P(T);
         });
       }
       g(h, y);
     };
-    z(v, (h) => {
+    A(v, (h) => {
       (l(r) || l(s)) && h(c);
     });
   }
@@ -4911,73 +4911,73 @@ const Nc = {
 function Lc(e, t) {
   er(t, !0), br(e, Nc);
   const r = /* @__PURE__ */ _e(() => t.status ? lo(t.status.supervisor) : null), a = /* @__PURE__ */ _e(() => {
-    var E, A;
-    return ((A = (E = t.preflight) == null ? void 0 : E.gpus) == null ? void 0 : A[0]) ?? null;
+    var E, z;
+    return ((z = (E = t.preflight) == null ? void 0 : E.gpus) == null ? void 0 : z[0]) ?? null;
   }), s = /* @__PURE__ */ _e(() => t.preflight ? t.preflight.skippy_quantize_found ? "skippy-quantize" : t.preflight.llama_quantize_found ? "llama-quantize" : "no quantizer" : null);
   var i = Mc(), o = d(i), u = n(d(o), 2), p = d(u);
   {
     var f = (E) => {
-      var A = Bn(), Z = x(A, !0);
+      var z = Bn(), Z = x(z, !0);
       I(() => {
-        Oe(A, 1, `pill ${l(r).tone ?? ""}`, "svelte-197eovd"), m(Z, l(r).pillLabel);
-      }), g(E, A);
+        Oe(z, 1, `pill ${l(r).tone ?? ""}`, "svelte-197eovd"), m(Z, l(r).pillLabel);
+      }), g(E, z);
     }, v = (E) => {
-      var A = Fe("—");
-      g(E, A);
+      var z = Fe("—");
+      g(E, z);
     };
-    z(p, (E) => {
+    A(p, (E) => {
       l(r) ? E(f) : E(v, -1);
     });
   }
   var c = n(u, 2), h = d(c);
   {
     var y = (E) => {
-      var A = Tc(), Z = St(A), ce = n(Z);
+      var z = Tc(), Z = St(z), ce = n(Z);
       {
         var C = (B) => {
           var ie = Rc(), xe = n(St(ie)), Ee = x(xe, !0);
           I(() => m(Ee, t.status.supervisor.active_job_id)), g(B, ie);
         };
-        z(ce, (B) => {
+        A(ce, (B) => {
           t.status.supervisor.active_job_id && B(C);
         });
       }
       I(() => m(Z, `Preemptions: ${t.status.supervisor.preemptions_total ?? ""}
-        · Active inferences: ${t.status.supervisor.active_inference_count ?? ""} `)), g(E, A);
+        · Active inferences: ${t.status.supervisor.active_inference_count ?? ""} `)), g(E, z);
     }, S = (E) => {
-      var A = Fe("Waiting for supervisor status…");
-      g(E, A);
+      var z = Fe("Waiting for supervisor status…");
+      g(E, z);
     };
-    z(h, (E) => {
+    A(h, (E) => {
       t.status ? E(y) : E(S, -1);
     });
   }
   var G = n(o, 2), _ = n(d(G), 2), j = d(_);
   {
     var T = (E) => {
-      var A = Fe();
-      I(() => m(A, l(a).name)), g(E, A);
+      var z = Fe();
+      I(() => m(z, l(a).name)), g(E, z);
     }, P = (E) => {
-      var A = Fe();
-      I(() => m(A, `${t.preflight.os ?? ""}/${t.preflight.arch ?? ""}`)), g(E, A);
+      var z = Fe();
+      I(() => m(z, `${t.preflight.os ?? ""}/${t.preflight.arch ?? ""}`)), g(E, z);
     }, L = (E) => {
-      var A = Fe("—");
-      g(E, A);
+      var z = Fe("—");
+      g(E, z);
     };
-    z(j, (E) => {
+    A(j, (E) => {
       l(a) ? E(T) : t.preflight ? E(P, 1) : E(L, -1);
     });
   }
   var Q = n(_, 2), K = d(Q);
   {
     var k = (E) => {
-      var A = Dc(), Z = St(A), ce = n(Z);
+      var z = Dc(), Z = St(z), ce = n(Z);
       {
         var C = (oe) => {
           var he = Fe();
           I((Re) => m(he, `· Disk: ${Re ?? ""} free`), [() => Ds(t.preflight.free_disk_mib)]), g(oe, he);
         };
-        z(ce, (oe) => {
+        A(ce, (oe) => {
           t.preflight.free_disk_mib != null && oe(C);
         });
       }
@@ -4987,7 +4987,7 @@ function Lc(e, t) {
           var he = Fe();
           I((Re) => m(he, `· VRAM: ${Re ?? ""} free`), [() => Ds(l(a).vram_free_mib)]), g(oe, he);
         };
-        z(B, (oe) => {
+        A(B, (oe) => {
           var he;
           ((he = l(a)) == null ? void 0 : he.vram_free_mib) != null && oe(ie);
         });
@@ -4998,7 +4998,7 @@ function Lc(e, t) {
           var he = Fe();
           I(() => m(he, `· ${t.preflight.max_temp_celsius ?? ""}°C`)), g(oe, he);
         };
-        z(xe, (oe) => {
+        A(xe, (oe) => {
           t.preflight.max_temp_celsius != null && oe(Ee);
         });
       }
@@ -5008,38 +5008,38 @@ function Lc(e, t) {
           var he = Fe();
           I((Re) => m(he, `· ${Re ?? ""} W`), [() => (t.preflight.board_power_mw / 1e3).toFixed(1)]), g(oe, he);
         };
-        z(re, (oe) => {
+        A(re, (oe) => {
           t.preflight.board_power_mw != null && oe(fe);
         });
       }
-      I((oe) => m(Z, `RAM: ${oe ?? ""} free `), [() => Ds(t.preflight.mem_available_mib)]), g(E, A);
+      I((oe) => m(Z, `RAM: ${oe ?? ""} free `), [() => Ds(t.preflight.mem_available_mib)]), g(E, z);
     }, R = (E) => {
-      var A = Fe("Probing host hardware…");
-      g(E, A);
+      var z = Fe("Probing host hardware…");
+      g(E, z);
     };
-    z(K, (E) => {
+    A(K, (E) => {
       t.preflight ? E(k) : E(R, -1);
     });
   }
   var V = n(G, 2), $ = n(d(V), 2), ve = d($);
   {
     var J = (E) => {
-      var A = Bn(), Z = x(A, !0);
+      var z = Bn(), Z = x(z, !0);
       I(() => {
-        Oe(A, 1, `pill ${t.preflight.worker_deps.ready_to_train ? "good" : "warn"}`, "svelte-197eovd"), m(Z, t.preflight.worker_deps.ready_to_train ? "Worker Ready" : "Missing Deps");
-      }), g(E, A);
+        Oe(z, 1, `pill ${t.preflight.worker_deps.ready_to_train ? "good" : "warn"}`, "svelte-197eovd"), m(Z, t.preflight.worker_deps.ready_to_train ? "Worker Ready" : "Missing Deps");
+      }), g(E, z);
     }, we = (E) => {
-      var A = Fe("—");
-      g(E, A);
+      var z = Fe("—");
+      g(E, z);
     };
-    z(ve, (E) => {
+    A(ve, (E) => {
       t.preflight ? E(J) : E(we, -1);
     });
   }
   var ge = n($, 2), qe = d(ge);
   {
     var Me = (E) => {
-      var A = Oc(), Z = St(A);
+      var z = Oc(), Z = St(z);
       {
         var ce = (re) => {
           var fe = Fe();
@@ -5054,7 +5054,7 @@ function Lc(e, t) {
           var fe = Fe("Worker configured");
           g(re, fe);
         };
-        z(Z, (re) => {
+        A(Z, (re) => {
           t.preflight.worker_deps.missing_deps.length > 0 ? re(ce) : t.preflight.worker_deps.torch_version ? re(C, 1) : t.preflight.mlx_lm_found ? re(B, 2) : re(ie, -1);
         });
       }
@@ -5064,22 +5064,22 @@ function Lc(e, t) {
           var fe = Fe();
           I(() => m(fe, `· ${l(s) ?? ""}`)), g(re, fe);
         };
-        z(xe, (re) => {
+        A(xe, (re) => {
           l(s) && re(Ee);
         });
       }
-      g(E, A);
+      g(E, z);
     }, Y = (E) => {
-      var A = Fe("Checking worker environment…");
-      g(E, A);
+      var z = Fe("Checking worker environment…");
+      g(E, z);
     };
-    z(qe, (E) => {
+    A(qe, (E) => {
       t.preflight ? E(Me) : E(Y, -1);
     });
   }
   g(e, i), tr();
 }
-var Cc = /* @__PURE__ */ M('<span class="ver svelte-1qah6rb"> </span>'), zc = /* @__PURE__ */ M('<div class="alert bad svelte-1qah6rb" role="alert"> </div>'), Ac = /* @__PURE__ */ M('<div class="shell svelte-1qah6rb"><header class="page-hdr svelte-1qah6rb"><div><div class="title-row svelte-1qah6rb"><h2 class="svelte-1qah6rb"> </h2> <!></div> <p class="sub svelte-1qah6rb">Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.</p></div> <button type="button" class="btn svelte-1qah6rb">Refresh</button></header> <!> <!> <!> <nav class="tabs svelte-1qah6rb" aria-label="Distillation views"><button type="button"> </button> <button type="button">Evaluate &amp; Gate</button> <button type="button">Distill &amp; Data</button> <button type="button">Model Slot</button></nav> <!> <div><!></div> <div><!></div> <div><!></div></div>');
+var Cc = /* @__PURE__ */ M('<span class="ver svelte-1qah6rb"> </span>'), Ac = /* @__PURE__ */ M('<div class="alert bad svelte-1qah6rb" role="alert"> </div>'), zc = /* @__PURE__ */ M('<div class="shell svelte-1qah6rb"><header class="page-hdr svelte-1qah6rb"><div><div class="title-row svelte-1qah6rb"><h2 class="svelte-1qah6rb"> </h2> <!></div> <p class="sub svelte-1qah6rb">Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.</p></div> <button type="button" class="btn svelte-1qah6rb">Refresh</button></header> <!> <!> <!> <nav class="tabs svelte-1qah6rb" aria-label="Distillation views"><button type="button"> </button> <button type="button">Evaluate &amp; Gate</button> <button type="button">Distill &amp; Data</button> <button type="button">Model Slot</button></nav> <!> <div><!></div> <div><!></div> <div><!></div></div>');
 const Ic = {
   hash: "svelte-1qah6rb",
   code: `.shell.svelte-1qah6rb {color:var(--md-fg);display:grid;gap:16px;width:100%;}.page-hdr.svelte-1qah6rb {align-items:flex-start;border-bottom:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;padding-bottom:12px;}.title-row.svelte-1qah6rb {align-items:center;display:flex;gap:8px;}.page-hdr.svelte-1qah6rb h2:where(.svelte-1qah6rb) {font-size:1.25rem;font-weight:600;margin:0;}.ver.svelte-1qah6rb {border:1px solid var(--md-border);border-radius:999px;color:var(--md-muted);font-size:0.78rem;padding:2px 9px;}.sub.svelte-1qah6rb {color:var(--md-muted);font-size:0.85rem;margin:4px 0 0;}.tabs.svelte-1qah6rb {border-bottom:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:8px;padding-bottom:8px;}.tab.svelte-1qah6rb {background:transparent;border:1px solid transparent;border-radius:var(--md-radius);color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.9rem;padding:6px 12px;}.tab.active.svelte-1qah6rb {background:var(--md-panel-strong);border-color:var(--md-border);color:var(--md-fg);font-weight:600;}.tab.svelte-1qah6rb:focus-visible,
@@ -5111,7 +5111,7 @@ function Gc(e, t) {
       w(s, null);
     } catch (Te) {
       if (ue.signal.aborted || !Q) return;
-      w(s, bt(Al(Te)));
+      w(s, bt(zl(Te)));
     } finally {
       K === ue && (K = null), Q && !ue.signal.aborted && w(a, !1);
     }
@@ -5121,7 +5121,7 @@ function Gc(e, t) {
     try {
       return await H(), await k(!1, !1), !0;
     } catch (ue) {
-      const Te = Al(ue);
+      const Te = zl(ue);
       return w(s, bt(Te)), t.host.notifications.show({ title: `${N} failed`, description: Te, tone: "error" }), !1;
     } finally {
       w(i, null);
@@ -5131,7 +5131,7 @@ function Gc(e, t) {
     try {
       w(c, await Ke(t.host, "job_logs", { job_id: N, lines: H }));
     } catch (ue) {
-      w(c, null), w(s, bt(Al(ue)));
+      w(c, null), w(s, bt(zl(ue)));
     }
   }
   async function $(N) {
@@ -5192,7 +5192,7 @@ function Gc(e, t) {
       });
     });
   }
-  async function A(N) {
+  async function z(N) {
     return R("Grade endpoint", async () => {
       w(P, await Ke(t.host, "grade", N)), t.host.notifications.show({
         title: "Endpoint graded",
@@ -5276,13 +5276,13 @@ function Gc(e, t) {
       Q = !1, K == null || K.abort(), K = null, window.clearInterval(N);
     };
   });
-  var re = Ac(), fe = d(re), oe = d(fe), he = d(oe), Re = d(he), We = x(Re, !0), at = n(Re, 2);
+  var re = zc(), fe = d(re), oe = d(fe), he = d(oe), Re = d(he), We = x(Re, !0), at = n(Re, 2);
   {
     var lt = (N) => {
       var H = Cc(), ue = x(H);
       I(() => m(ue, `v${l(o).version ?? ""}`)), g(N, H);
     };
-    z(at, (N) => {
+    A(at, (N) => {
       var H;
       (H = l(o)) != null && H.version && N(lt);
     });
@@ -5290,10 +5290,10 @@ function Gc(e, t) {
   var Ze = n(oe, 2), ot = n(fe, 2);
   {
     var Xe = (N) => {
-      var H = zc(), ue = x(H, !0);
+      var H = Ac(), ue = x(H, !0);
       I(() => m(ue, l(s))), g(N, H);
     };
-    z(ot, (N) => {
+    A(ot, (N) => {
       l(s) && N(Xe);
     });
   }
@@ -5349,7 +5349,7 @@ function Gc(e, t) {
         onVerifyBundle: qe
       });
     };
-    z($e, (N) => {
+    A($e, (N) => {
       l(r) === "jobs" && N(dt);
     });
   }
@@ -5365,7 +5365,7 @@ function Gc(e, t) {
       return l(P);
     },
     onCompare: E,
-    onGrade: A
+    onGrade: z
   });
   var F = n(U, 2), ee = d(F);
   fu(ee, {
@@ -5558,14 +5558,14 @@ function Vc(e, t) {
     } catch (ie) {
       l(s)[C] === B && f(C), t.host.notifications.show({
         title: "Failed updating guardrail",
-        description: Al(ie),
+        description: zl(ie),
         tone: "error"
       });
     } finally {
       i.delete(C);
     }
   }
-  var c = Bc(), h = d(c), y = d(h), S = x(y, !0), G = n(h, 2), _ = d(G), j = d(_), T = n(_, 2), P = n(d(T), 2), L = d(P), Q = n(L, 2), K = n(T, 2), k = n(d(K), 2), R = d(k), V = n(R, 2), $ = n(K, 2), ve = n(d($), 2), J = d(ve), we = n(J, 2), ge = n($, 2), qe = n(d(ge), 2), Me = d(qe), Y = n(Me, 2), E = n(ge, 2), A = n(d(E), 2), Z = d(A), ce = n(Z, 2);
+  var c = Bc(), h = d(c), y = d(h), S = x(y, !0), G = n(h, 2), _ = d(G), j = d(_), T = n(_, 2), P = n(d(T), 2), L = d(P), Q = n(L, 2), K = n(T, 2), k = n(d(K), 2), R = d(k), V = n(R, 2), $ = n(K, 2), ve = n(d($), 2), J = d(ve), we = n(J, 2), ge = n($, 2), qe = n(d(ge), 2), Me = d(qe), Y = n(Me, 2), E = n(ge, 2), z = n(d(E), 2), Z = d(z), ce = n(Z, 2);
   I(
     (C, B, ie, xe, Ee, re, fe, oe, he, Re, We, at, lt) => {
       ma(c, C), m(S, t.section.title), Tv(j, B), Le(j, "disabled", ie), Wa(L, xe), Le(Q, "disabled", Ee), Wa(R, re), Le(V, "disabled", fe), Wa(J, oe), Le(we, "disabled", he), Wa(Me, Re), Le(Y, "disabled", We), Wa(Z, at), Le(ce, "disabled", lt);
