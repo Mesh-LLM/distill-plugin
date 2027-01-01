@@ -403,20 +403,48 @@ impl ProfileStore {
         Ok(out)
     }
 
-    /// Resolve a profile by identifier (checking custom/override entries first, then built-ins
-    /// and aliases like `"mlx"` -> `"apple-silicon"`).
+    fn lock_profiles_file(&self) -> Result<File, ProfileError> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|source| ProfileError::Io {
+                path: parent.display().to_string(),
+                source,
+            })?;
+        }
+        let lock_path = self.path.with_file_name(".profiles.lock");
+        let lock_file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|source| ProfileError::Io {
+                path: lock_path.display().to_string(),
+                source,
+            })?;
+        lock_file.lock().map_err(|source| ProfileError::Io {
+            path: lock_path.display().to_string(),
+            source,
+        })?;
+        Ok(lock_file)
+    }
+
+    /// Resolve a profile by identifier (checking exact saved/built-in entries first, then
+    /// expanding built-in aliases like `"mlx"` -> `"apple-silicon"`).
     ///
     /// # Errors
     ///
     /// Returns [`ProfileError::NotFound`] if no built-in or saved profile matches `raw_id`.
     pub fn get(&self, raw_id: &str) -> Result<DistillProfileConfig, ProfileError> {
         let normalized = raw_id.trim().to_ascii_lowercase();
-        let canonical = DistillProfile::from_str(&normalized)
-            .map_or(normalized, |builtin| builtin.as_str().to_string());
         let list = self.list()?;
-        list.into_iter()
-            .find(|p| p.id == canonical)
-            .ok_or_else(|| ProfileError::NotFound(raw_id.to_string()))
+        if let Some(exact) = list.iter().find(|p| p.id == normalized) {
+            return Ok(exact.clone());
+        }
+        if let Ok(builtin) = DistillProfile::from_str(&normalized)
+            && let Some(aliased) = list.into_iter().find(|p| p.id == builtin.as_str())
+        {
+            return Ok(aliased);
+        }
+        Err(ProfileError::NotFound(raw_id.to_string()))
     }
 
     /// Create or update a profile atomically in `profiles.json`.
@@ -429,6 +457,7 @@ impl ProfileStore {
         mut config: DistillProfileConfig,
     ) -> Result<DistillProfileConfig, ProfileError> {
         config.validate_and_normalize()?;
+        let _lock = self.lock_profiles_file()?;
         let mut persisted = self.load_persisted()?;
         persisted.profiles.insert(config.id.clone(), config.clone());
         self.write_persisted(&persisted)?;
@@ -443,6 +472,7 @@ impl ProfileStore {
     /// [`ProfileError::NotFound`] if `raw_id` does not exist.
     pub fn delete(&self, raw_id: &str) -> Result<DeleteProfileOutcome, ProfileError> {
         let id = validate_profile_id(raw_id)?;
+        let _lock = self.lock_profiles_file()?;
         let mut persisted = self.load_persisted()?;
         let existed = persisted.profiles.remove(&id).is_some();
         if !existed {
@@ -487,6 +517,22 @@ mod tests {
         assert_eq!(
             store.get("rtx4090-8b").expect("load custom").base_model,
             "Qwen/Qwen3-8B"
+        );
+
+        // Saving a custom profile named "mlx" takes precedence over the built-in alias.
+        let mut custom_mlx = builtin_profile_config(DistillProfile::AppleSilicon);
+        custom_mlx.id = "mlx".to_string();
+        custom_mlx.base_model = "Qwen/Qwen3-14B".to_string();
+        store.save(custom_mlx).expect("save custom mlx");
+        assert_eq!(store.get("mlx").expect("exact custom mlx").id, "mlx");
+        assert_eq!(
+            store.get("mlx").expect("exact custom mlx model").base_model,
+            "Qwen/Qwen3-14B"
+        );
+        store.delete("mlx").expect("delete custom mlx");
+        assert_eq!(
+            store.get("mlx").expect("fallback alias after delete").id,
+            "apple-silicon"
         );
 
         // Override built-in edge and then reset it via delete.

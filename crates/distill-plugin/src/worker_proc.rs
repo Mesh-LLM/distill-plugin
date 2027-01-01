@@ -10,7 +10,7 @@ use tokio::process::Child;
 use tokio::process::Command;
 
 #[cfg(windows)]
-const REAP_TIMEOUT: Duration = Duration::from_secs(5);
+const REAP_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(not(windows))]
 const REAP_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -260,7 +260,32 @@ fn windows_process_status(pid: u32) -> WindowsPidStatus {
 }
 
 #[cfg(windows)]
-fn windows_live_child_pids(parent_pid: u32) -> Option<Vec<u32>> {
+fn windows_terminate_pid_direct(pid: u32) -> bool {
+    const PROCESS_TERMINATE: u32 = 0x0001;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> usize;
+        fn TerminateProcess(process: usize, exit_code: u32) -> i32;
+        fn CloseHandle(object: usize) -> i32;
+    }
+
+    // SAFETY: `OpenProcess` with `PROCESS_TERMINATE` requests termination access only.
+    let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+    if handle == 0 {
+        return false;
+    }
+    // SAFETY: `handle` is a valid process handle owned exclusively by this call.
+    let ok = unsafe { TerminateProcess(handle, 1) != 0 };
+    // SAFETY: `handle` is closed once here.
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    ok
+}
+
+#[cfg(windows)]
+fn windows_live_descendant_pids(root_pid: u32) -> Option<Vec<u32>> {
     const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
     const INVALID_HANDLE_VALUE: usize = usize::MAX;
     const MAX_PATH: usize = 260;
@@ -311,15 +336,12 @@ fn windows_live_child_pids(parent_pid: u32) -> Option<Vec<u32>> {
         dw_flags: 0,
         sz_exe_file: [0; MAX_PATH],
     };
-    let mut live_children = Vec::new();
+    let mut edges: Vec<(u32, u32)> = Vec::new();
     // SAFETY: `snap` is valid and `entry.dw_size` is initialized to `size_of::<ProcessEntry32W>()`.
     let mut has_entry = unsafe { Process32FirstW(snap, &raw mut entry) != 0 };
     while has_entry {
-        if entry.th32_parent_process_id == parent_pid
-            && entry.th32_process_id != parent_pid
-            && windows_process_status(entry.th32_process_id) != WindowsPidStatus::Exited
-        {
-            live_children.push(entry.th32_process_id);
+        if entry.th32_process_id != entry.th32_parent_process_id {
+            edges.push((entry.th32_parent_process_id, entry.th32_process_id));
         }
         // SAFETY: `snap` and `entry` remain valid for subsequent iteration.
         has_entry = unsafe { Process32NextW(snap, &raw mut entry) != 0 };
@@ -328,7 +350,53 @@ fn windows_live_child_pids(parent_pid: u32) -> Option<Vec<u32>> {
     unsafe {
         let _ = CloseHandle(snap);
     }
-    Some(live_children)
+
+    let root_creation = match windows_process_status(root_pid) {
+        WindowsPidStatus::Alive(ts) => Some(ts),
+        WindowsPidStatus::Exited | WindowsPidStatus::AccessDenied => None,
+    };
+    let mut descendants = Vec::new();
+    let mut queue = std::collections::VecDeque::from([(root_pid, root_creation)]);
+    let mut visited = std::collections::HashSet::from([root_pid]);
+    while let Some((parent, parent_creation)) = queue.pop_front() {
+        for &(ppid, pid) in &edges {
+            if ppid != parent || !visited.insert(pid) {
+                continue;
+            }
+            match windows_process_status(pid) {
+                WindowsPidStatus::Exited => {}
+                WindowsPidStatus::Alive(child_creation) => {
+                    // Reject parent-PID reuse where an unrelated older process predates `parent`.
+                    if parent_creation.is_some_and(|p_ts| child_creation < p_ts) {
+                        continue;
+                    }
+                    descendants.push(pid);
+                    queue.push_back((pid, Some(child_creation)));
+                }
+                WindowsPidStatus::AccessDenied => {
+                    descendants.push(pid);
+                    queue.push_back((pid, None));
+                }
+            }
+        }
+    }
+    Some(descendants)
+}
+
+#[cfg(windows)]
+fn windows_live_child_pids(parent_pid: u32) -> Option<Vec<u32>> {
+    windows_live_descendant_pids(parent_pid)
+}
+
+#[cfg(windows)]
+fn windows_terminate_tree_direct(root_pid: u32, leader_alive: bool, descendants: &[u32]) {
+    // Terminate deepest descendants first so children cannot respawn while the parent exits.
+    for &pid in descendants.iter().rev() {
+        let _ = windows_terminate_pid_direct(pid);
+    }
+    if leader_alive {
+        let _ = windows_terminate_pid_direct(root_pid);
+    }
 }
 
 #[cfg(windows)]
@@ -380,6 +448,7 @@ async fn run_taskkill_bounded_async(pid: u32, deadline: Instant) {
 
 #[cfg(windows)]
 fn wait_and_kill_windows_tree_sync(root_pid: u32, deadline: Instant) -> bool {
+    let mut attempt: u32 = 0;
     loop {
         let leader_alive = windows_process_status(root_pid) != WindowsPidStatus::Exited;
         let children = windows_live_child_pids(root_pid);
@@ -389,16 +458,21 @@ fn wait_and_kill_windows_tree_sync(root_pid: u32, deadline: Instant) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        if leader_alive {
-            run_taskkill_bounded_sync(root_pid, deadline);
-        } else if let Some(pids) = children {
-            for child_pid in pids {
-                if Instant::now() >= deadline {
-                    return false;
+        windows_terminate_tree_direct(root_pid, leader_alive, children.as_deref().unwrap_or(&[]));
+        // Only spawn slow `taskkill.exe` as a fallback if direct Win32 termination didn't clear the tree.
+        if attempt >= 3 {
+            if leader_alive {
+                run_taskkill_bounded_sync(root_pid, deadline);
+            } else if let Some(pids) = children {
+                for child_pid in pids {
+                    if Instant::now() >= deadline {
+                        return false;
+                    }
+                    run_taskkill_bounded_sync(child_pid, deadline);
                 }
-                run_taskkill_bounded_sync(child_pid, deadline);
             }
         }
+        attempt = attempt.saturating_add(1);
         if windows_process_status(root_pid) == WindowsPidStatus::Exited
             && windows_live_child_pids(root_pid)
                 .as_ref()
@@ -415,6 +489,7 @@ fn wait_and_kill_windows_tree_sync(root_pid: u32, deadline: Instant) -> bool {
 
 #[cfg(windows)]
 async fn wait_and_kill_windows_tree_async(root_pid: u32, deadline: Instant) -> bool {
+    let mut attempt: u32 = 0;
     loop {
         let leader_alive = windows_process_status(root_pid) != WindowsPidStatus::Exited;
         let children = windows_live_child_pids(root_pid);
@@ -424,16 +499,20 @@ async fn wait_and_kill_windows_tree_async(root_pid: u32, deadline: Instant) -> b
         if Instant::now() >= deadline {
             return false;
         }
-        if leader_alive {
-            run_taskkill_bounded_async(root_pid, deadline).await;
-        } else if let Some(pids) = children {
-            for child_pid in pids {
-                if Instant::now() >= deadline {
-                    return false;
+        windows_terminate_tree_direct(root_pid, leader_alive, children.as_deref().unwrap_or(&[]));
+        if attempt >= 3 {
+            if leader_alive {
+                run_taskkill_bounded_async(root_pid, deadline).await;
+            } else if let Some(pids) = children {
+                for child_pid in pids {
+                    if Instant::now() >= deadline {
+                        return false;
+                    }
+                    run_taskkill_bounded_async(child_pid, deadline).await;
                 }
-                run_taskkill_bounded_async(child_pid, deadline).await;
             }
         }
+        attempt = attempt.saturating_add(1);
         if windows_process_status(root_pid) == WindowsPidStatus::Exited
             && windows_live_child_pids(root_pid)
                 .as_ref()

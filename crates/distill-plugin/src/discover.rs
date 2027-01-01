@@ -85,7 +85,13 @@ fn scan_dir_bounded(
     reports: &mut BTreeSet<String>,
     tasks: &mut BTreeSet<String>,
 ) {
-    if depth > MAX_SCAN_DEPTH || *visited >= MAX_ENTRIES_VISITED || !dir.is_dir() {
+    if depth > MAX_SCAN_DEPTH || *visited >= MAX_ENTRIES_VISITED {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {

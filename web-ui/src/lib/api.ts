@@ -539,7 +539,7 @@ export type SetupWorkerPlan = {
 
 export type CapturePruneFormInput = {
   readonly path: string;
-  readonly maxAgeDays: string;
+  readonly maxAgeDays: string | number | null | undefined;
   readonly dropSecrets: boolean;
   readonly checkEmails: boolean;
   readonly dryRun: boolean;
@@ -576,7 +576,7 @@ export type IngestOpPayload = {
 export type CompareFormInput = {
   readonly baseReportPath: string;
   readonly tunedReportPath: string;
-  readonly minSliceCount: string;
+  readonly minSliceCount: string | number | null | undefined;
 };
 
 export type CompareOpPayload = {
@@ -960,7 +960,7 @@ export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
 export function buildCapturePrunePayload(input: CapturePruneFormInput): CapturePruneOpPayload {
   const path = input.path.trim();
   if (!path) throw new Error("Capture JSONL path is required.");
-  const maxAgeTrimmed = input.maxAgeDays.trim();
+  const maxAgeTrimmed = String(input.maxAgeDays ?? "").trim();
   let maxAgeDays: number | undefined;
   if (maxAgeTrimmed.length > 0) {
     const parsed = Number(maxAgeTrimmed);
@@ -1005,7 +1005,7 @@ export function buildComparePayload(input: CompareFormInput): CompareOpPayload {
   if (!basePath || !tunedPath) {
     throw new Error("Both base and tuned evaluation report paths are required.");
   }
-  const minSliceRaw = input.minSliceCount.trim();
+  const minSliceRaw = String(input.minSliceCount ?? "").trim();
   let minSlice: number | undefined;
   if (minSliceRaw.length > 0) {
     const parsed = Number(minSliceRaw);

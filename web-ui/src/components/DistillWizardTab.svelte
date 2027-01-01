@@ -1,15 +1,10 @@
 <script lang="ts">
   import {
-    buildCapturePrunePayload,
     buildDistillPayload,
-    buildIngestPayload,
-    formatBytes,
-    formatUnixSecs,
     splitPathLines,
     type CaptureInspection,
     type CapturePruneOpPayload,
     type CapturePruneSummary,
-    type DatasetFormat,
     type DiscoveredPaths,
     type DistillOpPayload,
     type DistillProfileConfig,
@@ -26,7 +21,6 @@
   import {
     DEFAULT_PROFILES,
     SUGGESTED_BASE_MODELS,
-    SUGGESTED_QUANT_TYPES,
     basenameOf,
     findProfile,
     formatWallDuration,
@@ -35,6 +29,9 @@
     recommendProfile,
   } from "../lib/profiles";
   import CaptureAndPlanTab from "./CaptureAndPlanTab.svelte";
+  import CaptureHygienePanel from "./CaptureHygienePanel.svelte";
+  import DatasetIngestPanel from "./DatasetIngestPanel.svelte";
+  import ProfileEditorCard from "./ProfileEditorCard.svelte";
   import ProfilePicker from "./ProfilePicker.svelte";
 
   let {
@@ -79,14 +76,8 @@
   let mode = $state<ModeId>("distill");
   let showCustomize = $state(false);
   let showProfileEditor = $state(false);
+  let profileEditorAsNew = $state(false);
   let confirmDeleteProfileId = $state<string | null>(null);
-  let draftProfileId = $state("");
-  let draftProfileLabel = $state("");
-  let draftProfileHint = $state("");
-  let draftMaxSeqLen = $state(2048);
-  let draftLoraR = $state(16);
-  let draftLoraAlpha = $state(32);
-  let draftQuantType = $state("Q4_K_M");
 
   const recommendedProfileId = $derived<string>(recommendProfile(preflight).profile);
   const recommendationReason = $derived(recommendProfile(preflight).reason);
@@ -128,12 +119,23 @@
     !activeProfileSpec.builtin || isBuiltinOverridden(activeProfileSpec),
   );
 
-  const canSaveProfile = $derived(
-    busyOp === null &&
-      onSaveProfile !== undefined &&
-      draftProfileId.trim().length > 0 &&
-      distillBaseModel.trim().length > 0,
-  );
+  const profileEditorDraft = $derived({
+    id: profileEditorAsNew ? `${activeProfileSpec.id}-custom` : activeProfileSpec.id,
+    label: profileEditorAsNew ? `${activeProfileSpec.label} (Custom)` : activeProfileSpec.label,
+    hardware_hint: activeProfileSpec.hardware_hint,
+    base_model: distillBaseModel,
+    recipe: distillRecipe,
+    secret_policy: distillSecretPolicy,
+    recover_verified_drafts: distillRecoverDrafts,
+    min_examples: distillMinExamples,
+    max_seq_len: activeProfileSpec.max_seq_len,
+    lora_r: activeProfileSpec.lora_r,
+    lora_alpha: activeProfileSpec.lora_alpha,
+    checkpoint_interval_steps: distillCheckpointSteps,
+    max_wall_secs: distillMaxWallSecs,
+    quant_type: activeProfileSpec.quant_type,
+    export_gguf: distillExportGguf,
+  });
 
   function handleSelectProfile(id: string): void {
     const spec = findProfile(profiles, id);
@@ -151,44 +153,15 @@
 
   function openProfileEditor(asNew: boolean): void {
     confirmDeleteProfileId = null;
-    if (asNew) {
-      draftProfileId = `${activeProfileSpec.id}-custom`;
-      draftProfileLabel = `${activeProfileSpec.label} (Custom)`;
-      draftProfileHint = activeProfileSpec.hardware_hint;
-    } else {
-      draftProfileId = activeProfileSpec.id;
-      draftProfileLabel = activeProfileSpec.label;
-      draftProfileHint = activeProfileSpec.hardware_hint;
-    }
-    draftMaxSeqLen = activeProfileSpec.max_seq_len;
-    draftLoraR = activeProfileSpec.lora_r;
-    draftLoraAlpha = activeProfileSpec.lora_alpha;
-    draftQuantType = activeProfileSpec.quant_type;
+    profileEditorAsNew = asNew;
     showProfileEditor = true;
   }
 
-  async function submitSaveProfile(): Promise<void> {
+  async function submitSaveProfile(payload: SaveProfileOpPayload): Promise<void> {
     if (!onSaveProfile) return;
-    const id = draftProfileId.trim().toLowerCase();
-    const ok = await onSaveProfile({
-      id,
-      label: draftProfileLabel.trim() || id,
-      hardware_hint: draftProfileHint.trim(),
-      base_model: distillBaseModel.trim(),
-      recipe: distillRecipe,
-      secret_policy: distillSecretPolicy,
-      recover_verified_drafts: distillRecoverDrafts,
-      min_examples: distillMinExamples,
-      max_seq_len: draftMaxSeqLen,
-      lora_r: draftLoraR,
-      lora_alpha: draftLoraAlpha,
-      checkpoint_interval_steps: distillCheckpointSteps,
-      max_wall_secs: distillMaxWallSecs,
-      quant_type: draftQuantType.trim() || activeProfileSpec.quant_type,
-      export_gguf: distillExportGguf,
-    });
+    const ok = await onSaveProfile(payload);
     if (ok) {
-      selectedProfile = id;
+      selectedProfile = payload.id;
       showProfileEditor = false;
     }
   }
@@ -206,41 +179,19 @@
     }
   }
 
-  // Capture hygiene state
-  let hygienePath = $state("");
-  let pruneMaxAgeDays = $state("30");
-  let pruneDropSecrets = $state(true);
-  let pruneCheckEmails = $state(false);
-
-  // Consented dataset ingest state
-  let ingestInputs = $state("");
-  let ingestOutDir = $state("staging/ingested");
-  let ingestFormat = $state<DatasetFormat>("auto");
-  let ingestValPath = $state("");
-  let ingestTestPath = $state("");
-  let ingestSecretPolicy = $state<SecretPolicy>("redact");
-  let ingestRedactEmails = $state(false);
-
   const canDistill = $derived(
     busyOp === null &&
       splitPathLines(distillCaptures).length > 0 &&
       distillWorkDir.trim().length > 0 &&
       distillBaseModel.trim().length > 0 &&
+      Number.isInteger(distillMinExamples) &&
+      distillMinExamples >= 1 &&
+      Number.isInteger(distillMaxWallSecs) &&
+      distillMaxWallSecs >= 60 &&
+      distillMaxWallSecs <= 604_800 &&
       (!distillAutoServe ||
         !distillExportGguf ||
         (distillPromoteBaseReport.trim().length > 0 && distillPromoteTasks.trim().length > 0)),
-  );
-
-  const canPrune = $derived(
-    busyOp === null &&
-      hygienePath.trim().length > 0 &&
-      (pruneMaxAgeDays.trim().length > 0 || pruneDropSecrets),
-  );
-
-  const canIngest = $derived(
-    busyOp === null &&
-      splitPathLines(ingestInputs).length > 0 &&
-      ingestOutDir.trim().length > 0,
   );
 
   async function submitDistill(dryRun: boolean): Promise<void> {
@@ -266,30 +217,6 @@
       dryRun,
     });
     await onDistill(payload);
-  }
-
-  async function submitPrune(dryRun: boolean): Promise<void> {
-    const payload = buildCapturePrunePayload({
-      path: hygienePath,
-      maxAgeDays: pruneMaxAgeDays,
-      dropSecrets: pruneDropSecrets,
-      checkEmails: pruneCheckEmails,
-      dryRun,
-    });
-    await onPruneCapture(payload);
-  }
-
-  async function submitIngest(): Promise<void> {
-    const payload = buildIngestPayload({
-      inputPathsRaw: ingestInputs,
-      outDir: ingestOutDir,
-      format: ingestFormat,
-      valPath: ingestValPath,
-      testPath: ingestTestPath,
-      secretPolicy: ingestSecretPolicy,
-      redactEmails: ingestRedactEmails,
-    });
-    await onIngestDataset(payload);
   }
 
   function appendPathLine(current: string, path: string): string {
@@ -422,65 +349,12 @@
       {/if}
 
       {#if showProfileEditor && onSaveProfile}
-        <div class="subcard" aria-label="Save hardware profile">
-          <div class="panel-hdr">
-            <h4>Save Hardware Profile</h4>
-            <button type="button" class="btn" onclick={() => (showProfileEditor = false)}>
-              Cancel
-            </button>
-          </div>
-          <p class="muted">
-            Saves the current parameters to <code>profiles.json</code> (shared by CLI
-            <code>--profile</code> and Web UI).
-          </p>
-          <div class="field-row">
-            <label>
-              Profile ID (lowercase, digits, - or _)
-              <input bind:value={draftProfileId} placeholder="rtx4090-8b" />
-            </label>
-            <label>
-              Display name
-              <input bind:value={draftProfileLabel} placeholder="RTX 4090 8B Nightly" />
-            </label>
-            <label>
-              Hardware note (optional)
-              <input bind:value={draftProfileHint} placeholder="24 GiB CUDA workstation" />
-            </label>
-          </div>
-          <div class="field-row">
-            <label>
-              Max sequence length
-              <input type="number" min="128" max="65536" step="128" bind:value={draftMaxSeqLen} />
-            </label>
-            <label>
-              LoRA rank (r)
-              <input type="number" min="4" max="256" step="4" bind:value={draftLoraR} />
-            </label>
-            <label>
-              LoRA alpha
-              <input type="number" min="4" max="512" step="4" bind:value={draftLoraAlpha} />
-            </label>
-            <label>
-              GGUF quant type
-              <input list="md-profile-quants" bind:value={draftQuantType} placeholder="Q4_K_M" />
-            </label>
-          </div>
-          <datalist id="md-profile-quants">
-            {#each SUGGESTED_QUANT_TYPES as quant (quant)}
-              <option value={quant}></option>
-            {/each}
-          </datalist>
-          <div class="row-actions">
-            <button
-              type="button"
-              class="btn primary"
-              disabled={!canSaveProfile}
-              onclick={submitSaveProfile}
-            >
-              Save Profile
-            </button>
-          </div>
-        </div>
+        <ProfileEditorCard
+          {busyOp}
+          initialDraft={profileEditorDraft}
+          onSave={submitSaveProfile}
+          onCancel={() => (showProfileEditor = false)}
+        />
       {/if}
 
       <div class="form">
@@ -736,256 +610,18 @@
   </div>
 
   <div hidden={simpleMode || mode !== "hygiene"} class="stack">
-    <section class="panel" aria-label="Capture inspection and retention pruning">
-      <h3>Capture Inspection &amp; Pruning</h3>
-      <p class="muted">
-        Inspect MoA capture logs for secret hits and draft density, then atomically prune old or
-        secret-bearing turns (always preview with Dry-Run first).
-      </p>
-      <div class="form">
-        <label>
-          Capture JSONL path
-          <input bind:value={hygienePath} placeholder="/path/to/moa-captures.jsonl" />
-        </label>
-        {#if discovered && discovered.capture_paths.length > 0}
-          <div class="chip-bar" aria-label="Detected capture files for hygiene">
-            <span class="chip-label">Detected:</span>
-            {#each discovered.capture_paths.slice(0, 6) as path (path)}
-              <button
-                type="button"
-                class="chip"
-                title={path}
-                onclick={() => (hygienePath = path)}
-              >
-                {basenameOf(path)}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        <div class="field-row">
-          <label>
-            Max age in days (optional)
-            <input type="number" min="1" bind:value={pruneMaxAgeDays} placeholder="30" />
-          </label>
-        </div>
-        <label class="chk">
-          <input type="checkbox" bind:checked={pruneDropSecrets} />
-          <span>Drop turns matching credential/secret patterns</span>
-        </label>
-        <label class="chk">
-          <input type="checkbox" bind:checked={pruneCheckEmails} />
-          <span>Also treat email addresses as sensitive</span>
-        </label>
-        <div class="row-actions">
-          <button
-            type="button"
-            class="btn"
-            disabled={!hygienePath.trim() || busyOp !== null}
-            onclick={() => onInspectCapture(hygienePath.trim())}
-          >
-            Inspect File
-          </button>
-          <button
-            type="button"
-            class="btn"
-            disabled={!canPrune}
-            onclick={() => submitPrune(true)}
-          >
-            Preview Prune (Dry-Run)
-          </button>
-          <button
-            type="button"
-            class="btn primary"
-            disabled={!canPrune}
-            onclick={() => submitPrune(false)}
-          >
-            Apply Prune
-          </button>
-        </div>
-      </div>
-
-      {#if captureSummary}
-        <dl class="metric-grid">
-          <div>
-            <dt>Valid / Total Lines</dt>
-            <dd>{captureSummary.valid_json_lines} / {captureSummary.total_lines}</dd>
-          </div>
-          <div>
-            <dt>Synthesized / Multi-Draft</dt>
-            <dd>{captureSummary.synthesized_turns} / {captureSummary.multi_draft_turns}</dd>
-          </div>
-          <div>
-            <dt>Turns With Secrets</dt>
-            <dd class={captureSummary.turns_with_secrets > 0 ? "warn-text" : ""}>
-              {captureSummary.turns_with_secrets}
-            </dd>
-          </div>
-          <div>
-            <dt>File Size</dt>
-            <dd>{formatBytes(captureSummary.file_bytes)}</dd>
-          </div>
-          {#if captureSummary.oldest_ts_unix_secs || captureSummary.newest_ts_unix_secs}
-            <div class="span-2">
-              <dt>Timestamp Range</dt>
-              <dd>
-                {formatUnixSecs(captureSummary.oldest_ts_unix_secs)} →
-                {formatUnixSecs(captureSummary.newest_ts_unix_secs)}
-              </dd>
-            </div>
-          {/if}
-        </dl>
-
-        {#if captureSummary.sample_preview && captureSummary.sample_preview.length > 0}
-          <div class="subcard" aria-label="Sample captured turns">
-            <div class="panel-hdr">
-              <h4>Sample Captured Turns (Redacted)</h4>
-              <span class="muted">
-                Showing first {captureSummary.sample_preview.length} of
-                {captureSummary.valid_json_lines} valid turns
-              </span>
-            </div>
-            <div class="sample-list">
-              {#each captureSummary.sample_preview as sample (sample.line_number)}
-                <article class="sample-item">
-                  <div class="sample-meta">
-                    <code>Line #{sample.line_number}</code>
-                    {#if sample.synthesized}
-                      <span class="pill good">Synthesized</span>
-                    {/if}
-                    {#if sample.draft_count > 0}
-                      <span class="pill">{sample.draft_count} drafts</span>
-                    {/if}
-                    {#if sample.has_secret}
-                      <span class="pill warn">Secret redacted</span>
-                    {/if}
-                  </div>
-                  {#if sample.prompt_preview}
-                    <p class="sample-line">
-                      <strong>Prompt:</strong> {sample.prompt_preview}
-                    </p>
-                  {/if}
-                  {#if sample.response_preview}
-                    <p class="sample-line">
-                      <strong>Response:</strong> {sample.response_preview}
-                    </p>
-                  {/if}
-                </article>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      {/if}
-
-      {#if pruneSummary}
-        <div class="subcard" aria-label="Capture prune result">
-          <div class="panel-hdr">
-            <h4>Prune Summary</h4>
-            <span class="pill {pruneSummary.dry_run ? 'warn' : 'good'}">
-              {pruneSummary.dry_run ? "DRY RUN" : "APPLIED"}
-            </span>
-          </div>
-          <dl class="metric-grid">
-            <div>
-              <dt>Before → Kept</dt>
-              <dd>{pruneSummary.lines_before} → {pruneSummary.lines_kept}</dd>
-            </div>
-            <div>
-              <dt>Removed (Age)</dt>
-              <dd>{pruneSummary.lines_removed_age}</dd>
-            </div>
-            <div>
-              <dt>Removed (Secrets)</dt>
-              <dd>{pruneSummary.lines_removed_secrets}</dd>
-            </div>
-          </dl>
-        </div>
-      {/if}
-    </section>
+    <CaptureHygienePanel
+      {busyOp}
+      {discovered}
+      {captureSummary}
+      {pruneSummary}
+      {onInspectCapture}
+      {onPruneCapture}
+    />
   </div>
 
   <div hidden={simpleMode || mode !== "ingest"} class="stack">
-    <section class="panel" aria-label="Ingest consented dataset">
-      <h3>Ingest Consented External Dataset</h3>
-      <p class="muted">
-        Normalize consented <code>chat</code>, <code>tools</code>, <code>completions</code>, or
-        <code>text</code> JSONL files into secret-scrubbed <code>train_sft.jsonl</code> with split
-        SHA-256 provenance.
-      </p>
-      <div class="form">
-        <label>
-          Input JSONL paths (one per line or comma-separated)
-          <textarea
-            rows="2"
-            bind:value={ingestInputs}
-            placeholder="/path/to/consented-chat.jsonl"
-          ></textarea>
-        </label>
-        <div class="field-row">
-          <label>
-            Output directory
-            <input bind:value={ingestOutDir} />
-          </label>
-          <label>
-            Input format
-            <select bind:value={ingestFormat}>
-              <option value="auto">auto (detect per line)</option>
-              <option value="chat">chat (messages[])</option>
-              <option value="tools">tools (messages[] + tools[])</option>
-              <option value="completions">completions (prompt + completion)</option>
-              <option value="text">text (raw document)</option>
-            </select>
-          </label>
-          <label>
-            Secret policy
-            <select bind:value={ingestSecretPolicy}>
-              <option value="redact">redact (scrub credentials)</option>
-              <option value="drop">drop (discard secret turns)</option>
-              <option value="off">off (no scrubbing)</option>
-            </select>
-          </label>
-        </div>
-        <div class="field-row">
-          <label>
-            Validation JSONL path (optional)
-            <input bind:value={ingestValPath} placeholder="/path/to/val.jsonl" />
-          </label>
-          <label>
-            Test JSONL path (optional, hashed only)
-            <input bind:value={ingestTestPath} placeholder="/path/to/test.jsonl" />
-          </label>
-        </div>
-        <label class="chk">
-          <input type="checkbox" bind:checked={ingestRedactEmails} />
-          <span>Also scrub or drop email addresses</span>
-        </label>
-        <div class="row-actions">
-          <button type="button" class="btn primary" disabled={!canIngest} onclick={submitIngest}>
-            Ingest Dataset
-          </button>
-        </div>
-      </div>
-
-      {#if ingestManifest}
-        <dl class="metric-grid">
-          <div>
-            <dt>Kept Train / Val</dt>
-            <dd>{ingestManifest.kept_examples} / {ingestManifest.kept_val_examples}</dd>
-          </div>
-          <div>
-            <dt>Redacted / Dropped</dt>
-            <dd>{ingestManifest.redacted_turns} / {ingestManifest.skipped_secret_turns}</dd>
-          </div>
-          <div>
-            <dt>Skipped Invalid</dt>
-            <dd>{ingestManifest.skipped_invalid}</dd>
-          </div>
-          <div class="span-2">
-            <dt>train_sft.jsonl SHA-256</dt>
-            <dd><code>{ingestManifest.train_sft_sha256}</code></dd>
-          </div>
-        </dl>
-      {/if}
-    </section>
+    <DatasetIngestPanel {busyOp} {ingestManifest} {onIngestDataset} />
   </div>
 
   <div hidden={simpleMode || mode !== "manual"}>
@@ -1003,6 +639,9 @@
   .stack {
     display: grid;
     gap: 14px;
+  }
+  .stack[hidden] {
+    display: none;
   }
   .subtabs {
     display: flex;
@@ -1045,8 +684,7 @@
     display: flex;
     gap: 8px;
   }
-  .panel h3,
-  .subcard h4 {
+  .panel h3 {
     font-size: 1rem;
     font-weight: 600;
     margin: 0;
@@ -1094,11 +732,13 @@
   select:focus-visible,
   textarea:focus-visible,
   .btn:focus-visible,
-  .subtab:focus-visible {
+  .subtab:focus-visible,
+  .chip:focus-visible {
     outline: 2px solid var(--md-accent);
     outline-offset: 2px;
   }
-  .row-actions {
+  .row-actions,
+  .customize-row {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
@@ -1146,14 +786,6 @@
     border-color: var(--md-bad);
     color: var(--md-bad);
   }
-  .subcard {
-    background: var(--md-panel);
-    border: 1px solid var(--md-border-soft);
-    border-radius: var(--md-radius);
-    display: grid;
-    gap: 10px;
-    padding: 12px;
-  }
   .metric-grid {
     background: var(--md-panel);
     border: 1px solid var(--md-border-soft);
@@ -1174,17 +806,6 @@
     margin: 2px 0 0;
     word-break: break-all;
   }
-  .span-2 {
-    grid-column: 1 / -1;
-  }
-  .warn-text {
-    color: var(--md-warn);
-  }
-  .customize-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
   .chip-bar {
     align-items: center;
     display: flex;
@@ -1204,38 +825,5 @@
     font: inherit;
     font-size: 0.78rem;
     padding: 3px 10px;
-  }
-  .chip:focus-visible {
-    outline: 2px solid var(--md-accent);
-    outline-offset: 2px;
-  }
-  .sample-list {
-    display: grid;
-    gap: 8px;
-  }
-  .sample-item {
-    background: var(--md-panel-strong);
-    border: 1px solid var(--md-border-soft);
-    border-radius: var(--md-radius);
-    display: grid;
-    gap: 4px;
-    padding: 8px 10px;
-  }
-  .sample-meta {
-    align-items: center;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 0.78rem;
-  }
-  .sample-line {
-    color: var(--md-muted);
-    font-size: 0.85rem;
-    margin: 0;
-    word-break: break-word;
-  }
-  .sample-line strong {
-    color: var(--md-fg);
-    font-weight: 600;
   }
 </style>

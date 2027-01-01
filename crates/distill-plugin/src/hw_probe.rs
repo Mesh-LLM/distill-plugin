@@ -136,8 +136,10 @@ fn probe_host_memory_sysinfo() -> (Option<u64>, Option<u64>, Option<u64>) {
     ) else {
         return (None, None, None);
     };
-    let total = bytes_to_mib(sys.total_memory());
-    let avail = bytes_to_mib(sys.available_memory());
+    let total_bytes = sys.total_memory();
+    let total = bytes_to_mib(total_bytes);
+    // Preserve exact zero available memory as `Some(0)` whenever total memory is known.
+    let avail = (total_bytes > 0).then_some(sys.available_memory() / (1024 * 1024));
     let swap_free = (sys.total_swap() > 0).then_some(sys.free_swap() / (1024 * 1024));
     (total, avail, swap_free)
 }

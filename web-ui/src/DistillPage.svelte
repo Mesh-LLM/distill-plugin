@@ -96,10 +96,17 @@
   let compareResult = $state.raw<CompareResponse | null>(null);
   let gradeResult = $state.raw<GradeResponse | null>(null);
   let exportPlan = $state.raw<ExportPlan | null>(null);
+  let gatePrefill = $state.raw<{
+    readonly id: number;
+    readonly basePath?: string;
+    readonly tunedPath?: string;
+  } | null>(null);
+  let gatePrefillSeq = 0;
 
   let mounted = true;
   let activeRefreshController: AbortController | null = null;
   let consecutivePollFailures = 0;
+  let logRequestSeq = 0;
 
   async function refreshAll(includePreflight = false, periodic = false): Promise<void> {
     if (periodic && (activeRefreshController !== null || document.hidden)) {
@@ -146,15 +153,19 @@
         discovered = discResp as DiscoveredPaths;
       }
 
-      if (selectedJobId) {
+      const pollTargetId = selectedJobId;
+      if (pollTargetId) {
+        const reqSeq = ++logRequestSeq;
         const logs = await callTool<JobLogsSnapshot>(
           host,
           "job_logs",
-          { job_id: selectedJobId, lines: logLines },
+          { job_id: pollTargetId, lines: logLines },
           controller.signal,
         );
         if (!mounted || controller.signal.aborted) return;
-        jobLogs = logs;
+        if (selectedJobId === pollTargetId && reqSeq === logRequestSeq) {
+          jobLogs = logs;
+        }
       }
       consecutivePollFailures = 0;
       if (feedback?.title === "Refresh failed" || feedback?.title === "Connection interrupted") {
@@ -252,9 +263,13 @@
   }
 
   async function fetchSelectedLogs(id: string, lines: number): Promise<void> {
+    const reqSeq = ++logRequestSeq;
     try {
-      jobLogs = await callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines });
+      const logs = await callTool<JobLogsSnapshot>(host, "job_logs", { job_id: id, lines });
+      if (!mounted || selectedJobId !== id || reqSeq !== logRequestSeq) return;
+      jobLogs = logs;
     } catch (err: unknown) {
+      if (!mounted || selectedJobId !== id || reqSeq !== logRequestSeq) return;
       jobLogs = null;
       feedback = { tone: "bad", title: "Failed loading logs", detail: errorMessage(err) };
     }
@@ -262,11 +277,13 @@
 
   async function handleSelectJob(id: string): Promise<void> {
     if (selectedJobId === id) {
+      logRequestSeq += 1;
       selectedJobId = null;
       jobLogs = null;
       return;
     }
     selectedJobId = id;
+    jobLogs = null;
     await fetchSelectedLogs(id, logLines);
   }
 
@@ -335,6 +352,23 @@
         tone: report.status === "verified" ? "success" : "warning",
       });
     });
+  }
+
+  function handleOpenInGate(job: JobRecord): void {
+    const promote = job.spec.post_train?.promote;
+    const reports = discovered?.eval_report_paths ?? [];
+    const basePath =
+      promote?.base_report_path ??
+      reports.find((p) => p.toLowerCase().includes("base")) ??
+      reports[0];
+    const tunedPath =
+      promote?.tuned_report_path ??
+      reports.find((p) => p.toLowerCase().includes("tuned") || p.startsWith(job.spec.output_dir)) ??
+      reports.find((p) => p !== basePath);
+    gatePrefillSeq += 1;
+    gatePrefill = { id: gatePrefillSeq, basePath, tunedPath };
+    setViewMode("advanced");
+    tab = "evaluate";
   }
 
   function handleRollback(): void {
@@ -656,6 +690,7 @@
       onPromoteJob={handlePromoteJob}
       onDeleteJob={handleDeleteJob}
       onVerifyBundle={handleVerifyBundle}
+      onOpenInGate={handleOpenInGate}
     />
   {/if}
 
@@ -663,6 +698,7 @@
     <EvaluateGateTab
       {busyOp}
       {discovered}
+      prefillRequest={gatePrefill}
       {compareResult}
       {gradeResult}
       onCompare={handleCompare}

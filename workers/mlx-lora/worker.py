@@ -352,13 +352,35 @@ def run_mlx_fuse(base_model: str, adapter_dir: Path, fused_dir: Path) -> int:
     return _run_mlx_subprocess(cmd)
 
 
+def _atomic_copy_file(src: Path, dst: Path) -> None:
+    """Copy `src` to `dst` atomically via a same-directory temp file and `os.replace`."""
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def _ensure_compat_adapter_filenames(adapter_dir: Path) -> None:
     mlx_weights = adapter_dir / "adapters.safetensors"
     peft_weights = adapter_dir / "adapter_model.safetensors"
-    if mlx_weights.is_file() and not peft_weights.exists():
-        shutil.copy2(mlx_weights, peft_weights)
+    mlx_ok = _is_valid_safetensors_file(mlx_weights)
+    peft_ok = _is_valid_safetensors_file(peft_weights)
+    if mlx_ok and (
+        not peft_ok or peft_weights.stat().st_size != mlx_weights.stat().st_size
+    ):
+        _atomic_copy_file(mlx_weights, peft_weights)
+    elif peft_ok and (
+        not mlx_ok or mlx_weights.stat().st_size != peft_weights.stat().st_size
+    ):
+        _atomic_copy_file(peft_weights, mlx_weights)
+    elif mlx_weights.is_file() and not peft_weights.exists():
+        _atomic_copy_file(mlx_weights, peft_weights)
     elif peft_weights.is_file() and not mlx_weights.exists():
-        shutil.copy2(peft_weights, mlx_weights)
+        _atomic_copy_file(peft_weights, mlx_weights)
 
 
 def _is_valid_safetensors_tensor_meta(meta: object, data_len: int) -> bool:
@@ -519,6 +541,37 @@ def _sft_stage_digest(
     )
 
 
+def _read_sft_completed_iters(adapter_dir: Path, resume_file: Path | None) -> int:
+    """Infer completed SFT iterations from progress metadata or numbered checkpoint filenames."""
+    progress_file = adapter_dir / "sft_progress.json"
+    recorded = 0
+    if progress_file.is_file() and not progress_file.is_symlink():
+        try:
+            raw = json.loads(progress_file.read_text(encoding="utf-8"))
+            val = raw.get("completed_iters") if isinstance(raw, dict) else None
+            if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                recorded = val
+        except (OSError, json.JSONDecodeError):
+            recorded = 0
+    from_name = 0
+    if resume_file is not None and resume_file.name.endswith("_adapters.safetensors"):
+        prefix = resume_file.name.removesuffix("_adapters.safetensors")
+        if prefix.isdigit():
+            from_name = int(prefix)
+    return max(recorded, from_name)
+
+
+def _write_json_atomic(path: Path, payload: dict[str, object]) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def _run_mlx_sft_stage(
     job: WorkerJobEnvelope,
     resolved_model: str,
@@ -531,6 +584,7 @@ def _run_mlx_sft_stage(
     sft_dir = spec.output_dir / "sft"
     sft_adapter = sft_dir / "adapter"
     if _adapter_matches_spec(sft_adapter, sft_digest):
+        _ensure_compat_adapter_filenames(sft_adapter)
         telemetry.merge_from(read_stage_stamp_telemetry(sft_adapter))
         emit_progress("sft", message="resumed cached MLX SFT adapter")
         return sft_adapter
@@ -567,25 +621,38 @@ def _run_mlx_sft_stage(
         resume_adapter_file=partial_resume,
         save_every=spec.checkpoint_interval_steps,
     )
-    cfg_path = sft_dir / "mlx_lora_config.yaml"
-    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     raw_iters = cfg["iters"]
-    sft_iters = raw_iters if isinstance(raw_iters, int) else 4
-    emit_progress(
-        "sft",
-        completed=0,
-        total=sft_iters,
-        message=f"starting MLX SFT ({profile.preset})",
+    total_sft_iters = raw_iters if isinstance(raw_iters, int) else 4
+    completed_iters = (
+        _read_sft_completed_iters(sft_adapter, partial_resume)
+        if partial_resume is not None
+        else 0
     )
+    remaining_iters = max(0, total_sft_iters - completed_iters)
     stage_tel = StageTelemetry()
-    sft_rc = run_mlx_lora(
-        cfg_path,
-        progress_stage="sft",
-        total_iters=sft_iters,
-        telemetry=stage_tel,
-    )
-    if sft_rc != 0:
-        raise RuntimeError(f"mlx_lm lora SFT exited with {sft_rc}")
+    if remaining_iters > 0 or not (sft_adapter / "adapter_config.json").is_file():
+        run_iters = remaining_iters if remaining_iters > 0 else 1
+        cfg["iters"] = run_iters
+        cfg_path = sft_dir / "mlx_lora_config.yaml"
+        cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+        emit_progress(
+            "sft",
+            completed=completed_iters,
+            total=total_sft_iters,
+            message=f"starting MLX SFT ({profile.preset})",
+        )
+        sft_rc = run_mlx_lora(
+            cfg_path,
+            progress_stage="sft",
+            total_iters=total_sft_iters,
+            telemetry=stage_tel,
+        )
+        if sft_rc != 0:
+            raise RuntimeError(f"mlx_lm lora SFT exited with {sft_rc}")
+        _write_json_atomic(
+            sft_adapter / "sft_progress.json",
+            {"completed_iters": completed_iters + run_iters},
+        )
     _ensure_compat_adapter_filenames(sft_adapter)
     if (
         _adapter_weights_file(sft_adapter) is None
@@ -670,8 +737,8 @@ def _format_mlx_dpo_pair_tokens(
     tokenizer: Any,
     pair: Mapping[str, object],
     max_seq_len: int,
-) -> tuple[list[int], list[int], int]:
-    """Tokenize `(prompt + chosen, prompt + rejected, prompt_len)` bounded to `max_seq_len`."""
+) -> tuple[list[int], list[int], int] | None:
+    """Tokenize `(prompt + chosen, prompt + rejected, prompt_len)` while preserving response tokens."""
     raw_msgs = pair["prompt_messages"]
     prompt_msgs: list[dict[str, object]] = (
         [dict(m) for m in raw_msgs if isinstance(m, Mapping)]
@@ -708,12 +775,57 @@ def _format_mlx_dpo_pair_tokens(
         rejected_text = f"{prompt_text}\nassistant: {rejected}"
 
     prompt_ids = [int(t) for t in encode(prompt_text)]
-    chosen_ids = [int(t) for t in encode(chosen_text)][:max_seq_len]
-    rejected_ids = [int(t) for t in encode(rejected_text)][:max_seq_len]
-    prompt_len = min(
-        len(prompt_ids), max(1, min(len(chosen_ids), len(rejected_ids)) - 1)
+    full_chosen = [int(t) for t in encode(chosen_text)]
+    full_rejected = [int(t) for t in encode(rejected_text)]
+
+    # Split at the shared prompt prefix so long prompts are trimmed before response tokens.
+    prefix_limit = min(len(prompt_ids), len(full_chosen), len(full_rejected))
+    prefix_len = 0
+    while (
+        prefix_len < prefix_limit
+        and full_chosen[prefix_len] == prompt_ids[prefix_len]
+        and full_rejected[prefix_len] == prompt_ids[prefix_len]
+    ):
+        prefix_len += 1
+    chosen_resp = full_chosen[prefix_len:]
+    rejected_resp = full_rejected[prefix_len:]
+    if not chosen_resp or not rejected_resp or chosen_resp == rejected_resp:
+        return None
+    if max_seq_len < 2:
+        return None
+
+    longest_resp = max(len(chosen_resp), len(rejected_resp))
+    reserved_resp = min(longest_resp, max(1, max_seq_len // 2))
+    max_prompt_len = max(1, max_seq_len - reserved_resp)
+    trimmed_prompt = prompt_ids[: min(prefix_len, max_prompt_len)]
+    if not trimmed_prompt:
+        trimmed_prompt = prompt_ids[:1]
+    if not trimmed_prompt:
+        return None
+    resp_budget = max_seq_len - len(trimmed_prompt)
+    if resp_budget < 1:
+        return None
+    chosen_tail = chosen_resp[:resp_budget]
+    rejected_tail = rejected_resp[:resp_budget]
+    if not chosen_tail or not rejected_tail or chosen_tail == rejected_tail:
+        return None
+    return (
+        trimmed_prompt + chosen_tail,
+        trimmed_prompt + rejected_tail,
+        len(trimmed_prompt),
     )
-    return chosen_ids, rejected_ids, prompt_len
+
+
+def _read_dpo_completed_steps(dpo_adapter_dir: Path) -> int:
+    progress_path = dpo_adapter_dir / "dpo_progress.json"
+    if not progress_path.is_file() or progress_path.is_symlink():
+        return 0
+    try:
+        raw = json.loads(progress_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+    val = raw.get("completed_steps") if isinstance(raw, dict) else None
+    return val if isinstance(val, int) and not isinstance(val, bool) and val > 0 else 0
 
 
 def run_mlx_dpo(
@@ -727,6 +839,8 @@ def run_mlx_dpo(
     dpo_learning_rate: float,
     dpo_epochs: int,
     checkpoint_interval_steps: int | None = None,
+    resume_checkpoint_path: Path | None = None,
+    resume_completed_steps: int = 0,
     telemetry: StageTelemetry | None = None,
 ) -> int:
     """Run single-copy Bradley-Terry DPO over LoRA parameters on Apple Silicon MLX."""
@@ -737,9 +851,16 @@ def run_mlx_dpo(
     from mlx.utils import tree_flatten  # pyright: ignore[reportMissingImports]
 
     model, tokenizer = mlx_lm.load(base_model, adapter_path=str(sft_adapter_dir))
-    encoded_pairs = [
-        _format_mlx_dpo_pair_tokens(tokenizer, pair, max_seq_len) for pair in pairs
-    ]
+    encoded_pairs: list[tuple[list[int], list[int], int]] = []
+    for pair in pairs:
+        formatted = _format_mlx_dpo_pair_tokens(tokenizer, pair, max_seq_len)
+        if formatted is not None:
+            encoded_pairs.append(formatted)
+    if not encoded_pairs:
+        raise ValueError(
+            "no usable DPO pairs remained after max_seq_len truncation "
+            "(all pairs had empty or identical responses)"
+        )
 
     def _seq_logprob(mod: Any, token_ids: list[int], prompt_len: int) -> Any:
         if len(token_ids) <= prompt_len:
@@ -751,12 +872,17 @@ def run_mlx_dpo(
         idx = mx.arange(targets.shape[0])
         return mx.sum(log_probs[idx, targets])
 
-    # Precompute frozen SFT reference log-probs once so unified memory holds only one model copy.
+    # Precompute frozen SFT reference log-probs from the original SFT adapter BEFORE loading any DPO checkpoint.
     ref_logps: list[tuple[float, float]] = []
     for chosen_ids, rejected_ids, prompt_len in encoded_pairs:
         rc = float(_seq_logprob(model, chosen_ids, prompt_len).item())
         rr = float(_seq_logprob(model, rejected_ids, prompt_len).item())
         ref_logps.append((rc, rr))
+
+    if resume_checkpoint_path is not None and _is_valid_safetensors_file(
+        resume_checkpoint_path
+    ):
+        model.load_weights(str(resume_checkpoint_path), strict=False)
 
     model.freeze()
     for _name, module in model.named_modules():
@@ -780,11 +906,26 @@ def run_mlx_dpo(
             margin, mx.array(1.0, dtype=mx.float32), with_logits=True
         )
 
+    def _save_dpo_weights_atomic(completed: int) -> None:
+        weights = dict(tree_flatten(model.trainable_parameters()))
+        dest = dpo_adapter_dir / "adapters.safetensors"
+        tmp = dest.with_name(f".adapters.{os.getpid()}.safetensors")
+        try:
+            mx.save_safetensors(str(tmp), weights)
+            os.replace(tmp, dest)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
+        _write_json_atomic(
+            dpo_adapter_dir / "dpo_progress.json", {"completed_steps": completed}
+        )
+
     loss_and_grad = nn.value_and_grad(model, _loss_fn)
     dpo_adapter_dir.mkdir(parents=True, exist_ok=True)
     src_cfg = sft_adapter_dir / "adapter_config.json"
     if src_cfg.is_file():
-        shutil.copy2(src_cfg, dpo_adapter_dir / "adapter_config.json")
+        _atomic_copy_file(src_cfg, dpo_adapter_dir / "adapter_config.json")
 
     total_steps = max(1, len(encoded_pairs) * max(1, dpo_epochs))
     step = 0
@@ -792,13 +933,15 @@ def run_mlx_dpo(
         for (chosen_ids, rejected_ids, prompt_len), (ref_c, ref_r) in zip(
             encoded_pairs, ref_logps, strict=True
         ):
+            step += 1
+            if step <= resume_completed_steps:
+                continue
             t_step = time.monotonic()
             loss, grads = loss_and_grad(
                 model, chosen_ids, rejected_ids, prompt_len, ref_c, ref_r
             )
             optimizer.update(model, grads)
             mx.eval(model.parameters(), optimizer.state, loss)
-            step += 1
             dt = max(1e-6, time.monotonic() - t_step)
             if telemetry is not None:
                 telemetry.record_tokens_per_sec(
@@ -825,13 +968,9 @@ def run_mlx_dpo(
                 and checkpoint_interval_steps > 0
                 and step % checkpoint_interval_steps == 0
             ):
-                weights = dict(tree_flatten(model.trainable_parameters()))
-                mx.save_safetensors(
-                    str(dpo_adapter_dir / "adapters.safetensors"), weights
-                )
+                _save_dpo_weights_atomic(step)
 
-    weights = dict(tree_flatten(model.trainable_parameters()))
-    mx.save_safetensors(str(dpo_adapter_dir / "adapters.safetensors"), weights)
+    _save_dpo_weights_atomic(total_steps)
     return 0
 
 
@@ -848,19 +987,35 @@ def _run_mlx_dpo_stage(
     dpo_dir = spec.output_dir / "dpo"
     dpo_adapter = dpo_dir / "adapter"
     if _adapter_matches_spec(dpo_adapter, dpo_digest):
+        _ensure_compat_adapter_filenames(dpo_adapter)
         telemetry.merge_from(read_stage_stamp_telemetry(dpo_adapter))
         emit_progress("dpo", message="resumed cached MLX DPO adapter")
         return dpo_adapter
 
     pairs = load_mlx_dpo_pairs(train_dpo_path)
-    if dpo_adapter.exists():
+    can_resume_mid_dpo = (
+        matches_in_progress_stage(dpo_dir, dpo_digest)
+        and not (dpo_adapter / "worker_stage.json").exists()
+    )
+    resume_ckpt = (
+        adapter_resume_path(dpo_adapter)
+        if (can_resume_mid_dpo and dpo_adapter.is_dir())
+        else None
+    )
+    resume_steps = (
+        _read_dpo_completed_steps(dpo_adapter) if resume_ckpt is not None else 0
+    )
+    if (not can_resume_mid_dpo or resume_ckpt is None) and dpo_adapter.exists():
         shutil.rmtree(dpo_adapter)
+        resume_steps = 0
+
     write_in_progress_stage(dpo_dir, dpo_digest)
     dpo_adapter.mkdir(parents=True, exist_ok=True)
+    total_steps = len(pairs) * max(1, spec.dpo_epochs)
     emit_progress(
         "dpo",
-        completed=0,
-        total=len(pairs) * max(1, spec.dpo_epochs),
+        completed=min(resume_steps, total_steps),
+        total=total_steps,
         message=f"starting MLX DPO ({len(pairs)} pairs, beta={spec.dpo_beta})",
     )
     stage_tel = StageTelemetry()
@@ -874,6 +1029,8 @@ def _run_mlx_dpo_stage(
         dpo_learning_rate=spec.dpo_learning_rate,
         dpo_epochs=spec.dpo_epochs,
         checkpoint_interval_steps=spec.checkpoint_interval_steps,
+        resume_checkpoint_path=resume_ckpt,
+        resume_completed_steps=resume_steps,
         telemetry=stage_tel,
     )
     if dpo_rc != 0:

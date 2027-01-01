@@ -1,0 +1,15 @@
+# Focused cargo-mutants configuration for Mesh-LLM/distill-plugin.
+# Excludes low-signal display/markdown rendering boilerplate so weekly mutation
+# runs finish cleanly and highlight real behavioral gaps in core/verify/export.
+
+exclude_globs = [
+    "crates/distill-verify/src/gate_markdown.rs",
+    "xtask/**",
+]
+
+exclude_re = [
+    "impl.*fmt::Display.*::fmt",
+    "impl.*fmt::Debug.*::fmt",
+    "render_model_card",
+    "render_adapter_load_block",
+]

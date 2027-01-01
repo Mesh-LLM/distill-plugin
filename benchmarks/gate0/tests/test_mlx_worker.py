@@ -394,6 +394,58 @@ class MlxLoraWorkerTests(unittest.TestCase):
         # Pre-tokenized TRL rows: chosen = min(6, 10)=6, rejected = min(7, 10)=7 => 13.
         self.assertEqual(count_dpo_epoch_tokens(_FakeTok(), trl_rows, max_seq_len=10), 13)
 
+    def test_dpo_truncation_preserves_response_tokens_and_compat_copy_repairs_truncation(
+        self,
+    ) -> None:
+        mod: Any = _load_mlx_worker_module()
+
+        class _WordTok:
+            def __init__(self) -> None:
+                self.vocab: dict[str, int] = {}
+
+            def encode(self, text: str) -> list[int]:
+                out: list[int] = []
+                for w in text.split():
+                    if w not in self.vocab:
+                        self.vocab[w] = 100 + len(self.vocab)
+                    out.append(self.vocab[w])
+                return out
+
+        tok = _WordTok()
+        long_prompt = " ".join(f"p{i}" for i in range(40))
+        pair = {
+            "prompt_messages": [{"role": "user", "content": long_prompt}],
+            "chosen": "good_answer_token",
+            "rejected": "bad_answer_token",
+        }
+        formatted = mod._format_mlx_dpo_pair_tokens(tok, pair, max_seq_len=12)
+        self.assertIsNotNone(formatted)
+        chosen_ids, rejected_ids, prompt_len = formatted
+        self.assertLessEqual(len(chosen_ids), 12)
+        self.assertLessEqual(len(rejected_ids), 12)
+        self.assertLess(prompt_len, len(chosen_ids))
+        self.assertNotEqual(chosen_ids[prompt_len:], rejected_ids[prompt_len:])
+
+        # Identical responses produce no preference signal and must be rejected.
+        same_pair = {
+            "prompt_messages": [{"role": "user", "content": "hi"}],
+            "chosen": "same",
+            "rejected": "same",
+        }
+        self.assertIsNone(mod._format_mlx_dpo_pair_tokens(tok, same_pair, max_seq_len=16))
+
+        # Truncated compatibility copy must be repaired atomically from canonical SafeTensors.
+        with tempfile.TemporaryDirectory() as tmp:
+            ad_dir = Path(tmp)
+            header = json.dumps(
+                {"w": {"dtype": "F16", "shape": [2], "data_offsets": [0, 4]}}
+            ).encode()
+            valid_st = len(header).to_bytes(8, "little") + header + b"\x00\x00\x00\x00"
+            (ad_dir / "adapters.safetensors").write_bytes(valid_st)
+            (ad_dir / "adapter_model.safetensors").write_bytes(b"truncated")
+            mod._ensure_compat_adapter_filenames(ad_dir)
+            self.assertEqual((ad_dir / "adapter_model.safetensors").read_bytes(), valid_st)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 mod exec;
 mod gate;
+mod gate_markdown;
 mod open_traffic;
 mod rubric;
 mod shell_readonly;
@@ -12,10 +13,10 @@ pub use gate::{
     Decision, EvalReport, GateCheckResults, GateStatus, GateThresholds, GoNoGoVerdict,
     PairedTaskDiff, PairedTaskOutcome, SliceGateStatus, SliceGateSummary, SliceGateVerdict,
     SliceSummary, SplitSummary, WinLossTie, compute_paired_task_diffs, compute_win_loss_tie,
-    evaluate_go_no_go, evaluate_reports_go_no_go, format_comparison_markdown,
-    format_comparison_markdown_with_thresholds, summarize_results, validate_matched_cohort,
+    evaluate_go_no_go, evaluate_reports_go_no_go, summarize_results, validate_matched_cohort,
     validate_report_summary,
 };
+pub use gate_markdown::{format_comparison_markdown, format_comparison_markdown_with_thresholds};
 pub use open_traffic::{
     OpenTrafficTurnSpec, ToolChoicePolicy, extract_tool_calls_from_text, format_openai_tool_calls,
     grade_open_traffic_candidate, infer_open_traffic_spec, validate_json_schema,

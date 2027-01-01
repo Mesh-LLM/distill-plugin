@@ -490,8 +490,65 @@ impl FromStr for DistillProfile {
 
 #[cfg(test)]
 mod tests {
-    use super::{DistillProfile, TrainRecipe};
+    use super::{DistillProfile, JobError, JobPhase, TrainRecipe};
     use std::str::FromStr;
+
+    #[test]
+    fn job_error_is_committed_and_train_recipe_and_phase_helpers_cover_variants() {
+        let committed = JobError::SyncAfterCommit {
+            path: "/tmp/jobs".to_string(),
+            source: std::io::Error::other("fsync failed"),
+        };
+        assert!(committed.is_committed());
+        assert!(!JobError::InvalidSpec("bad".to_string()).is_committed());
+        assert!(
+            !JobError::Io {
+                path: "/tmp/jobs".to_string(),
+                source: std::io::Error::other("io"),
+            }
+            .is_committed()
+        );
+
+        assert_eq!(TrainRecipe::SftLora.as_str(), "sft-lora");
+        assert_eq!(TrainRecipe::SftDpoLora.as_str(), "sft-dpo-lora");
+        assert_eq!(TrainRecipe::SftLora.to_string(), "sft-lora");
+        assert_eq!(TrainRecipe::SftDpoLora.to_string(), "sft-dpo-lora");
+        assert_eq!(
+            TrainRecipe::from_str("sft-lora").ok(),
+            Some(TrainRecipe::SftLora)
+        );
+        assert_eq!(
+            TrainRecipe::from_str("SFT_LORA").ok(),
+            Some(TrainRecipe::SftLora)
+        );
+        assert_eq!(
+            TrainRecipe::from_str("sft-dpo-lora").ok(),
+            Some(TrainRecipe::SftDpoLora)
+        );
+        assert_eq!(
+            TrainRecipe::from_str("sft_dpo_lora").ok(),
+            Some(TrainRecipe::SftDpoLora)
+        );
+        assert!(TrainRecipe::from_str("unknown").is_err());
+
+        for (phase, name, terminal, running) in [
+            (JobPhase::Planned, "planned", false, false),
+            (JobPhase::RunningSft, "running_sft", false, true),
+            (JobPhase::RunningDpo, "running_dpo", false, true),
+            (JobPhase::ExportingGguf, "exporting_gguf", false, true),
+            (JobPhase::EvaluatingGate, "evaluating_gate", false, true),
+            (JobPhase::Succeeded, "succeeded", true, false),
+            (JobPhase::Preempted, "preempted", false, false),
+            (JobPhase::Cancelled, "cancelled", true, false),
+            (JobPhase::RejectedByGate, "rejected_by_gate", true, false),
+            (JobPhase::Failed, "failed", true, false),
+        ] {
+            assert_eq!(phase.as_str(), name);
+            assert_eq!(phase.to_string(), name);
+            assert_eq!(phase.is_terminal(), terminal);
+            assert_eq!(phase.is_running(), running);
+        }
+    }
 
     #[test]
     fn distill_profile_parses_and_resolves_hardware_defaults() {
