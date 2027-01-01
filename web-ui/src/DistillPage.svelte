@@ -11,6 +11,7 @@
     type CompareOpPayload,
     type CompareResponse,
     type DeleteProfileResponse,
+    type DiscoveredPaths,
     type DistillOpPayload,
     type DistillProfileConfig,
     type DistillReport,
@@ -29,6 +30,7 @@
     type PromotedSlotStatus,
     type SaveProfileOpPayload,
     type SaveProfileResponse,
+    type SetupWorkerPlan,
     type StatusResponse,
   } from "./lib/api";
   import {
@@ -79,6 +81,7 @@
   let status = $state.raw<StatusResponse | null>(null);
   let preflight = $state.raw<PreflightReport | null>(null);
   let profiles = $state.raw<readonly DistillProfileConfig[]>(DEFAULT_PROFILES);
+  let discovered = $state.raw<DiscoveredPaths | null>(null);
   let jobs = $state.raw<readonly JobRecord[]>([]);
   let slot = $state.raw<PromotedSlotStatus | null>(null);
   let selectedJobId = $state<string | null>(null);
@@ -95,9 +98,10 @@
 
   let mounted = true;
   let activeRefreshController: AbortController | null = null;
+  let consecutivePollFailures = 0;
 
   async function refreshAll(includePreflight = false, periodic = false): Promise<void> {
-    if (periodic && activeRefreshController !== null) {
+    if (periodic && (activeRefreshController !== null || document.hidden)) {
       return;
     }
     activeRefreshController?.abort();
@@ -120,8 +124,13 @@
             controller.signal,
           ).catch(() => null),
         );
+        reqs.push(
+          callTool<DiscoveredPaths>(host, "discover_paths", {}, controller.signal).catch(
+            () => null,
+          ),
+        );
       }
-      const [st, jl, sl, ck, profResp] = await Promise.all(reqs);
+      const [st, jl, sl, ck, profResp, discResp] = await Promise.all(reqs);
       if (!mounted || controller.signal.aborted) return;
 
       status = st as StatusResponse;
@@ -131,6 +140,9 @@
       const loadedProfiles = (profResp as { profiles?: DistillProfileConfig[] } | null)?.profiles;
       if (loadedProfiles && loadedProfiles.length > 0) {
         profiles = loadedProfiles.slice();
+      }
+      if (discResp) {
+        discovered = discResp as DiscoveredPaths;
       }
 
       if (selectedJobId) {
@@ -143,12 +155,25 @@
         if (!mounted || controller.signal.aborted) return;
         jobLogs = logs;
       }
-      if (feedback?.title === "Refresh failed") {
+      consecutivePollFailures = 0;
+      if (feedback?.title === "Refresh failed" || feedback?.title === "Connection interrupted") {
         feedback = null;
       }
     } catch (err: unknown) {
       if (controller.signal.aborted || !mounted) return;
-      feedback = { tone: "bad", title: "Refresh failed", detail: errorMessage(err) };
+      if (periodic) {
+        consecutivePollFailures += 1;
+        if (consecutivePollFailures >= 2) {
+          feedback = {
+            tone: "warn",
+            title: "Connection interrupted",
+            detail: `Retrying automatically… (${errorMessage(err)})`,
+          };
+        }
+      } else {
+        consecutivePollFailures = 0;
+        feedback = { tone: "bad", title: "Refresh failed", detail: errorMessage(err) };
+      }
     } finally {
       if (activeRefreshController === controller) {
         activeRefreshController = null;
@@ -156,6 +181,12 @@
       if (mounted && !controller.signal.aborted) {
         loading = false;
       }
+    }
+  }
+
+  function handleVisibilityChange(): void {
+    if (!document.hidden && mounted) {
+      void refreshAll(false, true);
     }
   }
 
@@ -172,13 +203,14 @@
     label: string,
     fn: () => Promise<void>,
     jobId: string | null = null,
+    refreshPreflight = false,
   ): Promise<boolean> {
     busyOp = label;
     busyJobId = jobId;
     feedback = null;
     try {
       await fn();
-      await refreshAll(false, false);
+      await refreshAll(refreshPreflight, false);
       return true;
     } catch (err: unknown) {
       const msg = errorMessage(err);
@@ -188,6 +220,25 @@
       busyOp = null;
       busyJobId = null;
     }
+  }
+
+  function handleSetupWorker(): void {
+    void runAction(
+      "Setup worker",
+      async () => {
+        const plan = await callTool<SetupWorkerPlan>(host, "setup_worker", {
+          backend: "auto",
+          dry_run: false,
+        });
+        notifyFeedback(
+          "good",
+          "Worker environment ready",
+          `${plan.backend} venv at ${plan.venv_dir}`,
+        );
+      },
+      null,
+      true,
+    );
   }
 
   async function fetchSelectedLogs(id: string, lines: number): Promise<void> {
@@ -433,6 +484,8 @@
   });
 </script>
 
+<svelte:document onvisibilitychange={handleVisibilityChange} />
+
 <div class="shell" style={themeStyleVars(host.appearance)}>
   <header class="page-hdr">
     <div>
@@ -478,7 +531,13 @@
 
   <StatusCards {status} {preflight} />
 
-  <SetupChecklist {status} {preflight} onCopy={handleCopy} />
+  <SetupChecklist
+    {status}
+    {preflight}
+    {busyOp}
+    onCopy={handleCopy}
+    onSetupWorker={handleSetupWorker}
+  />
 
   <nav class="tabs" aria-label="Distillation views">
     <button
@@ -592,6 +651,7 @@
   <div hidden={viewMode !== "advanced" || tab !== "evaluate"}>
     <EvaluateGateTab
       {busyOp}
+      {discovered}
       {compareResult}
       {gradeResult}
       onCompare={handleCompare}
@@ -605,6 +665,7 @@
       simpleMode={viewMode === "simple"}
       {preflight}
       {profiles}
+      {discovered}
       {captureSummary}
       {pruneSummary}
       {distillReport}

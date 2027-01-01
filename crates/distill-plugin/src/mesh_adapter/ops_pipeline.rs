@@ -18,18 +18,20 @@ use distill_verify::{
 use mesh_llm_plugin::{OperationRouter, PluginError, json_schema_operation};
 use serde_json::{Value, json};
 
+use crate::discover::discover_local_paths;
 use crate::distill_flow::{
     DistillExecMode, DistillOptions, DistillRunMode, resolve_distill_source, run_distill_async,
 };
 use crate::eval_client::{GradeEndpointOptions, evaluate_endpoint, write_eval_report};
 use crate::paths::default_promoted_slot_dir;
 use crate::post_train::PostTrainOptions;
+use crate::setup_worker::{SetupBackend, SetupWorkerOptions, execute_setup_worker};
 use crate::supervisor::TrainerSupervisor;
 
 use super::args::{
     CaptureInspectOpArgs, CapturePruneOpArgs, DeleteProfileOpArgs, DistillOpArgs, EmptyArgs,
     ExportPlanOpArgs, GradeOpArgs, PromoteOpArgs, RollbackOpArgs, SaveProfileOpArgs,
-    SlotStatusOpArgs, VerifyBundleOpArgs, trim_non_blank,
+    SetupWorkerOpArgs, SlotStatusOpArgs, VerifyBundleOpArgs, trim_non_blank,
 };
 
 pub(super) fn register_export_and_eval_ops(router: &mut OperationRouter) {
@@ -507,6 +509,70 @@ pub(super) fn register_profile_ops(router: &mut OperationRouter, supervisor: Tra
                 .map_err(|e| PluginError::internal(format!("delete_profile join failed: {e}")))?
                 .map_err(|e| PluginError::invalid_params(e.to_string()))?;
                 serde_json::to_value(outcome).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+}
+
+pub(super) fn register_discover_and_setup_ops(
+    router: &mut OperationRouter,
+    supervisor: TrainerSupervisor,
+) {
+    router.add_json_default::<EmptyArgs, Value, _>(
+        json_schema_operation::<EmptyArgs>(
+            "discover_paths",
+            "Discover local MoA capture JSONL files, evaluation report JSON files, and benchmark task suites under safe bounded roots.",
+        ),
+        move |_args, _ctx| {
+            let jobs_dir = supervisor.jobs_dir();
+            Box::pin(async move {
+                let found = tokio::task::spawn_blocking(move || discover_local_paths(&jobs_dir))
+                    .await
+                    .map_err(|e| {
+                        PluginError::internal(format!("discover_paths join failed: {e}"))
+                    })?;
+                serde_json::to_value(found).map_err(|e| PluginError::internal(e.to_string()))
+            })
+        },
+    );
+
+    router.add_json_default::<SetupWorkerOpArgs, Value, _>(
+        json_schema_operation::<SetupWorkerOpArgs>(
+            "setup_worker",
+            "Bootstrap or inspect the managed isolated Python training virtual environment (CUDA or Apple Silicon MLX).",
+        ),
+        move |args, _ctx| {
+            Box::pin(async move {
+                let backend = match trim_non_blank(args.backend).as_deref() {
+                    None | Some("auto") => SetupBackend::Auto,
+                    Some("cuda") => SetupBackend::Cuda,
+                    Some("mlx") => SetupBackend::Mlx,
+                    Some(other) => {
+                        return Err(PluginError::invalid_params(format!(
+                            "invalid backend {other:?} (expected 'auto', 'cuda', or 'mlx')"
+                        )));
+                    }
+                };
+                let torch_index_url = trim_non_blank(args.torch_index_url);
+                if let Some(ref url) = torch_index_url
+                    && !url.starts_with("https://")
+                {
+                    return Err(PluginError::invalid_params(
+                        "torch_index_url must use https://",
+                    ));
+                }
+                let opts = SetupWorkerOptions {
+                    backend,
+                    venv_dir: None,
+                    base_python: None,
+                    torch_index_url,
+                    dry_run: args.dry_run,
+                };
+                let plan = tokio::task::spawn_blocking(move || execute_setup_worker(&opts))
+                    .await
+                    .map_err(|e| PluginError::internal(format!("setup_worker join failed: {e}")))?
+                    .map_err(|e| PluginError::invalid_params(e.to_string()))?;
+                serde_json::to_value(plan).map_err(|e| PluginError::internal(e.to_string()))
             })
         },
     );

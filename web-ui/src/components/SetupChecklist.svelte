@@ -4,11 +4,15 @@
   let {
     status,
     preflight,
+    busyOp = null,
     onCopy,
+    onSetupWorker,
   }: {
     status: StatusResponse | null;
     preflight: PreflightReport | null;
+    busyOp?: string | null;
     onCopy: (label: string, text: string) => void;
+    onSetupWorker?: () => void;
   } = $props();
 
   const needsObservation = $derived(
@@ -74,13 +78,25 @@
             </p>
             <pre class="snippet">{setupWorkerCmd}</pre>
           </div>
-          <button
-            type="button"
-            class="btn"
-            onclick={() => onCopy("Setup command", setupWorkerCmd)}
-          >
-            Copy Command
-          </button>
+          <div class="btn-group">
+            {#if onSetupWorker}
+              <button
+                type="button"
+                class="btn primary"
+                disabled={busyOp !== null}
+                onclick={onSetupWorker}
+              >
+                {busyOp === "Setup worker" ? "Installing worker…" : "Run Setup Worker"}
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="btn"
+              onclick={() => onCopy("Setup command", setupWorkerCmd)}
+            >
+              Copy Command
+            </button>
+          </div>
         </div>
       {/if}
     </div>
@@ -162,6 +178,15 @@
     font: inherit;
     font-size: 0.85rem;
     padding: 6px 12px;
+  }
+  .btn.primary {
+    background: var(--md-accent);
+    border-color: var(--md-accent);
+    color: var(--md-accent-ink);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
   .btn:focus-visible {
     outline: 2px solid var(--md-accent);

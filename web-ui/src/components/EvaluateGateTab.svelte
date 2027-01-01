@@ -5,19 +5,23 @@
     formatSignedDelta,
     type CompareOpPayload,
     type CompareResponse,
+    type DiscoveredPaths,
     type GradeOpPayload,
     type GradeResponse,
     type SliceGateStatus,
   } from "../lib/api";
+  import { basenameOf } from "../lib/profiles";
 
   let {
     busyOp,
+    discovered = null,
     compareResult,
     gradeResult,
     onCompare,
     onGrade,
   }: {
     busyOp: string | null;
+    discovered?: DiscoveredPaths | null;
     compareResult: CompareResponse | null;
     gradeResult: GradeResponse | null;
     onCompare: (payload: CompareOpPayload) => void;
@@ -110,6 +114,32 @@
           Tuned report JSON path
           <input bind:value={tunedReportPath} placeholder="staging/eval-tuned.json" />
         </label>
+        {#if discovered && discovered.eval_report_paths.length > 0}
+          <div class="chip-bar" aria-label="Detected evaluation reports">
+            <span class="chip-label">Detected reports:</span>
+            {#each discovered.eval_report_paths.slice(0, 6) as path (path)}
+              <span class="chip-pair" title={path}>
+                <code>{basenameOf(path)}</code>
+                <button
+                  type="button"
+                  class="chip"
+                  aria-label={`Use ${basenameOf(path)} as base report`}
+                  onclick={() => (baseReportPath = path)}
+                >
+                  Base
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  aria-label={`Use ${basenameOf(path)} as tuned report`}
+                  onclick={() => (tunedReportPath = path)}
+                >
+                  Tuned
+                </button>
+              </span>
+            {/each}
+          </div>
+        {/if}
         <label>
           Min slice count (optional, default 6)
           <input type="number" min="1" bind:value={minSliceCount} placeholder="6" />
@@ -148,6 +178,21 @@
           Benchmark tasks JSONL path
           <input bind:value={gradeTasksPath} />
         </label>
+        {#if discovered && discovered.task_suite_paths.length > 0}
+          <div class="chip-bar" aria-label="Detected benchmark task suites">
+            <span class="chip-label">Detected suites:</span>
+            {#each discovered.task_suite_paths.slice(0, 6) as path (path)}
+              <button
+                type="button"
+                class="chip"
+                title={path}
+                onclick={() => (gradeTasksPath = path)}
+              >
+                {basenameOf(path)}
+              </button>
+            {/each}
+          </div>
+        {/if}
         <div class="field-row">
           <label>
             Output report JSON path
@@ -416,9 +461,40 @@
     padding: 6px 10px;
   }
   input:focus-visible,
-  .btn:focus-visible {
+  .btn:focus-visible,
+  .chip:focus-visible {
     outline: 2px solid var(--md-accent);
     outline-offset: 2px;
+  }
+  .chip-bar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip-label {
+    color: var(--md-muted);
+    font-size: 0.78rem;
+  }
+  .chip-pair {
+    align-items: center;
+    background: var(--md-panel);
+    border: 1px solid var(--md-border-soft);
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: 0.78rem;
+    gap: 6px;
+    padding: 2px 6px 2px 10px;
+  }
+  .chip {
+    background: var(--md-panel);
+    border: 1px solid var(--md-border);
+    border-radius: 999px;
+    color: var(--md-fg);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 2px 9px;
   }
   .row-actions,
   .gate-pills {

@@ -338,6 +338,19 @@ pub(super) struct DeleteProfileOpArgs {
     pub(super) id: String,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub(super) struct SetupWorkerOpArgs {
+    /// Target backend (`auto`, `cuda`, or `mlx`; defaults to `auto`).
+    #[serde(default)]
+    pub(super) backend: Option<String>,
+    /// Optional HTTPS `PyTorch` wheel index URL (e.g., `https://download.pytorch.org/whl/cu124`).
+    #[serde(default)]
+    pub(super) torch_index_url: Option<String>,
+    /// Return the resolved install commands without modifying disk.
+    #[serde(default)]
+    pub(super) dry_run: bool,
+}
+
 const fn default_true_flag() -> bool {
     true
 }
