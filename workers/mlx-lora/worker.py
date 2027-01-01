@@ -21,6 +21,7 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 with contextlib.nullcontext():
     _gate0_src = Path(__file__).resolve().parents[2] / "benchmarks" / "gate0" / "src"
@@ -737,12 +738,12 @@ def run_mlx_dpo(
         _format_mlx_dpo_pair_tokens(tokenizer, pair, max_seq_len) for pair in pairs
     ]
 
-    def _seq_logprob(mod: object, token_ids: list[int], prompt_len: int) -> object:
+    def _seq_logprob(mod: Any, token_ids: list[int], prompt_len: int) -> Any:
         if len(token_ids) <= prompt_len:
             return mx.array(0.0, dtype=mx.float32)
         inputs = mx.array([token_ids[:-1]], dtype=mx.int32)
         targets = mx.array(token_ids[prompt_len:], dtype=mx.int32)
-        logits = mod(inputs)[0, prompt_len - 1 :, :].astype(mx.float32)  # type: ignore[operator]
+        logits = mod(inputs)[0, prompt_len - 1 :, :].astype(mx.float32)
         log_probs = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
         idx = mx.arange(targets.shape[0])
         return mx.sum(log_probs[idx, targets])
@@ -750,8 +751,8 @@ def run_mlx_dpo(
     # Precompute frozen SFT reference log-probs once so unified memory holds only one model copy.
     ref_logps: list[tuple[float, float]] = []
     for chosen_ids, rejected_ids, prompt_len in encoded_pairs:
-        rc = float(_seq_logprob(model, chosen_ids, prompt_len).item())  # type: ignore[attr-defined]
-        rr = float(_seq_logprob(model, rejected_ids, prompt_len).item())  # type: ignore[attr-defined]
+        rc = float(_seq_logprob(model, chosen_ids, prompt_len).item())
+        rr = float(_seq_logprob(model, rejected_ids, prompt_len).item())
         ref_logps.append((rc, rr))
 
     model.freeze()
@@ -762,13 +763,13 @@ def run_mlx_dpo(
     optimizer = optim.Adam(learning_rate=dpo_learning_rate)
 
     def _loss_fn(
-        mod: object,
+        mod: Any,
         chosen_ids: list[int],
         rejected_ids: list[int],
         prompt_len: int,
         ref_c: float,
         ref_r: float,
-    ) -> object:
+    ) -> Any:
         pol_c = _seq_logprob(mod, chosen_ids, prompt_len)
         pol_r = _seq_logprob(mod, rejected_ids, prompt_len)
         margin = dpo_beta * ((pol_c - ref_c) - (pol_r - ref_r))
@@ -804,9 +805,11 @@ def run_mlx_dpo(
                     getattr(mx, "metal", None), "get_peak_memory", None
                 )
                 if callable(peak_fn):
-                    peak_bytes = int(peak_fn())
-                    if peak_bytes > 0:
-                        telemetry.record_peak_mem_mib(round(peak_bytes / (1024 * 1024)))
+                    raw_peak = peak_fn()
+                    if isinstance(raw_peak, (int, float)) and raw_peak > 0:
+                        telemetry.record_peak_mem_mib(
+                            round(float(raw_peak) / (1024 * 1024))
+                        )
             emit_progress(
                 "dpo",
                 completed=step,
