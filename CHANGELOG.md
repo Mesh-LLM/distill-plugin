@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Unified `DistillTelemetrySnapshot` in `crates/distill-plugin/src/mesh_adapter/telemetry.rs` feeding both `plugin_status.v1` and Prometheus exposition via `--metrics-textfile` (`MESH_DISTILL_METRICS_TEXTFILE`, atomic `node_exporter` textfile writes) and `--metrics-addr` (`MESH_DISTILL_METRICS_ADDR`, HTTP `/metrics` + `/health`).
+- Mutation-killing unit tests for `distill-core::job::transitions`, `distill-verify::gate`, and `distill-verify::shell_readonly`, plus `WorkflowGuideBanner` / `DistillPage` UI tests.
+
+### Changed
+- Deduplicated `setup_worker` dispatch in `WorkflowGuideBanner.svelte` and refreshed `docs/web-ui-preview.png` from live `v0.11.0` Jetson Orin Nano GPU UI.
+
 ## [0.11.0] - 2027-01-01
 
 ### Added
