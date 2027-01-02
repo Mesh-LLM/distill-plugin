@@ -316,26 +316,76 @@ describe("Rust contract alignment", () => {
     expect(offPayload.secret_policy).toBe("off");
   });
 
-  it("recommends hardware-aware profiles and detects customization", () => {
+  it("recommends hardware-aware profiles across all 7 tiers and detects customization", () => {
     expect(recommendProfile(null).profile).toBe("edge");
     expect(recommendProfile(rustContracts.check).profile).toBe("workstation");
     expect(
       recommendProfile({
         ...rustContracts.check,
         jetson_tegra: true,
+        mem_total_mib: 7_620,
       }).profile,
     ).toBe("edge");
+    expect(
+      recommendProfile({
+        ...rustContracts.check,
+        gpus: [
+          {
+            name: "AMD Radeon 780M Graphics",
+            vram_total_mib: 4096,
+            vram_free_mib: 3200,
+            unified_memory: true,
+          },
+        ],
+      }).profile,
+    ).toBe("apu-rocm");
+    expect(
+      recommendProfile({
+        ...rustContracts.check,
+        gpus: [
+          {
+            name: "NVIDIA A100-SXM4-40GB",
+            vram_total_mib: 40_960,
+            vram_free_mib: 40_000,
+            unified_memory: false,
+          },
+        ],
+      }).profile,
+    ).toBe("datacenter");
+    expect(
+      recommendProfile({
+        ...rustContracts.check,
+        gpus: [],
+        worker_deps: {
+          ...rustContracts.check.worker_deps,
+          cuda_available: false,
+          rocm_available: false,
+          xpu_available: false,
+        },
+      }).profile,
+    ).toBe("cpu-smoke");
 
     const macPreflight = {
       ...rustContracts.check,
       os: "macos",
       arch: "aarch64",
+      mem_total_mib: 16_384,
     };
     expect(isMlxHost(macPreflight)).toBe(true);
     expect(recommendProfile(macPreflight).profile).toBe("apple-silicon");
+    expect(
+      recommendProfile({
+        ...macPreflight,
+        mem_total_mib: 65_536,
+      }).profile,
+    ).toBe("apple-silicon-pro");
     expect(findProfile(DEFAULT_PROFILES, "apple-silicon").recipe).toBe("sft-lora");
     expect(formatWallDuration(5400)).toBe("1h 30m");
-    expect(profileSummaryLine(findProfile(DEFAULT_PROFILES, "edge"))).toContain("Qwen3-4B");
+    expect(profileSummaryLine(findProfile(DEFAULT_PROFILES, "edge"))).toContain("Qwen3-1.7B");
+    expect(profileSummaryLine(findProfile(DEFAULT_PROFILES, "edge"))).toContain("ORPO");
+    expect(profileSummaryLine(findProfile(DEFAULT_PROFILES, "cpu-smoke"))).toContain(
+      "CPU fallback",
+    );
 
     const edge = findProfile(DEFAULT_PROFILES, "edge");
     expect(
@@ -347,6 +397,9 @@ describe("Rust contract alignment", () => {
         minExamples: edge.min_examples,
         exportGguf: edge.export_gguf,
         maxWallSecs: edge.max_wall_secs,
+        packing: edge.packing,
+        useLigerKernel: edge.use_liger_kernel,
+        allowCpuFallback: edge.allow_cpu_fallback,
       }),
     ).toBe(false);
     expect(
@@ -358,6 +411,23 @@ describe("Rust contract alignment", () => {
         minExamples: edge.min_examples,
         exportGguf: edge.export_gguf,
         maxWallSecs: edge.max_wall_secs,
+        packing: edge.packing,
+        useLigerKernel: edge.use_liger_kernel,
+        allowCpuFallback: edge.allow_cpu_fallback,
+      }),
+    ).toBe(true);
+    expect(
+      isProfileCustomized(edge, {
+        baseModel: edge.base_model,
+        recipe: edge.recipe,
+        secretPolicy: edge.secret_policy,
+        recoverVerifiedDrafts: edge.recover_verified_drafts,
+        minExamples: edge.min_examples,
+        exportGguf: edge.export_gguf,
+        maxWallSecs: edge.max_wall_secs,
+        packing: true,
+        useLigerKernel: edge.use_liger_kernel,
+        allowCpuFallback: edge.allow_cpu_fallback,
       }),
     ).toBe(true);
   });

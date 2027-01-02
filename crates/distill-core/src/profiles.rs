@@ -1,7 +1,8 @@
 //! Persistent hardware-aware distillation profiles (`profiles.json`) shared by CLI and Web UI.
 //!
-//! Combines the three built-in hardware profiles (`edge`, `workstation`, `apple-silicon`) with
-//! optional user-saved overrides and custom profiles stored atomically beside `jobs_dir`.
+//! Combines the seven built-in hardware profiles (`edge`, `apu-rocm`, `workstation`, `datacenter`,
+//! `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`) with optional user-saved overrides and
+//! custom profiles stored atomically beside `jobs_dir`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -55,21 +56,25 @@ pub enum ProfileError {
 }
 
 /// Complete editable hardware profile configuration shared between Rust CLI and Web UI.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "persisted profile config carries independent builtin, export, draft-recovery, kernel, and CPU-fallback flags"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistillProfileConfig {
-    /// Stable lowercase identifier (`edge`, `workstation`, `apple-silicon`, or user-defined).
+    /// Stable lowercase identifier (built-in preset ID or user-defined slug).
     pub id: String,
-    /// Human-readable display title shown in cards and CLI output.
+    /// Human-readable display title shown in selectors and CLI output.
     pub label: String,
     /// Short hardware description shown beneath the title.
     #[serde(default)]
     pub hardware_hint: String,
-    /// Whether this profile corresponds to one of the three built-in hardware presets.
+    /// Whether this profile corresponds to one of the built-in hardware presets.
     #[serde(default)]
     pub builtin: bool,
     /// Base Hugging Face model ID (e.g., `"Qwen/Qwen3-4B"`).
     pub base_model: String,
-    /// Training recipe (`sft-lora` or `sft-dpo-lora`).
+    /// Training recipe (`sft-lora`, `sft-dpo-lora`, or `orpo-lora`).
     pub recipe: TrainRecipe,
     /// Secret handling policy (`redact`, `drop`, or `off`).
     #[serde(default)]
@@ -101,6 +106,15 @@ pub struct DistillProfileConfig {
     /// Whether post-train GGUF export is enabled.
     #[serde(default = "default_true")]
     pub export_gguf: bool,
+    /// Whether TRL sequence packing is enabled in SFT.
+    #[serde(default)]
+    pub packing: bool,
+    /// Whether Liger fused kernels are enabled when `liger-kernel` is installed.
+    #[serde(default)]
+    pub use_liger_kernel: bool,
+    /// Whether CPU-only `LoRA` training fallback is allowed when no GPU is detected.
+    #[serde(default)]
+    pub allow_cpu_fallback: bool,
 }
 
 const fn default_true() -> bool {
@@ -183,12 +197,28 @@ pub fn validate_profile_id(raw: &str) -> Result<String, ProfileError> {
 pub fn builtin_profile_config(profile: DistillProfile) -> DistillProfileConfig {
     let d = profile.defaults();
     let (label, hardware_hint) = match profile {
-        DistillProfile::Edge => ("Edge / 8 GB GPU", "Jetson Orin Nano & 8–12 GB CUDA"),
-        DistillProfile::Workstation => (
-            "Workstation / 16+ GB GPU",
-            "Desktop & server CUDA GPUs (16+ GiB VRAM)",
+        DistillProfile::Edge => ("Edge / 8–12 GB GPU", "Jetson Orin Nano & 8–12 GB CUDA GPUs"),
+        DistillProfile::ApuRocm => (
+            "AMD APU / ROCm",
+            "Ryzen 8700G, Strix Halo & ROCm unified RAM",
         ),
-        DistillProfile::AppleSilicon => ("Apple Silicon (MLX)", "macOS arm64 unified memory"),
+        DistillProfile::Workstation => (
+            "Workstation / 16–24 GB GPU",
+            "RTX 4080/4090, RX 7900 XTX, Colab T4/L4",
+        ),
+        DistillProfile::Datacenter => (
+            "Datacenter / 40–80+ GB GPU",
+            "A100, H100, L40S, Colab/HF A100",
+        ),
+        DistillProfile::AppleSilicon => (
+            "Apple Silicon (16–24 GB MLX)",
+            "macOS arm64 unified memory (M1–M4)",
+        ),
+        DistillProfile::AppleSiliconPro => (
+            "Apple Silicon Pro / Max (36+ GB MLX)",
+            "macOS arm64 Max / Ultra / Studio (36–128+ GB)",
+        ),
+        DistillProfile::CpuSmoke => ("CPU-Only Fallback", "No AI GPU — small-model smoke tests"),
     };
     DistillProfileConfig {
         id: profile.as_str().to_string(),
@@ -207,17 +237,20 @@ pub fn builtin_profile_config(profile: DistillProfile) -> DistillProfileConfig {
         max_wall_secs: d.max_wall_secs,
         quant_type: d.quant_type.to_string(),
         export_gguf: d.export_gguf,
+        packing: d.packing,
+        use_liger_kernel: d.use_liger_kernel,
+        allow_cpu_fallback: d.allow_cpu_fallback,
     }
 }
 
 /// Return the canonical ordered list of all built-in hardware profiles.
 #[must_use]
 pub fn builtin_profiles() -> Vec<DistillProfileConfig> {
-    vec![
-        builtin_profile_config(DistillProfile::Edge),
-        builtin_profile_config(DistillProfile::Workstation),
-        builtin_profile_config(DistillProfile::AppleSilicon),
-    ]
+    DistillProfile::ALL
+        .iter()
+        .copied()
+        .map(builtin_profile_config)
+        .collect()
 }
 
 impl DistillProfileConfig {
@@ -285,13 +318,18 @@ impl DistillProfileConfig {
                 "quant_type must be non-empty".to_string(),
             ));
         }
+        if self.id == "auto" {
+            return Err(ProfileError::InvalidConfig(
+                "profile id \"auto\" is reserved for automatic hardware selection".to_string(),
+            ));
+        }
         self.builtin = is_builtin_id(&self.id);
         Ok(())
     }
 }
 
 fn is_builtin_id(id: &str) -> bool {
-    matches!(id, "edge" | "workstation" | "apple-silicon")
+    DistillProfile::ALL.iter().any(|p| p.as_str() == id)
 }
 
 /// Atomic file-backed store for user-defined and overridden distillation profiles.
@@ -381,8 +419,9 @@ impl ProfileStore {
     /// Returns [`ProfileError`] if `profiles.json` exists and cannot be read or parsed.
     pub fn list(&self) -> Result<Vec<DistillProfileConfig>, ProfileError> {
         let persisted = self.load_persisted()?;
-        let mut out = Vec::with_capacity(3 + persisted.profiles.len());
-        for builtin in builtin_profiles() {
+        let builtins = builtin_profiles();
+        let mut out = Vec::with_capacity(builtins.len() + persisted.profiles.len());
+        for builtin in builtins {
             if let Some(override_cfg) = persisted.profiles.get(&builtin.id) {
                 let mut merged = override_cfg.clone();
                 merged.id.clone_from(&builtin.id);
@@ -501,10 +540,17 @@ mod tests {
         let store = ProfileStore::for_jobs_dir(&dir.path().join("jobs"));
 
         let initial = store.list().expect("list builtins");
-        assert_eq!(initial.len(), 3);
+        assert_eq!(initial.len(), 7);
         assert_eq!(initial[0].id, "edge");
-        assert_eq!(initial[2].id, "apple-silicon");
+        assert_eq!(initial[1].id, "apu-rocm");
+        assert_eq!(initial[2].id, "workstation");
+        assert_eq!(initial[3].id, "datacenter");
+        assert_eq!(initial[4].id, "apple-silicon");
+        assert_eq!(initial[5].id, "apple-silicon-pro");
+        assert_eq!(initial[6].id, "cpu-smoke");
         assert_eq!(store.get("mlx").expect("mlx alias").id, "apple-silicon");
+        assert_eq!(store.get("rocm").expect("rocm alias").id, "apu-rocm");
+        assert_eq!(store.get("cpu").expect("cpu alias").id, "cpu-smoke");
 
         let mut custom = builtin_profile_config(DistillProfile::Workstation);
         custom.id = "rtx4090-8b".to_string();
@@ -513,7 +559,7 @@ mod tests {
         custom.max_wall_secs = 10_800;
         let saved = store.save(custom).expect("save custom");
         assert!(!saved.builtin);
-        assert_eq!(store.list().expect("list after save").len(), 4);
+        assert_eq!(store.list().expect("list after save").len(), 8);
         assert_eq!(
             store.get("rtx4090-8b").expect("load custom").base_model,
             "Qwen/Qwen3-8B"
@@ -537,18 +583,18 @@ mod tests {
 
         // Override built-in edge and then reset it via delete.
         let mut edge_override = builtin_profile_config(DistillProfile::Edge);
-        edge_override.base_model = "Qwen/Qwen3-1.7B".to_string();
+        edge_override.base_model = "Qwen/Qwen3-4B".to_string();
         store.save(edge_override).expect("override edge");
         assert_eq!(
             store.get("edge").expect("overridden edge").base_model,
-            "Qwen/Qwen3-1.7B"
+            "Qwen/Qwen3-4B"
         );
 
         let reset = store.delete("edge").expect("reset edge override");
         assert!(reset.reset_to_builtin);
         assert_eq!(
             store.get("edge").expect("restored edge").base_model,
-            "Qwen/Qwen3-4B"
+            "Qwen/Qwen3-1.7B"
         );
         assert!(matches!(
             store.delete("edge"),
@@ -557,7 +603,7 @@ mod tests {
 
         let deleted = store.delete("rtx4090-8b").expect("delete custom");
         assert!(!deleted.reset_to_builtin);
-        assert_eq!(deleted.profiles.len(), 3);
+        assert_eq!(deleted.profiles.len(), 7);
     }
 
     #[test]
@@ -572,6 +618,13 @@ mod tests {
         bad.max_wall_secs = 10;
         assert!(matches!(
             store.save(bad),
+            Err(ProfileError::InvalidConfig(_))
+        ));
+
+        let mut reserved = builtin_profile_config(DistillProfile::Edge);
+        reserved.id = "auto".to_string();
+        assert!(matches!(
+            store.save(reserved),
             Err(ProfileError::InvalidConfig(_))
         ));
     }

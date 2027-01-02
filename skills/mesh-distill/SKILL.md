@@ -38,7 +38,7 @@ Idle-GPU MoA distillation and anti-regression promotion workflow for Mesh-LLM (`
 | Stage | Plugin op (`mesh-llm plugins call mesh-distill <op>`) | CLI subcommand |
 | --- | --- | --- |
 | Orientation & setup | `workflow_guide`, `status`, `check`, `discover_paths`, `search_hf`, `setup_worker` | `guide`, `check`, `search-hf`, `setup-worker` |
-| Hardware profiles | `list_profiles`, `save_profile`, `delete_profile` | `profile list/save/delete` |
+| Hardware profiles | `list_profiles`, `save_profile`, `delete_profile` | `profile list/recommend/save/delete` |
 | Captures & data | `capture_inspect`, `capture_prune`, `prepare`, `ingest_dataset` | `capture inspect/prune`, `prepare`, `ingest` |
 | Training jobs | `plan_job`, `run_job`, `job_status`, `list_jobs`, `job_logs`, `cancel_job`, `delete_job`, `distill` | `job plan/run/status/list/logs/cancel/delete`, `distill` |
 | Eval, test & promotion | `list_reports`, `grade`, `compare`, `export_plan`, `stage_hf_model`, `stage_hf_dataset`, `promote_job`, `promote`, `rollback`, `slot_status`, `test_endpoint`, `verify_bundle` | `reports`, `grade`, `compare`, `export-plan`, `stage-hf model`, `stage-hf dataset`, `job promote`, `promote`, `rollback`, `slot status`, `test-endpoint`, `bundle verify` |

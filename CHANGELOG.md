@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Expanded built-in hardware profiles to **7 factory presets** (`edge`, `apu-rocm`, `workstation`, `datacenter`, `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`) carrying `packing`, `use_liger_kernel`, and `allow_cpu_fallback` flags, plus automatic hardware profile selection (`--profile auto` / `profile recommend` / `auto_distill_profile = "auto"`) and a scalable, searchable, filterable Web UI **ProfilePicker** with pinned **Auto (Hardware-Detected)** mode for 10+ profiles.
 - Single-stage reference-free **ORPO** recipe (`orpo-lora` / `TrainRecipe::OrpoLora` + `benchmarks/gate0/src/mesh_moa_distill/train_orpo.py`) training SFT + preference alignment directly on `#3298` preference pairs without a reference model in VRAM.
 - Optional TRL sequence packing (`--packing` / `JobSpec.packing`) and Liger fused kernel acceleration (`--use-liger-kernel` / `JobSpec.use_liger_kernel`), plus `liger_kernel_found` detection in `hw_probe`.
 - Multi-accelerator PyTorch support across NVIDIA CUDA, AMD ROCm (`rocm-smi` GPU detection + `torch.version.hip`), Intel XPU (`torch.xpu`), and explicit opt-in CPU-only LoRA fallback (`--allow-cpu-fallback` / `JobSpec.allow_cpu_fallback`).

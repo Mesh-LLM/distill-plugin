@@ -39,7 +39,7 @@ use mesh_distill::eval_client::{
     write_eval_report,
 };
 use mesh_distill::hf_search::{HfSearchKind, search_hf_hub};
-use mesh_distill::hw_probe::run_preflight;
+use mesh_distill::hw_probe::{recommend_host_profile, resolve_profile_config, run_preflight};
 use mesh_distill::mesh_adapter::{
     build_manifest, build_workflow_guide, resolved_plugin_name_from_env, run_mesh_plugin,
 };
@@ -506,7 +506,7 @@ fn cmd_job_plan(
     let prof = args
         .profile
         .as_deref()
-        .map(|id| ProfileStore::for_jobs_dir(&plugin_args.resolved_jobs_dir()).get(id))
+        .map(|id| resolve_profile_config(&plugin_args.resolved_jobs_dir(), id))
         .transpose()?;
     let base_model = args.base_model.unwrap_or_else(|| {
         prof.as_ref()
@@ -537,9 +537,11 @@ fn cmd_job_plan(
         .max_wall_secs
         .or_else(|| prof.as_ref().map(|p| p.max_wall_secs));
     spec.license = args.license;
-    spec.packing = args.packing;
-    spec.use_liger_kernel = args.use_liger_kernel;
-    spec.allow_cpu_fallback = args.allow_cpu_fallback;
+    spec.packing = args.packing || prof.as_ref().is_some_and(|p| p.packing);
+    spec.use_liger_kernel =
+        args.use_liger_kernel || prof.as_ref().is_some_and(|p| p.use_liger_kernel);
+    spec.allow_cpu_fallback =
+        args.allow_cpu_fallback || prof.as_ref().is_some_and(|p| p.allow_cpu_fallback);
     spec.post_train = build_post_train_pipeline(PostTrainOptions {
         export_gguf,
         skippy_quantize_bin: args.skippy_quantize,
@@ -1041,6 +1043,19 @@ fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileC
             println!("{}", serde_json::to_string_pretty(&profiles)?);
             Ok(())
         }
+        ProfileCmd::Recommend => {
+            let rec = recommend_host_profile();
+            let resolved = store.get(rec.profile.as_str())?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "profile": rec.profile,
+                    "reason": rec.reason,
+                    "config": resolved,
+                }))?
+            );
+            Ok(())
+        }
         ProfileCmd::Save {
             id,
             label,
@@ -1057,6 +1072,9 @@ fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileC
             max_wall_secs,
             quant_type,
             no_export_gguf,
+            packing,
+            use_liger_kernel,
+            allow_cpu_fallback,
         } => {
             let cfg = DistillProfileConfig {
                 label: label.unwrap_or_else(|| id.clone()),
@@ -1075,6 +1093,9 @@ fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileC
                 max_wall_secs,
                 quant_type,
                 export_gguf: !no_export_gguf,
+                packing,
+                use_liger_kernel,
+                allow_cpu_fallback,
             };
             let saved = store.save(cfg)?;
             println!("{}", serde_json::to_string_pretty(&saved)?);
@@ -1095,7 +1116,7 @@ fn build_standalone_distill_options(
     let prof = args
         .profile
         .as_deref()
-        .map(|id| ProfileStore::for_jobs_dir(&plugin_args.resolved_jobs_dir()).get(id))
+        .map(|id| resolve_profile_config(&plugin_args.resolved_jobs_dir(), id))
         .transpose()?;
     let source = resolve_distill_source(args.open_traffic, args.tasks, args.holdout_tasks)?;
     let recover_verified_drafts =
@@ -1148,9 +1169,11 @@ fn build_standalone_distill_options(
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
         license: args.license,
-        packing: args.packing,
-        use_liger_kernel: args.use_liger_kernel,
-        allow_cpu_fallback: args.allow_cpu_fallback,
+        packing: args.packing || prof.as_ref().is_some_and(|p| p.packing),
+        use_liger_kernel: args.use_liger_kernel
+            || prof.as_ref().is_some_and(|p| p.use_liger_kernel),
+        allow_cpu_fallback: args.allow_cpu_fallback
+            || prof.as_ref().is_some_and(|p| p.allow_cpu_fallback),
         post_train: PostTrainOptions {
             export_gguf,
             skippy_quantize_bin: args.skippy_quantize,
