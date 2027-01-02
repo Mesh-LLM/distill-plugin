@@ -170,24 +170,26 @@ fn is_valid_hf_checkpoint_dir(entry_path: &Path) -> bool {
 }
 
 pub(super) fn has_resumable_checkpoint(output_dir: &Path) -> bool {
-    let sft_dir = output_dir.join("sft");
-    let sft_adapter = sft_dir.join("adapter");
-    if std::fs::symlink_metadata(&sft_adapter).is_ok_and(|m| m.file_type().is_dir())
-        && (is_valid_completed_cuda_adapter(&sft_adapter)
-            || is_valid_resumable_mlx_adapter(&sft_adapter))
-    {
-        return true;
-    }
-    if let Ok(entries) = std::fs::read_dir(&sft_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let lossy = name.to_string_lossy();
-            if let Some(step) = lossy.strip_prefix("checkpoint-")
-                && !step.is_empty()
-                && step.bytes().all(|b| b.is_ascii_digit())
-                && is_valid_hf_checkpoint_dir(&entry.path())
-            {
-                return true;
+    for stage in ["sft", "orpo"] {
+        let stage_dir = output_dir.join(stage);
+        let stage_adapter = stage_dir.join("adapter");
+        if std::fs::symlink_metadata(&stage_adapter).is_ok_and(|m| m.file_type().is_dir())
+            && (is_valid_completed_cuda_adapter(&stage_adapter)
+                || is_valid_resumable_mlx_adapter(&stage_adapter))
+        {
+            return true;
+        }
+        if let Ok(entries) = std::fs::read_dir(&stage_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let lossy = name.to_string_lossy();
+                if let Some(step) = lossy.strip_prefix("checkpoint-")
+                    && !step.is_empty()
+                    && step.bytes().all(|b| b.is_ascii_digit())
+                    && is_valid_hf_checkpoint_dir(&entry.path())
+                {
+                    return true;
+                }
             }
         }
     }

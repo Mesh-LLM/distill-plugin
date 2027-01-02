@@ -69,27 +69,40 @@
   let jobQuery = $state("");
   let compareIds = $state<string[]>([]);
   let compareLogsById = $state<Record<string, readonly number[]>>({});
+  let compareErrorsById = $state<Record<string, string>>({});
+  const compareReqSeqById = new Map<string, number>();
+
+  const activeCompareIds = $derived(compareIds.filter((id) => jobs.some((j) => j.id === id)));
 
   async function toggleCompareJob(jobId: string): Promise<void> {
-    if (compareIds.includes(jobId)) {
-      compareIds = compareIds.filter((id) => id !== jobId);
+    const current = activeCompareIds;
+    if (current.includes(jobId)) {
+      compareIds = current.filter((id) => id !== jobId);
+      compareReqSeqById.set(jobId, (compareReqSeqById.get(jobId) ?? 0) + 1);
+      const { [jobId]: _dropErr, ...restErrs } = compareErrorsById;
+      compareErrorsById = restErrs;
       return;
     }
-    if (compareIds.length >= 4) return;
-    compareIds = [...compareIds, jobId];
-    if (jobLogs && jobLogs.job_id === jobId) {
-      compareLogsById = {
-        ...compareLogsById,
-        [jobId]: parseLossSeries(jobLogs.worker_log_tail),
-      };
-      return;
-    }
+    if (current.length >= 4) return;
+    compareIds = [...current, jobId];
+    const reqSeq = (compareReqSeqById.get(jobId) ?? 0) + 1;
+    compareReqSeqById.set(jobId, reqSeq);
+    const { [jobId]: _clearErr, ...nextErrs } = compareErrorsById;
+    compareErrorsById = nextErrs;
     if (onFetchJobLogs) {
       const snap = await onFetchJobLogs(jobId);
+      if (compareReqSeqById.get(jobId) !== reqSeq || !activeCompareIds.includes(jobId)) {
+        return;
+      }
       if (snap) {
         compareLogsById = {
           ...compareLogsById,
           [jobId]: parseLossSeries(snap.worker_log_tail),
+        };
+      } else {
+        compareErrorsById = {
+          ...compareErrorsById,
+          [jobId]: "Failed to load worker logs for comparison.",
         };
       }
     }
@@ -97,17 +110,14 @@
 
   const compareSeries = $derived.by<readonly JobLossSeries[]>(() => {
     const out: JobLossSeries[] = [];
-    for (const id of compareIds) {
+    for (const id of activeCompareIds) {
       const job = jobs.find((j) => j.id === id);
       if (!job) continue;
-      const fromSelected =
-        jobLogs && jobLogs.job_id === id ? parseLossSeries(jobLogs.worker_log_tail) : null;
-      const points =
-        fromSelected && fromSelected.length > 0 ? fromSelected : (compareLogsById[id] ?? []);
       out.push({
         jobId: id,
         recipe: effectiveRecipe(job.spec),
-        points,
+        points: compareLogsById[id] ?? [],
+        error: compareErrorsById[id] ?? null,
       });
     }
     return out;
@@ -368,12 +378,12 @@
                   {#if jobs.length > 1 && onFetchJobLogs}
                     <button
                       type="button"
-                      class={["btn", compareIds.includes(job.id) && "active-cmp"]}
-                      aria-pressed={compareIds.includes(job.id)}
-                      disabled={!compareIds.includes(job.id) && compareIds.length >= 4}
+                      class={["btn", activeCompareIds.includes(job.id) && "active-cmp"]}
+                      aria-pressed={activeCompareIds.includes(job.id)}
+                      disabled={!activeCompareIds.includes(job.id) && activeCompareIds.length >= 4}
                       onclick={() => void toggleCompareJob(job.id)}
                     >
-                      {compareIds.includes(job.id) ? "Comparing" : "Compare"}
+                      {activeCompareIds.includes(job.id) ? "Comparing" : "Compare"}
                     </button>
                   {/if}
                   {#if canDeleteJob(job.phase)}

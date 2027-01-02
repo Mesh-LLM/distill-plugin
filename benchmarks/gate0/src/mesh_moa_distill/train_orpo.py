@@ -15,11 +15,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .train_dpo import _prepare_dpo_dataset, _resolve_dpo_final_epoch, count_dpo_epoch_tokens
+from .train_dpo import _prepare_dpo_dataset, _resolve_dpo_final_epoch
 from .train_lora import (
     TARGET_MODULES,
     _optional_trl_config_kwargs,
     _pretrained_dtype_kwarg,
+    _read_resume_checkpoint_progress,
     compute_tokens_per_sec,
     resolve_torch_accelerator,
 )
@@ -30,6 +31,46 @@ from .worker_common import (
     sha256_file,
     write_json_atomic_fsync,
 )
+
+
+def _import_orpo_classes() -> tuple[Any, Any]:
+    """Import `(ORPOConfig, ORPOTrainer)` across TRL <0.26 (`trl`) and >=0.26 (`trl.experimental.orpo`)."""
+    try:
+        from trl import ORPOConfig, ORPOTrainer  # pyright: ignore[reportMissingImports]
+
+        return ORPOConfig, ORPOTrainer
+    except ImportError:
+        from trl.experimental.orpo import (  # pyright: ignore[reportMissingImports]
+            ORPOConfig,
+            ORPOTrainer,
+        )
+
+        return ORPOConfig, ORPOTrainer
+
+
+def count_orpo_epoch_tokens(tokenizer: Any, rows: Any, max_seq_len: int) -> int:
+    """Count total chosen + rejected tokens per ORPO epoch without double-counting prompt tokens.
+
+    `ORPOTrainer` pre-tokenizes `chosen_input_ids` and `rejected_input_ids` as full
+    prompt+completion sequences (unlike DPO's completion-only `chosen_input_ids`).
+    """
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    total = 0
+    for row in rows:
+        if "chosen_input_ids" in row and "rejected_input_ids" in row:
+            total += min(len(row["chosen_input_ids"]), max_seq_len) + min(
+                len(row["rejected_input_ids"]), max_seq_len
+            )
+            continue
+        p_ids = tokenizer.encode(row["prompt"], add_special_tokens=False)
+        c_ids = tokenizer.encode(row["chosen"], add_special_tokens=False)
+        r_ids = tokenizer.encode(row["rejected"], add_special_tokens=False)
+        c_eos = 1 if (eos_id is not None and (not c_ids or c_ids[-1] != eos_id)) else 0
+        r_eos = 1 if (eos_id is not None and (not r_ids or r_ids[-1] != eos_id)) else 0
+        total += min(len(p_ids) + len(c_ids) + c_eos, max_seq_len) + min(
+            len(p_ids) + len(r_ids) + r_eos, max_seq_len
+        )
+    return total
 
 
 def _orpo_prompt_kwargs(orpo_config_cls: Any, max_seq_len: int) -> dict[str, Any]:
@@ -109,7 +150,8 @@ def run_orpo_training(
 ) -> dict[str, Any]:
     import torch  # pyright: ignore[reportMissingImports]
     from peft import LoraConfig  # pyright: ignore[reportMissingImports]
-    from trl import ORPOConfig, ORPOTrainer  # pyright: ignore[reportMissingImports]
+
+    orpo_config_cls, orpo_trainer_cls = _import_orpo_classes()
 
     output_dir.mkdir(parents=True, exist_ok=True)
     model, tokenizer, compute_dtype, backend, effective_4bit = _load_orpo_model_and_tokenizer(
@@ -132,8 +174,10 @@ def run_orpo_training(
         task_type="CAUSAL_LM",
         target_modules=list(TARGET_MODULES),
     )
-    extra_orpo_kwargs = _optional_trl_config_kwargs(ORPOConfig, use_liger_kernel=use_liger_kernel)
-    orpo_args = ORPOConfig(
+    extra_orpo_kwargs = _optional_trl_config_kwargs(
+        orpo_config_cls, use_liger_kernel=use_liger_kernel
+    )
+    orpo_args = orpo_config_cls(
         output_dir=str(output_dir),
         beta=beta,
         learning_rate=learning_rate,
@@ -143,7 +187,7 @@ def run_orpo_training(
         per_device_train_batch_size=batch_size,
         gradient_accumulation_steps=grad_accum,
         max_length=max_seq_len,
-        **_orpo_prompt_kwargs(ORPOConfig, max_seq_len),
+        **_orpo_prompt_kwargs(orpo_config_cls, max_seq_len),
         gradient_checkpointing=backend != "cpu",
         optim="paged_adamw_8bit" if effective_4bit else "adamw_torch",
         lr_scheduler_type="cosine",
@@ -165,7 +209,7 @@ def run_orpo_training(
 
     progress_cb = build_hf_progress_callback("orpo", metrics_path=output_dir / "metrics.jsonl")
     callbacks: list[Any] = [progress_cb] if progress_cb is not None else []
-    trainer = ORPOTrainer(
+    trainer = orpo_trainer_cls(
         model=model,
         args=orpo_args,
         train_dataset=train_ds,
@@ -173,6 +217,7 @@ def run_orpo_training(
         peft_config=peft_config,
         callbacks=callbacks,
     )
+    _start_tokens, start_epoch = _read_resume_checkpoint_progress(resume_from_checkpoint)
     t0 = time.monotonic()
     train_out = trainer.train(resume_from_checkpoint=resume_from_checkpoint)
     elapsed = time.monotonic() - t0
@@ -180,10 +225,10 @@ def run_orpo_training(
 
     final_epoch = _resolve_dpo_final_epoch(trainer, train_out, epochs)
     tokenized_rows = getattr(trainer, "train_dataset", None)
-    epoch_tokens = count_dpo_epoch_tokens(
+    epoch_tokens = count_orpo_epoch_tokens(
         tokenizer, tokenized_rows if tokenized_rows is not None else train_ds, max_seq_len
     )
-    trained_tokens = round(epoch_tokens * final_epoch)
+    trained_tokens = round(epoch_tokens * max(0.0, final_epoch - start_epoch))
     tokens_per_sec = compute_tokens_per_sec(trained_tokens, elapsed)
 
     def _save_adapter(tmp_dir: Path) -> None:

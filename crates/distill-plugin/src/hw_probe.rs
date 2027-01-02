@@ -884,7 +884,11 @@ fn probe_worker_deps(resolved_python: &str, apple_silicon: bool) -> WorkerDepsPr
         if probe.torch_version.is_none() {
             probe.missing_deps.push("torch".to_string());
         }
-        let require_bnb = !probe.rocm_available && !probe.xpu_available;
+        // Only require bitsandbytes on NVIDIA CUDA hosts (or when torch is not installed yet);
+        // ROCm, Intel XPU, and CPU-only PyTorch hosts train without 4-bit bitsandbytes.
+        let require_bnb = (probe.torch_version.is_none() || probe.cuda_available)
+            && !probe.rocm_available
+            && !probe.xpu_available;
         for (name, present) in [
             ("transformers", probe.transformers_found),
             ("peft", probe.peft_found),

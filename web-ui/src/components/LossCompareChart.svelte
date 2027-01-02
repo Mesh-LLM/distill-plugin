@@ -3,6 +3,7 @@
     readonly jobId: string;
     readonly recipe: string;
     readonly points: readonly number[];
+    readonly error?: string | null;
   };
 
   let {
@@ -39,7 +40,7 @@
             ? width / 2
             : pad + (i / (item.points.length - 1)) * (width - pad * 2);
         const y = height - pad - ((v - min) / span) * (height - pad * 2);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
+        return { x, y, pair: `${x.toFixed(1)},${y.toFixed(1)}` };
       });
       return {
         jobId: item.jobId,
@@ -50,59 +51,91 @@
         min: Math.min(...item.points),
         stroke: style.stroke,
         dash: style.dash,
-        polyline: coords.join(" "),
+        polyline: coords.map((c) => c.pair).join(" "),
+        singlePoint: coords.length === 1 ? coords[0]! : null,
       };
     });
     return { min, max, lines };
   });
+
+  const unavailableSeries = $derived(series.filter((s) => s.points.length === 0));
 </script>
 
-{#if chart}
+{#if chart || unavailableSeries.length > 0}
   <section class="compare-card" aria-label="Multi-run loss comparison">
     <div class="compare-head">
       <div>
-        <h4>Multi-Run Loss Overlay ({chart.lines.length} runs)</h4>
-        <span class="muted">
-          Shared Y scale: {chart.min.toFixed(4)} – {chart.max.toFixed(4)} (normalized step progress)
-        </span>
+        <h4>Multi-Run Loss Overlay ({chart ? chart.lines.length : 0} runs)</h4>
+        {#if chart}
+          <span class="muted">
+            Shared Y scale: {chart.min.toFixed(4)} – {chart.max.toFixed(4)} (normalized step progress)
+          </span>
+        {:else}
+          <span class="muted">No numeric loss points loaded for the selected job(s).</span>
+        {/if}
       </div>
       {#if onClear}
         <button type="button" class="btn" onclick={onClear}>Clear Comparison</button>
       {/if}
     </div>
 
-    <svg
-      class="compare-svg"
-      viewBox="0 0 {width} {height}"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="Overlaid training loss curves for {chart.lines.map((l) => l.jobId).join(', ')}"
-    >
-      {#each chart.lines as line (line.jobId)}
-        <polyline
-          points={line.polyline}
-          fill="none"
-          stroke={line.stroke}
-          stroke-width="2"
-          stroke-dasharray={line.dash || undefined}
-          vector-effect="non-scaling-stroke"
-        />
-      {/each}
-    </svg>
+    {#if chart}
+      <svg
+        class="compare-svg"
+        viewBox="0 0 {width} {height}"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Overlaid training loss curves for {chart.lines.map((l) => l.jobId).join(', ')}"
+      >
+        {#each chart.lines as line (line.jobId)}
+          {#if line.singlePoint}
+            <circle
+              cx={line.singlePoint.x.toFixed(1)}
+              cy={line.singlePoint.y.toFixed(1)}
+              r="3.5"
+              fill={line.stroke}
+            />
+          {:else}
+            <polyline
+              points={line.polyline}
+              fill="none"
+              stroke={line.stroke}
+              stroke-width="2"
+              stroke-dasharray={line.dash || undefined}
+              vector-effect="non-scaling-stroke"
+            />
+          {/if}
+        {/each}
+      </svg>
 
-    <ul class="legend">
-      {#each chart.lines as line (line.jobId)}
-        <li>
-          <span class="swatch" style:background={line.stroke}></span>
-          <code>{line.jobId}</code>
-          <span class="muted">({line.recipe} · {line.count} pts)</span>
-          <span class="nums">
-            {line.first.toFixed(4)} → <strong>{line.last.toFixed(4)}</strong> (min
-            {line.min.toFixed(4)})
-          </span>
-        </li>
-      {/each}
-    </ul>
+      <ul class="legend">
+        {#each chart.lines as line (line.jobId)}
+          <li>
+            <span class="swatch" style:background={line.stroke}></span>
+            <code>{line.jobId}</code>
+            <span class="muted">({line.recipe} · {line.count} pts)</span>
+            <span class="nums">
+              {line.first.toFixed(4)} → <strong>{line.last.toFixed(4)}</strong> (min
+              {line.min.toFixed(4)})
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if unavailableSeries.length > 0}
+      <ul class="legend">
+        {#each unavailableSeries as item (item.jobId)}
+          <li>
+            <code>{item.jobId}</code>
+            <span class="muted">({item.recipe})</span>
+            <span class={item.error ? "err" : "muted"}>
+              {item.error ?? "No logged loss points yet"}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </section>
 {/if}
 
@@ -128,6 +161,10 @@
   }
   .muted {
     color: var(--md-muted);
+    font-size: 0.85rem;
+  }
+  .err {
+    color: var(--md-bad);
     font-size: 0.85rem;
   }
   .compare-svg {

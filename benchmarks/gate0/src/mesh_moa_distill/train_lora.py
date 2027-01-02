@@ -227,7 +227,7 @@ def build_run_config(
         "output_dir": str(output_dir),
         "seed": seed,
         "target_modules": list(TARGET_MODULES),
-        "assistant_only_loss": not packing,
+        "assistant_only_loss": True,
         "packing": bool(packing),
         "use_liger_kernel": bool(use_liger_kernel),
         "allow_cpu_fallback": bool(allow_cpu_fallback),
@@ -511,7 +511,10 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     )
 
     eff_batch = max(1, int(preset["batch_size"]) * int(preset["grad_accum"]))
-    est_steps = max(1, math.ceil(len(train_dataset) / eff_batch) * int(preset["epochs"]))
+    effective_rows = (
+        max(1, math.ceil(epoch_tokens / max(1, max_len))) if packing else len(train_dataset)
+    )
+    est_steps = max(1, math.ceil(effective_rows / eff_batch) * int(preset["epochs"]))
     total_steps = int(preset["max_steps"]) if int(preset["max_steps"]) > 0 else est_steps
     warmup_steps = max(1, round(total_steps * 0.05))
     save_steps_raw = config.get("save_steps")
@@ -541,7 +544,7 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         num_train_epochs=preset["epochs"],
         max_steps=preset["max_steps"],
         gradient_checkpointing=preset["gradient_checkpointing"] and backend != "cpu",
-        completion_only_loss=not packing,
+        completion_only_loss=True,
         optim="paged_adamw_8bit" if effective_4bit else "adamw_torch",
         lr_scheduler_type="cosine",
         warmup_steps=warmup_steps,

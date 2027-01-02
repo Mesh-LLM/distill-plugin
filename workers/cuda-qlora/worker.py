@@ -86,6 +86,27 @@ class _DefaultCudaStageRunner:
         return fuse_and_export.main(argv)
 
 
+def _configure_runtime_env() -> None:
+    """Apply hardened Linux/NixOS runtime defaults unless explicitly overridden by the operator."""
+    # Disable transformers 5.x automatic Hub kernel .so downloads (fails on noexec systemd state
+    # dirs and avoids loading unpinned third-party native binaries during model load).
+    os.environ.setdefault("USE_HUB_KERNELS", "0")
+    # On NixOS (no /sbin/ldconfig), Triton's libcuda_dirs() crashes unless TRITON_LIBCUDA_PATH is set.
+    if (
+        not os.environ.get("TRITON_LIBCUDA_PATH")
+        and not Path("/sbin/ldconfig").exists()
+    ):
+        search_dirs: list[str] = []
+        ld_path = os.environ.get("LD_LIBRARY_PATH", "")
+        if ld_path:
+            search_dirs.extend(p for p in ld_path.split(":") if p)
+        search_dirs.append("/run/opengl-driver/lib")
+        for candidate in search_dirs:
+            if (Path(candidate) / "libcuda.so.1").is_file():
+                os.environ["TRITON_LIBCUDA_PATH"] = candidate
+                break
+
+
 def _is_valid_hf_checkpoint(entry: Path) -> bool:
     if entry.is_symlink() or not entry.is_dir():
         return False
@@ -449,6 +470,9 @@ def _run_sft_stage(
         for ckpt in sft_dir.glob("checkpoint-*"):
             if ckpt.is_dir() and not ckpt.is_symlink():
                 shutil.rmtree(ckpt)
+        stale_metrics = sft_dir / "metrics.jsonl"
+        if stale_metrics.is_file() and not stale_metrics.is_symlink():
+            stale_metrics.unlink()
 
     write_in_progress_stage(sft_dir, sft_digest)
     latest_ckpt = _latest_hf_checkpoint(sft_dir) if can_resume_mid_stage else None
@@ -522,6 +546,9 @@ def _run_orpo_stage(
         for ckpt in orpo_dir.glob("checkpoint-*"):
             if ckpt.is_dir() and not ckpt.is_symlink():
                 shutil.rmtree(ckpt)
+        stale_metrics = orpo_dir / "metrics.jsonl"
+        if stale_metrics.is_file() and not stale_metrics.is_symlink():
+            stale_metrics.unlink()
 
     write_in_progress_stage(orpo_dir, orpo_digest)
     latest_ckpt = _latest_hf_checkpoint(orpo_dir) if can_resume_mid_stage else None
@@ -568,6 +595,7 @@ def run_worker_job(
 ) -> None:
     """Execute SFT, optional DPO, and SafeTensors fusion stages with restart-safe caching."""
     t0 = time.monotonic()
+    _configure_runtime_env()
     os.environ["MESH_DISTILL_PROGRESS"] = "1"
     job = (
         envelope
