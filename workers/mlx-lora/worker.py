@@ -1068,6 +1068,10 @@ def run_worker_job(envelope: WorkerJobEnvelope | Mapping[str, object]) -> None:
         if isinstance(envelope, WorkerJobEnvelope)
         else WorkerJobEnvelope.from_dict(envelope)
     )
+    if job.spec.is_orpo():
+        raise ValueError(
+            "recipe orpo-lora requires the PyTorch/TRL worker and is not supported by mlx-lora"
+        )
     resolved_model = _resolve_mlx_model_source(
         job.spec.base_model, job.spec.base_model_revision
     )

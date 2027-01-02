@@ -110,6 +110,15 @@ def _optional_positive_int(raw: Mapping[str, object], key: str) -> int | None:
     return value
 
 
+def _optional_bool(raw: Mapping[str, object], key: str, *, default: bool = False) -> bool:
+    value = raw.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise EnvelopeError(f"spec.{key} must be a boolean or null")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class WorkerJobSpec:
     """Validated training specification passed from the Rust `TrainerSupervisor`."""
@@ -129,6 +138,10 @@ class WorkerJobSpec:
     dpo_learning_rate: float
     dpo_epochs: int
     checkpoint_interval_steps: int | None = None
+    recipe: str | None = None
+    packing: bool = False
+    use_liger_kernel: bool = False
+    allow_cpu_fallback: bool = False
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> Self:
@@ -139,6 +152,7 @@ class WorkerJobSpec:
             if dpo_raw is not None
             else _require_non_negative_int(raw, "dpo_epochs", default=1)
         )
+        recipe_raw = _optional_str(raw, "recipe")
         return cls(
             base_model=_require_non_empty_str(raw, "base_model"),
             base_model_revision=_optional_str(raw, "base_model_revision"),
@@ -155,7 +169,15 @@ class WorkerJobSpec:
             dpo_learning_rate=_require_positive_float(raw, "dpo_learning_rate", default=1.5e-5),
             dpo_epochs=dpo_epochs,
             checkpoint_interval_steps=_optional_positive_int(raw, "checkpoint_interval_steps"),
+            recipe=recipe_raw.strip().lower().replace("_", "-") if recipe_raw is not None else None,
+            packing=_optional_bool(raw, "packing"),
+            use_liger_kernel=_optional_bool(raw, "use_liger_kernel"),
+            allow_cpu_fallback=_optional_bool(raw, "allow_cpu_fallback"),
         )
+
+    def is_orpo(self) -> bool:
+        """Return True when the job specifies the single-stage reference-free `orpo-lora` recipe."""
+        return self.recipe == "orpo-lora"
 
     def require_valid_val_sft_path(self) -> Path | None:
         """Return `val_sft_path` after verifying it is a regular non-symlink file when set."""
@@ -480,10 +502,33 @@ def atomic_replace_adapter_dir(
     return adapter_dir
 
 
-def build_hf_progress_callback(stage: str) -> Any | None:
-    """Return a `transformers.TrainerCallback` emitting `MESH_DISTILL_PROGRESS:` when enabled."""
-    if os.environ.get("MESH_DISTILL_PROGRESS") != "1":
+def append_step_metrics(metrics_path: Path, record: Mapping[str, object]) -> None:
+    """Append one compact structured step-metric JSONL record for offline analysis and Web UI plotting."""
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(dict(record), separators=(",", ":"), sort_keys=True)
+    with metrics_path.open("a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+        fh.flush()
+
+
+def _finite_float_field(
+    logs: Mapping[str, Any], key: str, *, digits: int | None = None
+) -> float | None:
+    raw = logs.get(key)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        if math.isfinite(val):
+            return round(val, digits) if digits is not None else val
+    return None
+
+
+def build_hf_progress_callback(stage: str, *, metrics_path: Path | None = None) -> Any | None:
+    """Return a `transformers.TrainerCallback` emitting `MESH_DISTILL_PROGRESS:` and optional `metrics.jsonl`."""
+    emit_enabled = os.environ.get("MESH_DISTILL_PROGRESS") == "1"
+    if not emit_enabled and metrics_path is None:
         return None
+    import time
+
     from transformers import TrainerCallback  # pyright: ignore[reportMissingImports]
 
     class _MeshProgressCallback(TrainerCallback):  # type: ignore[misc]
@@ -498,19 +543,39 @@ def build_hf_progress_callback(stage: str) -> Any | None:
             del args, control, kwargs
             step = int(getattr(state, "global_step", 0))
             total = int(getattr(state, "max_steps", 0))
-            loss_val: float | None = None
-            raw_loss_obj = logs.get("loss") if isinstance(logs, Mapping) else None
-            if isinstance(raw_loss_obj, (int, float)) and not isinstance(raw_loss_obj, bool):
-                raw_loss = float(raw_loss_obj)
-                if math.isfinite(raw_loss):
-                    loss_val = round(raw_loss, 4)
-            emit_progress(
-                stage,
-                completed=step,
-                total=total if total > 0 else None,
-                loss=loss_val,
-                message=f"step {step}/{total}" if total > 0 else None,
-            )
+            log_map: Mapping[str, Any] = logs if isinstance(logs, Mapping) else {}
+            loss_val = _finite_float_field(log_map, "loss", digits=4)
+            if emit_enabled:
+                emit_progress(
+                    stage,
+                    completed=step,
+                    total=total if total > 0 else None,
+                    loss=loss_val,
+                    message=f"step {step}/{total}" if total > 0 else None,
+                )
+            if metrics_path is not None and (loss_val is not None or "eval_loss" in log_map):
+                row: dict[str, object] = {
+                    "stage": stage,
+                    "step": step,
+                    "timestamp": round(time.time(), 3),
+                }
+                if total > 0:
+                    row["max_steps"] = total
+                epoch_val = _finite_float_field(log_map, "epoch", digits=4)
+                if epoch_val is not None:
+                    row["epoch"] = epoch_val
+                if loss_val is not None:
+                    row["loss"] = loss_val
+                eval_loss = _finite_float_field(log_map, "eval_loss", digits=4)
+                if eval_loss is not None:
+                    row["eval_loss"] = eval_loss
+                lr_val = _finite_float_field(log_map, "learning_rate")
+                if lr_val is not None:
+                    row["learning_rate"] = lr_val
+                grad_norm = _finite_float_field(log_map, "grad_norm", digits=4)
+                if grad_norm is not None:
+                    row["grad_norm"] = grad_norm
+                append_step_metrics(metrics_path, row)
 
     return _MeshProgressCallback()
 

@@ -43,8 +43,14 @@ pub struct WorkerDepsProbe {
     pub resolved_python: String,
     /// Detected `torch.__version__` if importable.
     pub torch_version: Option<String>,
-    /// Whether `torch.cuda.is_available()` returned `True`.
+    /// Whether `torch.cuda.is_available()` returned `True` (NVIDIA CUDA or AMD `ROCm` HIP).
     pub cuda_available: bool,
+    /// Whether `PyTorch` reports an AMD `ROCm`/HIP backend (`torch.version.hip` with `torch.cuda.is_available()`).
+    #[serde(default)]
+    pub rocm_available: bool,
+    /// Whether `PyTorch` reports an Intel XPU backend (`torch.xpu.is_available()`).
+    #[serde(default)]
+    pub xpu_available: bool,
     /// Whether `peft` is importable.
     pub peft_found: bool,
     /// Whether `trl` is importable.
@@ -59,7 +65,13 @@ pub struct WorkerDepsProbe {
     pub accelerate_found: bool,
     /// Whether `mlx_lm` is importable.
     pub mlx_lm_found: bool,
-    /// Whether the platform's default training backend (`mlx` on macOS arm64, `cuda` elsewhere) has all required imports.
+    /// Whether `liger_kernel` is importable for fused Triton/CUDA training kernels.
+    #[serde(default)]
+    pub liger_kernel_found: bool,
+    /// Resolved accelerator backend (`"mlx"`, `"cuda"`, `"rocm"`, `"xpu"`, or `"cpu"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accelerator_backend: Option<String>,
+    /// Whether the platform's default training backend (`mlx` on macOS arm64, `cuda`/`rocm`/`xpu` elsewhere) has all required imports.
     pub ready_to_train: bool,
     /// Missing packages needed for `ready_to_train == true` on this platform.
     pub missing_deps: Vec<String>,
@@ -700,14 +712,107 @@ fn probe_nvidia_gpus(
     gpus
 }
 
+fn parse_rocm_smi_json(raw: &str) -> Vec<GpuDeviceInfo> {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Vec::new();
+    };
+    let Some(obj) = parsed.as_object() else {
+        return Vec::new();
+    };
+    let mut keys: Vec<&String> = obj.keys().collect();
+    keys.sort();
+    let mut gpus = Vec::new();
+    for key in keys {
+        let Some(card) = obj.get(key).and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        let name = card
+            .get("Card Series")
+            .or_else(|| card.get("Card model"))
+            .or_else(|| card.get("Card Model"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| format!("AMD ROCm GPU ({key})"), ToString::to_string);
+        let total_bytes = card.get("VRAM Total Memory (B)").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        });
+        let used_bytes = card.get("VRAM Total Used Memory (B)").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+        });
+        let vram_total_mib = total_bytes.and_then(bytes_to_mib);
+        let vram_free_mib = match (total_bytes, used_bytes) {
+            (Some(t), Some(u)) => Some(t.saturating_sub(u) / (1024 * 1024)),
+            _ => None,
+        };
+        gpus.push(GpuDeviceInfo {
+            name,
+            vram_total_mib,
+            vram_free_mib,
+            unified_memory: false,
+        });
+    }
+    gpus
+}
+
+fn probe_rocm_gpus() -> Vec<GpuDeviceInfo> {
+    let Some(stdout) = run_probe_stdout(
+        "rocm-smi",
+        &["--showproductname", "--showmeminfo", "vram", "--json"],
+    ) else {
+        return Vec::new();
+    };
+    parse_rocm_smi_json(&stdout)
+}
+
+fn resolve_accelerator_backend(probe: &WorkerDepsProbe, apple_silicon: bool) -> &'static str {
+    if apple_silicon {
+        "mlx"
+    } else if probe.rocm_available {
+        "rocm"
+    } else if probe.cuda_available {
+        "cuda"
+    } else if probe.xpu_available {
+        "xpu"
+    } else {
+        "cpu"
+    }
+}
+
+fn populate_worker_deps_from_json(probe: &mut WorkerDepsProbe, parsed: &serde_json::Value) {
+    let flag = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    };
+    probe.torch_version = parsed
+        .get("torch_version")
+        .and_then(serde_json::Value::as_str)
+        .map(ToString::to_string);
+    probe.cuda_available = flag("cuda_available");
+    probe.rocm_available = flag("rocm_available");
+    probe.xpu_available = flag("xpu_available");
+    probe.peft_found = flag("peft");
+    probe.trl_found = flag("trl");
+    probe.bitsandbytes_found = flag("bitsandbytes");
+    probe.transformers_found = flag("transformers");
+    probe.datasets_found = flag("datasets");
+    probe.accelerate_found = flag("accelerate");
+    probe.mlx_lm_found = flag("mlx_lm");
+    probe.liger_kernel_found = flag("liger_kernel");
+}
+
 const PYTHON_DEPS_PROBE_MARKER: &str = "MESH_DISTILL_DEPS_JSON:";
 
 // Use lightweight `importlib.util.find_spec` for ML packages so edge devices (e.g. 8 GB Jetson
 // Orin Nano) do not allocate ~700 MiB and time out importing transformers/trl/datasets/pyarrow
-// just to check package availability; only import `torch` when present to verify CUDA readiness.
+// just to check package availability; only import `torch` when present to verify CUDA/ROCm/XPU readiness.
 const PYTHON_DEPS_PROBE_SCRIPT: &str = concat!(
     "import importlib.util, json\n",
-    "mods = ['peft', 'trl', 'bitsandbytes', 'transformers', 'datasets', 'accelerate', 'mlx_lm']\n",
+    "mods = ['peft', 'trl', 'bitsandbytes', 'transformers', 'datasets', 'accelerate', 'mlx_lm', 'liger_kernel']\n",
     "out = {}\n",
     "for m in mods:\n",
     "    try:\n",
@@ -716,15 +821,23 @@ const PYTHON_DEPS_PROBE_SCRIPT: &str = concat!(
     "        out[m] = False\n",
     "torch_ver = None\n",
     "cuda_ok = False\n",
+    "rocm_ok = False\n",
+    "xpu_ok = False\n",
     "try:\n",
     "    if importlib.util.find_spec('torch') is not None:\n",
     "        import torch\n",
     "        torch_ver = str(getattr(torch, '__version__', 'unknown'))\n",
     "        cuda_ok = bool(torch.cuda.is_available())\n",
+    "        hip_ver = getattr(getattr(torch, 'version', None), 'hip', None)\n",
+    "        rocm_ok = bool(cuda_ok and hip_ver)\n",
+    "        xpu_mod = getattr(torch, 'xpu', None)\n",
+    "        xpu_ok = bool(xpu_mod is not None and xpu_mod.is_available())\n",
     "except Exception:\n",
     "    pass\n",
     "out['torch_version'] = torch_ver\n",
     "out['cuda_available'] = cuda_ok\n",
+    "out['rocm_available'] = rocm_ok\n",
+    "out['xpu_available'] = xpu_ok\n",
     "print('MESH_DISTILL_DEPS_JSON:' + json.dumps(out))\n",
 );
 
@@ -757,43 +870,11 @@ fn probe_worker_deps(resolved_python: &str, apple_silicon: bool) -> WorkerDepsPr
         .find_map(|line| line.trim().strip_prefix(PYTHON_DEPS_PROBE_MARKER))
         && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json_payload)
     {
-        probe.torch_version = parsed
-            .get("torch_version")
-            .and_then(serde_json::Value::as_str)
-            .map(ToString::to_string);
-        probe.cuda_available = parsed
-            .get("cuda_available")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.peft_found = parsed
-            .get("peft")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.trl_found = parsed
-            .get("trl")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.bitsandbytes_found = parsed
-            .get("bitsandbytes")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.transformers_found = parsed
-            .get("transformers")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.datasets_found = parsed
-            .get("datasets")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.accelerate_found = parsed
-            .get("accelerate")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        probe.mlx_lm_found = parsed
-            .get("mlx_lm")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
+        populate_worker_deps_from_json(&mut probe, &parsed);
     }
+
+    let backend = resolve_accelerator_backend(&probe, apple_silicon);
+    probe.accelerator_backend = Some(backend.to_string());
 
     if apple_silicon {
         if !probe.mlx_lm_found {
@@ -803,11 +884,12 @@ fn probe_worker_deps(resolved_python: &str, apple_silicon: bool) -> WorkerDepsPr
         if probe.torch_version.is_none() {
             probe.missing_deps.push("torch".to_string());
         }
+        let require_bnb = !probe.rocm_available && !probe.xpu_available;
         for (name, present) in [
             ("transformers", probe.transformers_found),
             ("peft", probe.peft_found),
             ("trl", probe.trl_found),
-            ("bitsandbytes", probe.bitsandbytes_found),
+            ("bitsandbytes", probe.bitsandbytes_found || !require_bnb),
             ("datasets", probe.datasets_found),
             ("accelerate", probe.accelerate_found),
         ] {
@@ -974,6 +1056,9 @@ pub fn run_preflight(mesh_llm_bin: &str, worker_python: &str) -> PreflightReport
     };
     let free_disk_mib = probe_free_disk_mib(&crate::paths::default_jobs_dir());
     let mut gpus = probe_nvidia_gpus(jetson_tegra, mem_total_mib, mem_available_mib);
+    if gpus.is_empty() {
+        gpus = probe_rocm_gpus();
+    }
     if gpus.is_empty() {
         gpus = probe_apple_silicon_gpus(mem_total_mib);
     }
@@ -1168,5 +1253,66 @@ mod tests {
             Some(49)
         );
         assert_eq!(macmon_temps_to_max_celsius(Some(-5.0), None), None);
+    }
+
+    #[test]
+    fn rocm_smi_json_parser_and_accelerator_backend_resolution_handle_all_targets() {
+        let sample = r#"{
+            "card0": {
+                "Card Series": "AMD Radeon RX 7900 XTX",
+                "VRAM Total Memory (B)": "25753026560",
+                "VRAM Total Used Memory (B)": "2147483648"
+            },
+            "card1": {
+                "Card model": "Instinct MI300X",
+                "VRAM Total Memory (B)": 10737418240,
+                "VRAM Total Used Memory (B)": 0
+            }
+        }"#;
+        let gpus = parse_rocm_smi_json(sample);
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].name, "AMD Radeon RX 7900 XTX");
+        assert_eq!(gpus[0].vram_total_mib, Some(24_560));
+        assert_eq!(gpus[0].vram_free_mib, Some(22_512));
+        assert!(!gpus[0].unified_memory);
+        assert_eq!(gpus[1].name, "Instinct MI300X");
+        assert_eq!(gpus[1].vram_total_mib, Some(10_240));
+        assert_eq!(gpus[1].vram_free_mib, Some(10_240));
+        assert_eq!(parse_rocm_smi_json("not json"), Vec::new());
+
+        let base = WorkerDepsProbe::default();
+        assert_eq!(resolve_accelerator_backend(&base, true), "mlx");
+        assert_eq!(
+            resolve_accelerator_backend(
+                &WorkerDepsProbe {
+                    cuda_available: true,
+                    rocm_available: true,
+                    ..base.clone()
+                },
+                false
+            ),
+            "rocm"
+        );
+        assert_eq!(
+            resolve_accelerator_backend(
+                &WorkerDepsProbe {
+                    cuda_available: true,
+                    ..base.clone()
+                },
+                false
+            ),
+            "cuda"
+        );
+        assert_eq!(
+            resolve_accelerator_backend(
+                &WorkerDepsProbe {
+                    xpu_available: true,
+                    ..base.clone()
+                },
+                false
+            ),
+            "xpu"
+        );
+        assert_eq!(resolve_accelerator_backend(&base, false), "cpu");
     }
 }

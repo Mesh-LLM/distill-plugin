@@ -338,6 +338,8 @@ pub enum TrainRecipe {
     SftLora,
     /// Two-stage `LoRA`/`QLoRA` SFT followed by `#3298` DPO preference refinement.
     SftDpoLora,
+    /// Single-stage reference-free Odds Ratio Preference Optimization (`ORPO`) on preference pairs (`train_dpo_path`).
+    OrpoLora,
 }
 
 impl TrainRecipe {
@@ -347,7 +349,14 @@ impl TrainRecipe {
         match self {
             Self::SftLora => "sft-lora",
             Self::SftDpoLora => "sft-dpo-lora",
+            Self::OrpoLora => "orpo-lora",
         }
+    }
+
+    /// Whether this recipe consumes `#3298` preference pairs (`train_dpo_path`).
+    #[must_use]
+    pub const fn requires_preference_pairs(self) -> bool {
+        matches!(self, Self::SftDpoLora | Self::OrpoLora)
     }
 }
 
@@ -364,8 +373,9 @@ impl FromStr for TrainRecipe {
         match s.trim().to_ascii_lowercase().as_str() {
             "sft-lora" | "sft_lora" => Ok(Self::SftLora),
             "sft-dpo-lora" | "sft_dpo_lora" => Ok(Self::SftDpoLora),
+            "orpo-lora" | "orpo_lora" => Ok(Self::OrpoLora),
             other => Err(format!(
-                "invalid recipe {other:?} (expected 'sft-lora' or 'sft-dpo-lora')"
+                "invalid recipe {other:?} (expected 'sft-lora', 'sft-dpo-lora', or 'orpo-lora')"
             )),
         }
     }
@@ -508,8 +518,13 @@ mod tests {
 
         assert_eq!(TrainRecipe::SftLora.as_str(), "sft-lora");
         assert_eq!(TrainRecipe::SftDpoLora.as_str(), "sft-dpo-lora");
+        assert_eq!(TrainRecipe::OrpoLora.as_str(), "orpo-lora");
         assert_eq!(TrainRecipe::SftLora.to_string(), "sft-lora");
         assert_eq!(TrainRecipe::SftDpoLora.to_string(), "sft-dpo-lora");
+        assert_eq!(TrainRecipe::OrpoLora.to_string(), "orpo-lora");
+        assert!(!TrainRecipe::SftLora.requires_preference_pairs());
+        assert!(TrainRecipe::SftDpoLora.requires_preference_pairs());
+        assert!(TrainRecipe::OrpoLora.requires_preference_pairs());
         assert_eq!(
             TrainRecipe::from_str("sft-lora").ok(),
             Some(TrainRecipe::SftLora)
@@ -525,6 +540,14 @@ mod tests {
         assert_eq!(
             TrainRecipe::from_str("sft_dpo_lora").ok(),
             Some(TrainRecipe::SftDpoLora)
+        );
+        assert_eq!(
+            TrainRecipe::from_str("orpo-lora").ok(),
+            Some(TrainRecipe::OrpoLora)
+        );
+        assert_eq!(
+            TrainRecipe::from_str("ORPO_LORA").ok(),
+            Some(TrainRecipe::OrpoLora)
         );
         assert!(TrainRecipe::from_str("unknown").is_err());
 

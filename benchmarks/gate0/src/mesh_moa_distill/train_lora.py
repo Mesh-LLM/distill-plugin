@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import inspect
 import json
 import math
@@ -21,6 +22,61 @@ from .worker_common import (
     sha256_file,
     write_json_atomic_fsync,
 )
+
+
+def resolve_torch_accelerator(
+    torch_mod: Any,
+    *,
+    want_4bit: bool,
+    allow_cpu_fallback: bool,
+) -> tuple[str, Any, bool, str | None]:
+    """Resolve `(backend, compute_dtype, effective_4bit, device_map)` for CUDA, ROCm, XPU, or CPU.
+
+    Raises `RuntimeError` when no GPU accelerator is available and `allow_cpu_fallback` is False.
+    """
+    bnb_available = importlib.util.find_spec("bitsandbytes") is not None
+    if torch_mod.cuda.is_available():
+        hip_ver = getattr(getattr(torch_mod, "version", None), "hip", None)
+        if hip_ver:
+            return "rocm", torch_mod.bfloat16, False, "auto"
+        use_bf16 = torch_mod.cuda.get_device_capability(0)[0] >= 8
+        compute_dtype = torch_mod.bfloat16 if use_bf16 else torch_mod.float16
+        return "cuda", compute_dtype, bool(want_4bit and bnb_available), "auto"
+
+    xpu_mod = getattr(torch_mod, "xpu", None)
+    if xpu_mod is not None and xpu_mod.is_available():
+        return "xpu", torch_mod.bfloat16, False, "auto"
+
+    if not allow_cpu_fallback:
+        raise RuntimeError(
+            "no CUDA, ROCm, or Intel XPU accelerator detected; pass --allow-cpu-fallback "
+            "(or allow_cpu_fallback=true) to run LoRA training on CPU"
+        )
+    return "cpu", torch_mod.float32, False, None
+
+
+def _optional_trl_config_kwargs(
+    config_cls: Any,
+    *,
+    packing: bool = False,
+    use_liger_kernel: bool = False,
+) -> dict[str, Any]:
+    """Pass supported optional TRL throughput kwargs (`packing`, `use_liger_kernel`) safely."""
+    try:
+        params = inspect.signature(config_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return {}
+    kwargs: dict[str, Any] = {}
+    if packing and "packing" in params:
+        kwargs["packing"] = True
+    if use_liger_kernel:
+        if importlib.util.find_spec("liger_kernel") is None:
+            raise RuntimeError(
+                "use_liger_kernel=True requested, but 'liger-kernel' is not installed in worker_python"
+            )
+        if "use_liger_kernel" in params:
+            kwargs["use_liger_kernel"] = True
+    return kwargs
 
 
 def _pretrained_dtype_kwarg(model_cls: Any, dtype: Any) -> dict[str, Any]:
@@ -127,6 +183,9 @@ def build_run_config(
     max_seq_len: int | None = None,
     lora_r: int | None = None,
     lora_alpha: int | None = None,
+    packing: bool = False,
+    use_liger_kernel: bool = False,
+    allow_cpu_fallback: bool = False,
 ) -> dict[str, Any]:
     if preset_name not in PRESETS:
         raise ValueError(f"unknown preset {preset_name!r}; choose from {sorted(PRESETS)}")
@@ -168,7 +227,10 @@ def build_run_config(
         "output_dir": str(output_dir),
         "seed": seed,
         "target_modules": list(TARGET_MODULES),
-        "assistant_only_loss": True,
+        "assistant_only_loss": not packing,
+        "packing": bool(packing),
+        "use_liger_kernel": bool(use_liger_kernel),
+        "allow_cpu_fallback": bool(allow_cpu_fallback),
         "preset": cfg,
     }
 
@@ -283,15 +345,17 @@ def _load_sft_model_and_tokenizer(
     use_4bit: bool,
     attn_implementation: str | None,
     torch_mod: Any,
-) -> tuple[Any, Any, Any]:
+    allow_cpu_fallback: bool = False,
+) -> tuple[Any, Any, Any, str, bool]:
     from transformers import (  # pyright: ignore[reportMissingImports]
         AutoModelForCausalLM,
         AutoTokenizer,
         BitsAndBytesConfig,
     )
 
-    use_bf16 = torch_mod.cuda.is_available() and torch_mod.cuda.get_device_capability(0)[0] >= 8
-    compute_dtype = torch_mod.bfloat16 if use_bf16 else torch_mod.float16
+    backend, compute_dtype, effective_4bit, device_map = resolve_torch_accelerator(
+        torch_mod, want_4bit=use_4bit, allow_cpu_fallback=allow_cpu_fallback
+    )
     quant_config = (
         BitsAndBytesConfig(
             load_in_4bit=True,
@@ -299,7 +363,7 @@ def _load_sft_model_and_tokenizer(
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=compute_dtype,
         )
-        if use_4bit
+        if effective_4bit
         else None
     )
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, use_fast=True)
@@ -310,14 +374,15 @@ def _load_sft_model_and_tokenizer(
         "revision": revision,
         "quantization_config": quant_config,
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, compute_dtype),
-        "device_map": "auto",
         "use_safetensors": True,
     }
+    if device_map is not None:
+        model_kwargs["device_map"] = device_map
     if attn_implementation:
         model_kwargs["attn_implementation"] = attn_implementation
     model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
     model.config.use_cache = False
-    return model, tokenizer, compute_dtype
+    return model, tokenizer, compute_dtype, backend, effective_4bit
 
 
 def _prepare_sft_datasets(
@@ -400,7 +465,6 @@ def _estimate_sft_trained_tokens(
 
 
 def run_training(config: dict[str, Any]) -> dict[str, Any]:
-    import bitsandbytes  # pyright: ignore[reportMissingImports]
     import peft  # pyright: ignore[reportMissingImports]
     import torch  # pyright: ignore[reportMissingImports]
     import transformers  # pyright: ignore[reportMissingImports]
@@ -408,24 +472,36 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
     from peft import LoraConfig  # pyright: ignore[reportMissingImports]
     from trl import SFTConfig, SFTTrainer  # pyright: ignore[reportMissingImports]
 
+    bnb_version: str | None = None
+    if importlib.util.find_spec("bitsandbytes") is not None:
+        import bitsandbytes  # pyright: ignore[reportMissingImports]
+
+        bnb_version = getattr(bitsandbytes, "__version__", None)
+
     preset = config["preset"]
+    packing = bool(config.get("packing", False))
+    use_liger_kernel = bool(config.get("use_liger_kernel", False))
+    allow_cpu_fallback = bool(config.get("allow_cpu_fallback", False))
     out_dir = Path(config["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
+    versions: dict[str, str] = {
+        "torch": torch.__version__,
+        "transformers": transformers.__version__,
+        "peft": peft.__version__,
+        "trl": trl.__version__,
+    }
+    if bnb_version is not None:
+        versions["bitsandbytes"] = bnb_version
     run_record: dict[str, Any] = {
         **config,
-        "versions": {
-            "torch": torch.__version__,
-            "transformers": transformers.__version__,
-            "peft": peft.__version__,
-            "trl": trl.__version__,
-            "bitsandbytes": bitsandbytes.__version__,
-        },
+        "versions": versions,
     }
 
-    model, tokenizer, compute_dtype = _load_sft_model_and_tokenizer(
+    model, tokenizer, compute_dtype, backend, effective_4bit = _load_sft_model_and_tokenizer(
         model_id=config["model"],
         revision=config.get("model_revision"),
         use_4bit=bool(preset["use_4bit"]),
+        allow_cpu_fallback=allow_cpu_fallback,
         attn_implementation=config.get("attn_implementation"),
         torch_mod=torch,
     )
@@ -449,6 +525,11 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         task_type="CAUSAL_LM",
         target_modules=config["target_modules"],
     )
+    extra_sft_kwargs = _optional_trl_config_kwargs(
+        SFTConfig,
+        packing=packing,
+        use_liger_kernel=use_liger_kernel,
+    )
     sft_args = SFTConfig(
         output_dir=str(out_dir),
         max_length=max_len,
@@ -459,9 +540,9 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         max_grad_norm=float(preset.get("max_grad_norm", 1.0)),
         num_train_epochs=preset["epochs"],
         max_steps=preset["max_steps"],
-        gradient_checkpointing=preset["gradient_checkpointing"],
-        completion_only_loss=True,
-        optim="paged_adamw_8bit" if preset["use_4bit"] else "adamw_torch",
+        gradient_checkpointing=preset["gradient_checkpointing"] and backend != "cpu",
+        completion_only_loss=not packing,
+        optim="paged_adamw_8bit" if effective_4bit else "adamw_torch",
         lr_scheduler_type="cosine",
         warmup_steps=warmup_steps,
         logging_steps=5,
@@ -474,14 +555,16 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         # no-link: permanent precision configuration — with 4-bit NF4 on FP16-only GPUs (e.g. T4),
         # bnb_4bit_compute_dtype=float16 already runs matmuls in FP16; enabling AMP GradScaler
         # (fp16=True) trips on FP16 LoRA gradients.
-        fp16=(compute_dtype == torch.float16) and not preset["use_4bit"],
+        fp16=(compute_dtype == torch.float16) and not effective_4bit,
+        use_cpu=backend == "cpu",
         report_to=[],
+        **extra_sft_kwargs,
     )
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
-    progress_cb = build_hf_progress_callback("sft")
+    progress_cb = build_hf_progress_callback("sft", metrics_path=out_dir / "metrics.jsonl")
     callbacks: list[Any] = [progress_cb] if progress_cb is not None else []
     trainer = SFTTrainer(
         model=model,
@@ -525,7 +608,10 @@ def run_training(config: dict[str, Any]) -> dict[str, Any]:
         "peak_vram_mib": round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1)
         if torch.cuda.is_available()
         else 0.0,
-        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else backend,
+        "accelerator_backend": backend,
+        "packing": packing,
+        "use_liger_kernel": use_liger_kernel,
         "metrics": train_output.metrics,
     }
     run_record["telemetry"] = telemetry
@@ -587,6 +673,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional checkpoint-* directory to resume interrupted SFT training",
     )
     parser.add_argument(
+        "--packing",
+        action="store_true",
+        help="Enable TRL sequence packing in SFTConfig for higher token throughput",
+    )
+    parser.add_argument(
+        "--use-liger-kernel",
+        action="store_true",
+        help="Enable Liger fused Triton/CUDA kernels when liger-kernel is installed",
+    )
+    parser.add_argument(
+        "--allow-cpu-fallback",
+        action="store_true",
+        help="Explicitly allow CPU-only LoRA training when no CUDA/ROCm/XPU GPU is available",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Validate dataset and print resolved training config without requiring torch/CUDA",
@@ -612,6 +713,9 @@ def main(argv: list[str] | None = None) -> int:
         max_seq_len=args.max_seq_len,
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
+        packing=args.packing,
+        use_liger_kernel=args.use_liger_kernel,
+        allow_cpu_fallback=args.allow_cpu_fallback,
     )
     config["attn_implementation"] = args.attn_implementation
     if args.save_steps is not None:

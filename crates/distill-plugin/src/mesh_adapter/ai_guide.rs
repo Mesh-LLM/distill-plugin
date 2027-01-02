@@ -297,6 +297,7 @@ mod tests {
                 } else {
                     vec!["torch".to_string(), "peft".to_string()]
                 },
+                ..WorkerDepsProbe::default()
             },
         }
     }

@@ -99,6 +99,12 @@
         <span class="pill {preflight.worker_deps.ready_to_train ? 'good' : 'warn'}">
           {preflight.worker_deps.ready_to_train ? "Worker Ready" : "Missing Deps"}
         </span>
+        {#if preflight.worker_deps.accelerator_backend}
+          <span class="pill">{preflight.worker_deps.accelerator_backend.toUpperCase()}</span>
+        {/if}
+        {#if preflight.worker_deps.liger_kernel_found}
+          <span class="pill good">Liger</span>
+        {/if}
       {:else}
         —
       {/if}

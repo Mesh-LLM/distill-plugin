@@ -216,15 +216,19 @@ pub(super) struct PromoteJobOpArgs {
     pub(super) allow_unverified_digest: bool,
 }
 
-/// Arguments for `plan_job`: create a durable restart-safe `QLoRA` SFT (+ optional DPO/export/gate) job record.
+/// Arguments for `plan_job`: create a durable restart-safe `QLoRA` SFT (+ optional DPO/ORPO/export/gate) job record.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "JSON-schema op mirrors JobSpec kernel/fallback and post-train export flags"
+)]
 pub(super) struct PlanJobOpArgs {
     /// Base Hugging Face model ID or local model directory (e.g. `Qwen/Qwen3-4B`).
     pub(super) base_model: String,
     /// Optional pinned Hugging Face commit revision SHA for reproducibility.
     #[serde(default)]
     pub(super) base_model_revision: Option<String>,
-    /// Training recipe: `"sft-lora"` or `"sft-dpo-lora"`.
+    /// Training recipe: `"sft-lora"`, `"sft-dpo-lora"`, or `"orpo-lora"`.
     #[serde(default)]
     pub(super) recipe: Option<String>,
     /// Path to prepared `train_sft.jsonl`.
@@ -232,7 +236,7 @@ pub(super) struct PlanJobOpArgs {
     /// Optional path to `val_sft.jsonl`.
     #[serde(default)]
     pub(super) val_sft_path: Option<String>,
-    /// Optional path to `train_dpo.jsonl` (used with `sft-dpo-lora`).
+    /// Optional path to `train_dpo.jsonl` (used with `sft-dpo-lora` or `orpo-lora`).
     #[serde(default)]
     pub(super) train_dpo_path: Option<String>,
     /// Output directory where adapters, fused `SafeTensors`, GGUF exports, and logs are written.
@@ -255,6 +259,15 @@ pub(super) struct PlanJobOpArgs {
     /// Optional SPDX license string recorded in `bundle-manifest.json`.
     #[serde(default)]
     pub(super) license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
+    #[serde(default)]
+    pub(super) packing: bool,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[serde(default)]
+    pub(super) use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
+    #[serde(default)]
+    pub(super) allow_cpu_fallback: bool,
     /// Export fused `SafeTensors` and quantized GGUF automatically after training finishes.
     #[serde(default)]
     pub(super) export_gguf: bool,
@@ -391,7 +404,7 @@ pub(super) struct DistillOpArgs {
     /// Optional pinned Hugging Face revision SHA.
     #[serde(default)]
     pub(super) base_model_revision: Option<String>,
-    /// Training recipe override: `"sft-lora"` or `"sft-dpo-lora"`.
+    /// Training recipe override: `"sft-lora"`, `"sft-dpo-lora"`, or `"orpo-lora"`.
     #[serde(default)]
     pub(super) recipe: Option<String>,
     /// Minimum distinct worker drafts per turn for DPO pair mining (default `2`).
@@ -433,6 +446,15 @@ pub(super) struct DistillOpArgs {
     /// Optional SPDX license string for `bundle-manifest.json`.
     #[serde(default)]
     pub(super) license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
+    #[serde(default)]
+    pub(super) packing: bool,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[serde(default)]
+    pub(super) use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
+    #[serde(default)]
+    pub(super) allow_cpu_fallback: bool,
     /// Override automatic GGUF export after training completes.
     #[serde(default)]
     pub(super) export_gguf: Option<bool>,
@@ -494,7 +516,7 @@ pub(super) struct SaveProfileOpArgs {
     pub(super) hardware_hint: String,
     /// Base Hugging Face model ID or local path.
     pub(super) base_model: String,
-    /// Training recipe: `"sft-lora"` or `"sft-dpo-lora"`.
+    /// Training recipe: `"sft-lora"`, `"sft-dpo-lora"`, or `"orpo-lora"`.
     pub(super) recipe: String,
     /// Secret handling policy: `"redact"`, `"drop"`, or `"off"`.
     #[serde(default = "default_distill_secret_policy")]

@@ -138,6 +138,7 @@ fn sample_preflight() -> PreflightReport {
             mlx_lm_found: false,
             ready_to_train: true,
             missing_deps: Vec::new(),
+            ..WorkerDepsProbe::default()
         },
     }
 }

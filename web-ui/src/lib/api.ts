@@ -26,7 +26,7 @@ export type JobPhase =
   | "rejected_by_gate"
   | "failed";
 
-export type TrainRecipe = "sft-lora" | "sft-dpo-lora";
+export type TrainRecipe = "sft-lora" | "sft-dpo-lora" | "orpo-lora";
 export type DistillProfileId = "edge" | "workstation" | "apple-silicon";
 export type SecretPolicy = "redact" | "drop" | "off";
 export type DatasetFormat = "auto" | "chat" | "tools" | "completions" | "text";
@@ -93,6 +93,8 @@ export type WorkerDepsProbe = {
   readonly resolved_python: string;
   readonly torch_version?: string | null;
   readonly cuda_available: boolean;
+  readonly rocm_available?: boolean;
+  readonly xpu_available?: boolean;
   readonly peft_found: boolean;
   readonly trl_found: boolean;
   readonly bitsandbytes_found: boolean;
@@ -100,6 +102,8 @@ export type WorkerDepsProbe = {
   readonly datasets_found: boolean;
   readonly accelerate_found: boolean;
   readonly mlx_lm_found: boolean;
+  readonly liger_kernel_found?: boolean;
+  readonly accelerator_backend?: string | null;
   readonly ready_to_train: boolean;
   readonly missing_deps: readonly string[];
 };
@@ -157,6 +161,9 @@ export type JobSpec = {
   readonly checkpoint_interval_steps?: number | null;
   readonly max_wall_secs?: number | null;
   readonly license?: string | null;
+  readonly packing?: boolean;
+  readonly use_liger_kernel?: boolean;
+  readonly allow_cpu_fallback?: boolean;
   readonly post_train?: PostTrainPipeline | null;
 };
 
@@ -433,6 +440,9 @@ export type PlanJobFormInput = {
   readonly trainSftPath: string;
   readonly trainDpoPath: string;
   readonly outputDir: string;
+  readonly packing?: boolean;
+  readonly useLigerKernel?: boolean;
+  readonly allowCpuFallback?: boolean;
   readonly exportGguf: boolean;
 };
 
@@ -442,6 +452,9 @@ export type PlanJobOpPayload = {
   readonly train_sft_path: string;
   readonly train_dpo_path?: string;
   readonly output_dir: string;
+  readonly packing?: boolean;
+  readonly use_liger_kernel?: boolean;
+  readonly allow_cpu_fallback?: boolean;
   readonly export_gguf: boolean;
 };
 
@@ -459,6 +472,9 @@ export type DistillFormInput = {
   readonly minExamples: number;
   readonly maxWallSecs?: number | null;
   readonly checkpointIntervalSteps?: number | null;
+  readonly packing?: boolean;
+  readonly useLigerKernel?: boolean;
+  readonly allowCpuFallback?: boolean;
   readonly exportGguf: boolean;
   readonly promoteAutoServe: boolean;
   readonly promoteBaseReportPath: string;
@@ -481,6 +497,9 @@ export type DistillOpPayload = {
   readonly min_examples: number;
   readonly checkpoint_interval_steps?: number;
   readonly max_wall_secs?: number;
+  readonly packing?: boolean;
+  readonly use_liger_kernel?: boolean;
+  readonly allow_cpu_fallback?: boolean;
   readonly export_gguf: boolean;
   readonly promote_auto_serve?: boolean;
   readonly promote_base_report_path?: string;

@@ -116,7 +116,7 @@ pub struct DistillOptions {
     pub base_model: String,
     /// Optional pinned Hugging Face revision/commit SHA for `base_model`.
     pub base_model_revision: Option<String>,
-    /// Optional explicit recipe (`sft-lora` or `sft-dpo-lora`); auto-detected when `None`.
+    /// Optional explicit recipe (`sft-lora`, `sft-dpo-lora`, or `orpo-lora`); auto-detected when `None`.
     pub recipe: Option<TrainRecipe>,
     /// Minimum prepared SFT rows required before launching a training job.
     pub min_examples: usize,
@@ -132,6 +132,12 @@ pub struct DistillOptions {
     pub max_wall_secs: Option<u64>,
     /// Optional SPDX license or provenance declaration for `bundle-manifest.json`.
     pub license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`).
+    pub packing: bool,
+    /// Enable Liger fused kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    pub use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training when no GPU accelerator is available.
+    pub allow_cpu_fallback: bool,
     /// Post-training GGUF export and Go/No-Go promotion options.
     pub post_train: PostTrainOptions,
     /// Whether to preview without mutating disk (`DryRun`) or execute training (`Execute`).
@@ -232,7 +238,7 @@ fn validate_distill_inputs(
         opts,
         run_root.join("prepared").join("train_sft.jsonl"),
         opts.recipe
-            .filter(|r| *r == TrainRecipe::SftDpoLora)
+            .filter(|r| r.requires_preference_pairs())
             .map(|_| run_root.join("prepared").join("train_dpo.jsonl")),
         run_root.join("artifacts"),
         post_train.clone(),
@@ -274,6 +280,9 @@ fn build_job_spec(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    spec.packing = opts.packing;
+    spec.use_liger_kernel = opts.use_liger_kernel;
+    spec.allow_cpu_fallback = opts.allow_cpu_fallback;
     spec.post_train = post_train;
     spec
 }
@@ -317,6 +326,27 @@ struct PreparedReady {
     spec: JobSpec,
 }
 
+fn copy_scratch_files_to_dir(src_dir: &Path, dest_dir: &Path) -> Result<()> {
+    fs::create_dir_all(dest_dir)
+        .with_context(|| format!("create prepared dir {}", dest_dir.display()))?;
+    for entry in
+        fs::read_dir(src_dir).with_context(|| format!("list scratch dir {}", src_dir.display()))?
+    {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            let dest = dest_dir.join(entry.file_name());
+            fs::copy(entry.path(), &dest).with_context(|| {
+                format!(
+                    "copy prepared dataset file {} -> {}",
+                    entry.path().display(),
+                    dest.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
 fn reserve_immutable_run_dir(work_dir: &Path, run_id: &str) -> Result<PathBuf> {
     let runs_dir = work_dir.join("runs");
     fs::create_dir_all(&runs_dir)
@@ -339,9 +369,14 @@ pub fn is_mlx_worker_script(worker_script: &Path) -> bool {
 }
 
 fn execute_prepare_and_gate(opts: &DistillOptions, supports_dpo: bool) -> Result<PreparedStage> {
-    if opts.recipe == Some(TrainRecipe::SftDpoLora) && !supports_dpo {
+    if opts
+        .recipe
+        .is_some_and(TrainRecipe::requires_preference_pairs)
+        && !supports_dpo
+    {
+        let recipe_name = opts.recipe.map_or("preference", TrainRecipe::as_str);
         bail!(
-            "recipe sft-dpo-lora is not supported by the MLX worker; pass --recipe sft-lora for SFT-only MLX training or use the CUDA worker for Stage-2 DPO"
+            "recipe {recipe_name} is not supported by the MLX worker; pass --recipe sft-lora for SFT-only MLX training or use the PyTorch/TRL worker for DPO/ORPO"
         );
     }
     let run_id = format!("distill-{}", &Uuid::new_v4().simple().to_string()[..12]);
@@ -378,7 +413,7 @@ fn execute_prepare_and_gate(opts: &DistillOptions, supports_dpo: bool) -> Result
         })));
     }
 
-    if effective_recipe == TrainRecipe::SftDpoLora && !dpo_available {
+    if effective_recipe.requires_preference_pairs() && !dpo_available {
         return Ok(PreparedStage::EarlyReturn(Box::new(DistillReport {
             status: DistillStatus::InsufficientYield,
             prepared_dir: None,
@@ -387,8 +422,9 @@ fn execute_prepare_and_gate(opts: &DistillOptions, supports_dpo: bool) -> Result
             recipe: effective_recipe.to_string(),
             job: None,
             bundle_verification: None,
-            detail: "recipe sft-dpo-lora requested, but 0 DPO preference pairs were extracted"
-                .to_string(),
+            detail: format!(
+                "recipe {effective_recipe} requested, but 0 DPO preference pairs were extracted"
+            ),
             prepare_stats: stats,
         })));
     }
@@ -412,26 +448,10 @@ fn execute_prepare_and_gate(opts: &DistillOptions, supports_dpo: bool) -> Result
 
     let run_root = reserve_immutable_run_dir(&opts.work_dir, &run_id)?;
     let prepared_dir = run_root.join("prepared");
-    fs::create_dir_all(&prepared_dir)
-        .with_context(|| format!("create prepared dir {}", prepared_dir.display()))?;
-    for entry in fs::read_dir(scratch_guard.path())
-        .with_context(|| format!("list scratch dir {}", scratch_guard.path().display()))?
-    {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            let dest = prepared_dir.join(entry.file_name());
-            fs::copy(entry.path(), &dest).with_context(|| {
-                format!(
-                    "copy prepared dataset file {} -> {}",
-                    entry.path().display(),
-                    dest.display()
-                )
-            })?;
-        }
-    }
+    copy_scratch_files_to_dir(scratch_guard.path(), &prepared_dir)?;
 
     let train_sft_path = prepared_dir.join("train_sft.jsonl");
-    let train_dpo_path = (effective_recipe == TrainRecipe::SftDpoLora && dpo_available)
+    let train_dpo_path = (effective_recipe.requires_preference_pairs() && dpo_available)
         .then(|| prepared_dir.join("train_dpo.jsonl"));
     let spec = build_job_spec(
         opts,

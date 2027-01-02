@@ -576,7 +576,7 @@ pub struct DistillArgs {
     /// Optional pinned Hugging Face revision/commit SHA for `base_model`.
     #[arg(long)]
     pub base_model_revision: Option<String>,
-    /// Optional explicit recipe (`sft-lora` or `sft-dpo-lora`); auto-selected from extracted DPO pairs when omitted.
+    /// Optional explicit recipe (`sft-lora`, `sft-dpo-lora`, or `orpo-lora`); auto-selected from extracted DPO pairs when omitted.
     #[arg(long)]
     pub recipe: Option<distill_core::TrainRecipe>,
     /// Minimum `#3298` worker drafts required per captured turn.
@@ -626,6 +626,15 @@ pub struct DistillArgs {
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
+    #[arg(long)]
+    pub packing: bool,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[arg(long)]
+    pub use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
+    #[arg(long)]
+    pub allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,
@@ -663,6 +672,10 @@ pub struct DistillArgs {
 
 /// Arguments for `mesh-distill job plan`.
 #[derive(Debug, Clone, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "clap CLI flag struct mirrors JobSpec kernel/fallback + post-train export flags"
+)]
 pub struct JobPlanArgs {
     /// Hardware-aware training profile (`edge`, `workstation`, `apple-silicon`, or custom saved ID) setting defaults unless overridden by explicit flags.
     #[arg(long)]
@@ -673,7 +686,7 @@ pub struct JobPlanArgs {
     /// Optional pinned Hugging Face revision/commit SHA for `base_model`.
     #[arg(long)]
     pub base_model_revision: Option<String>,
-    /// Typed training recipe (`sft-lora` or `sft-dpo-lora`).
+    /// Typed training recipe (`sft-lora`, `sft-dpo-lora`, or `orpo-lora`).
     #[arg(long)]
     pub recipe: Option<distill_core::TrainRecipe>,
     /// Path to `train_sft.jsonl`.
@@ -706,6 +719,15 @@ pub struct JobPlanArgs {
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
+    #[arg(long)]
+    pub packing: bool,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[arg(long)]
+    pub use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
+    #[arg(long)]
+    pub allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,

@@ -199,10 +199,24 @@
           r={job.spec.lora_r}, alpha={job.spec.lora_alpha}, max_seq_len={job.spec.max_seq_len},
           lr={job.spec.learning_rate}, sft_epochs={job.spec.sft_epochs}
         </dd>
-        {#if effectiveRecipe(job.spec) === "sft-dpo-lora"}
-          <dt>DPO Params</dt>
+        {#if effectiveRecipe(job.spec) === "sft-dpo-lora" || effectiveRecipe(job.spec) === "orpo-lora"}
+          <dt>{effectiveRecipe(job.spec) === "orpo-lora" ? "ORPO Params" : "DPO Params"}</dt>
           <dd>
-            beta={job.spec.dpo_beta}, lr={job.spec.dpo_learning_rate}, epochs={job.spec.dpo_epochs}
+            beta={job.spec.dpo_beta}, lr={effectiveRecipe(job.spec) === "orpo-lora"
+              ? job.spec.learning_rate
+              : job.spec.dpo_learning_rate}, epochs={job.spec.dpo_epochs}
+          </dd>
+        {/if}
+        {#if job.spec.packing || job.spec.use_liger_kernel || job.spec.allow_cpu_fallback}
+          <dt>Acceleration &amp; Fallback</dt>
+          <dd>
+            {[
+              job.spec.packing ? "packing" : null,
+              job.spec.use_liger_kernel ? "liger-kernel" : null,
+              job.spec.allow_cpu_fallback ? "cpu-fallback" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </dd>
         {/if}
         <dt>Guardrails &amp; Runs</dt>

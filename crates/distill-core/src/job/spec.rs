@@ -14,7 +14,7 @@ pub struct JobSpec {
     /// Optional pinned upstream Hugging Face revision/commit SHA for `base_model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_model_revision: Option<String>,
-    /// Typed training recipe (`"sft-lora"` or `"sft-dpo-lora"`). Omitted in pre-`v0.7.0` records.
+    /// Typed training recipe (`"sft-lora"`, `"sft-dpo-lora"`, or `"orpo-lora"`). Omitted in pre-`v0.7.0` records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe: Option<TrainRecipe>,
     /// Path to `train_sft.jsonl`.
@@ -53,6 +53,15 @@ pub struct JobSpec {
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher token throughput on short examples.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub packing: bool,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_liger_kernel: bool,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU accelerator is available.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_cpu_fallback: bool,
     /// Optional post-training GGUF export, Go/No-Go gate evaluation, and atomic slot promotion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_train: Option<PostTrainPipeline>,
@@ -131,6 +140,9 @@ impl JobSpec {
             checkpoint_interval_steps: None,
             max_wall_secs: None,
             license: None,
+            packing: false,
+            use_liger_kernel: false,
+            allow_cpu_fallback: false,
             post_train: None,
         }
     }
@@ -242,9 +254,14 @@ impl JobSpec {
                         "recipe 'sft-dpo-lora' requires train_dpo_path".to_string(),
                     ));
                 }
+                TrainRecipe::OrpoLora if self.train_dpo_path.is_none() => {
+                    return Err(JobError::InvalidSpec(
+                        "recipe 'orpo-lora' requires train_dpo_path".to_string(),
+                    ));
+                }
                 TrainRecipe::SftLora if self.train_dpo_path.is_some() => {
                     return Err(JobError::InvalidSpec(
-                        "recipe 'sft-lora' cannot be combined with train_dpo_path (use 'sft-dpo-lora')".to_string(),
+                        "recipe 'sft-lora' cannot be combined with train_dpo_path (use 'sft-dpo-lora' or 'orpo-lora')".to_string(),
                     ));
                 }
                 _ => {}

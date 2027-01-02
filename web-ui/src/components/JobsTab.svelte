@@ -5,6 +5,7 @@
     canPromoteJob,
     canRunJob,
     effectiveRecipe,
+    parseLossSeries,
     phaseLabel,
     phaseTone,
     progressPct,
@@ -15,6 +16,7 @@
     type PromoteJobPayload,
   } from "../lib/api";
   import JobInspector from "./JobInspector.svelte";
+  import LossCompareChart, { type JobLossSeries } from "./LossCompareChart.svelte";
 
   type JobFilter = "all" | "active" | "succeeded" | "attention";
 
@@ -30,6 +32,7 @@
     onSelectJob,
     onChangeLogLines,
     onRefreshLogs,
+    onFetchJobLogs,
     onRunJob,
     onCancelJob,
     onPromoteJob,
@@ -49,6 +52,7 @@
     onSelectJob: (id: string) => void;
     onChangeLogLines: (lines: number) => void;
     onRefreshLogs?: () => void;
+    onFetchJobLogs?: (id: string) => Promise<JobLogsSnapshot | null>;
     onRunJob: (id: string) => void;
     onCancelJob: (id: string) => void;
     onPromoteJob: (payload: PromoteJobPayload) => void;
@@ -63,6 +67,51 @@
   let confirmDeleteId = $state<string | null>(null);
   let phaseFilter = $state<JobFilter>("all");
   let jobQuery = $state("");
+  let compareIds = $state<string[]>([]);
+  let compareLogsById = $state<Record<string, readonly number[]>>({});
+
+  async function toggleCompareJob(jobId: string): Promise<void> {
+    if (compareIds.includes(jobId)) {
+      compareIds = compareIds.filter((id) => id !== jobId);
+      return;
+    }
+    if (compareIds.length >= 4) return;
+    compareIds = [...compareIds, jobId];
+    if (jobLogs && jobLogs.job_id === jobId) {
+      compareLogsById = {
+        ...compareLogsById,
+        [jobId]: parseLossSeries(jobLogs.worker_log_tail),
+      };
+      return;
+    }
+    if (onFetchJobLogs) {
+      const snap = await onFetchJobLogs(jobId);
+      if (snap) {
+        compareLogsById = {
+          ...compareLogsById,
+          [jobId]: parseLossSeries(snap.worker_log_tail),
+        };
+      }
+    }
+  }
+
+  const compareSeries = $derived.by<readonly JobLossSeries[]>(() => {
+    const out: JobLossSeries[] = [];
+    for (const id of compareIds) {
+      const job = jobs.find((j) => j.id === id);
+      if (!job) continue;
+      const fromSelected =
+        jobLogs && jobLogs.job_id === id ? parseLossSeries(jobLogs.worker_log_tail) : null;
+      const points =
+        fromSelected && fromSelected.length > 0 ? fromSelected : (compareLogsById[id] ?? []);
+      out.push({
+        jobId: id,
+        recipe: effectiveRecipe(job.spec),
+        points,
+      });
+    }
+    return out;
+  });
 
   function isActivePhase(phase: JobPhase): boolean {
     return (
@@ -316,6 +365,17 @@
                   >
                     {selectedJobId === job.id ? "Hide Inspector" : "Inspect"}
                   </button>
+                  {#if jobs.length > 1 && onFetchJobLogs}
+                    <button
+                      type="button"
+                      class={["btn", compareIds.includes(job.id) && "active-cmp"]}
+                      aria-pressed={compareIds.includes(job.id)}
+                      disabled={!compareIds.includes(job.id) && compareIds.length >= 4}
+                      onclick={() => void toggleCompareJob(job.id)}
+                    >
+                      {compareIds.includes(job.id) ? "Comparing" : "Compare"}
+                    </button>
+                  {/if}
                   {#if canDeleteJob(job.phase)}
                     {#if confirmDeleteId === job.id}
                       <button
@@ -359,6 +419,10 @@
     {/if}
   {/if}
 </section>
+
+{#if compareSeries.length > 0}
+  <LossCompareChart series={compareSeries} onClear={() => (compareIds = [])} />
+{/if}
 
 {#if selectedJob}
   {#key selectedJob.id}
@@ -546,5 +610,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .btn.active-cmp {
+    border-color: var(--md-accent);
+    color: var(--md-accent);
   }
 </style>
