@@ -86,6 +86,8 @@ auto_distill_cooldown_secs = 3600
 
 > **Upgrading from `v0.1.x` / `v0.2.x`:** Default job and promotion state now lives under `$XDG_STATE_HOME/mesh-distill/{jobs,promoted}` (or OS equivalent) instead of `./.mesh-distill/{jobs,promoted}` so daemons with read-only working directories work out of the box. If you have existing jobs or promoted slots in `./.mesh-distill`, pass `--jobs-dir ./.mesh-distill/jobs` / `--slot-dir ./.mesh-distill/promoted` or move them to the XDG state path.
 
+Optional Prometheus metrics (built from the same `DistillTelemetrySnapshot` as `plugin_status.v1`): pass `--metrics-textfile <path>` (`MESH_DISTILL_METRICS_TEXTFILE`) for atomic `node_exporter` textfile output, and/or `--metrics-addr 127.0.0.1:9464` (`MESH_DISTILL_METRICS_ADDR`) for an HTTP `/metrics` and `/health` endpoint exporting `mesh_distill_up`, `mesh_distill_idle_gpu`, `mesh_distill_active_inferences`, `mesh_distill_active_job_running`, `mesh_distill_preemptions_total`, `mesh_distill_board_temp_celsius`, `mesh_distill_jobs`, `mesh_distill_promoted_slot_*`, and `mesh_distill_guardrail_*`.
+
 ## Standalone CLI
 
 ```bash

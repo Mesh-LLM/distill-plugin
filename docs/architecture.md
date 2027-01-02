@@ -40,7 +40,7 @@ flowchart LR
 
 ## Where to Look
 
-- **Mesh-LLM plugin manifest, MCP ops, AI workflow guide, or observation telemetry:** `crates/distill-plugin/src/mesh_adapter/` (`mod.rs`, `ai_guide.rs`, `args.rs`, `manifest.rs`, `telemetry.rs`, `ops_jobs.rs`, `ops_pipeline.rs`)
+- **Mesh-LLM plugin manifest, MCP ops, AI workflow guide, or observation/Prometheus telemetry:** `crates/distill-plugin/src/mesh_adapter/` (`mod.rs`, `ai_guide.rs`, `args.rs`, `manifest.rs`, `telemetry.rs` — unified `DistillTelemetrySnapshot` for `plugin_status.v1`, `--metrics-textfile`, and `--metrics-addr`, `ops_jobs.rs`, `ops_pipeline.rs`)
 - **Evaluation report ranking, live endpoint probing, or Hugging Face Hub search:** `crates/distill-plugin/src/reports.rs`, `crates/distill-plugin/src/eval_client.rs`, and `crates/distill-plugin/src/hf_search.rs`
 - **Worker admission, preemption, auto-resume, recovery, or cancel/shutdown:** `crates/distill-plugin/src/supervisor/` (`mod.rs`, `types.rs`, `settings.rs`, `launch.rs`, `auto_resume.rs`, `lifecycle.rs`, `recovery.rs`, `telemetry.rs`)
 - **Job schema, claim tokens, or atomic persistence:** `crates/distill-core/src/job/` (`mod.rs`, `types.rs`, `spec.rs`, `store.rs`, `transitions.rs`)
