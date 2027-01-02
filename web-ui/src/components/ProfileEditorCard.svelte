@@ -132,6 +132,7 @@
       Recipe
       <select bind:value={recipe}>
         <option value="sft-dpo-lora">sft-dpo-lora (SFT + Draft DPO)</option>
+        <option value="orpo-lora">orpo-lora (Single-stage reference-free ORPO)</option>
         <option value="sft-lora">sft-lora (SFT only)</option>
       </select>
     </label>

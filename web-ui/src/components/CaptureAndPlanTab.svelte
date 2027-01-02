@@ -41,6 +41,9 @@
   let trainSftPath = $state("staging/dataset/train_sft.jsonl");
   let trainDpoPath = $state("staging/dataset/train_dpo.jsonl");
   let outputDir = $state("staging/job-run");
+  let packing = $state(false);
+  let useLigerKernel = $state(false);
+  let allowCpuFallback = $state(false);
   let exportGguf = $state(true);
 
   const canPrepare = $derived(
@@ -82,6 +85,9 @@
       trainSftPath,
       trainDpoPath,
       outputDir,
+      packing,
+      useLigerKernel,
+      allowCpuFallback,
       exportGguf,
     });
     await onPlanJob(payload);
@@ -210,6 +216,7 @@
         Recipe
         <select bind:value={recipe}>
           <option value="sft-dpo-lora">sft-dpo-lora (QLoRA SFT + Draft DPO)</option>
+          <option value="orpo-lora">orpo-lora (Single-stage reference-free ORPO)</option>
           <option value="sft-lora">sft-lora (QLoRA SFT only)</option>
         </select>
       </label>
@@ -219,9 +226,9 @@
         <input bind:value={trainSftPath} />
       </label>
 
-      {#if recipe === "sft-dpo-lora"}
+      {#if recipe === "sft-dpo-lora" || recipe === "orpo-lora"}
         <label>
-          DPO JSONL path
+          {recipe === "orpo-lora" ? "Preference pairs JSONL path (ORPO)" : "DPO JSONL path"}
           <input bind:value={trainDpoPath} />
         </label>
       {/if}
@@ -229,6 +236,21 @@
       <label>
         Output directory
         <input bind:value={outputDir} />
+      </label>
+
+      <label class="chk">
+        <input type="checkbox" bind:checked={packing} />
+        <span>Enable TRL sequence packing (faster SFT on short examples)</span>
+      </label>
+
+      <label class="chk">
+        <input type="checkbox" bind:checked={useLigerKernel} />
+        <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span>
+      </label>
+
+      <label class="chk">
+        <input type="checkbox" bind:checked={allowCpuFallback} />
+        <span>Allow CPU-only LoRA fallback when no GPU is detected</span>
       </label>
 
       <label class="chk">

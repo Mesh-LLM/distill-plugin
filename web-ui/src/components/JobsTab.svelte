@@ -5,6 +5,7 @@
     canPromoteJob,
     canRunJob,
     effectiveRecipe,
+    parseLossSeries,
     phaseLabel,
     phaseTone,
     progressPct,
@@ -15,6 +16,7 @@
     type PromoteJobPayload,
   } from "../lib/api";
   import JobInspector from "./JobInspector.svelte";
+  import LossCompareChart, { type JobLossSeries } from "./LossCompareChart.svelte";
 
   type JobFilter = "all" | "active" | "succeeded" | "attention";
 
@@ -30,6 +32,7 @@
     onSelectJob,
     onChangeLogLines,
     onRefreshLogs,
+    onFetchJobLogs,
     onRunJob,
     onCancelJob,
     onPromoteJob,
@@ -49,6 +52,7 @@
     onSelectJob: (id: string) => void;
     onChangeLogLines: (lines: number) => void;
     onRefreshLogs?: () => void;
+    onFetchJobLogs?: (id: string) => Promise<JobLogsSnapshot | null>;
     onRunJob: (id: string) => void;
     onCancelJob: (id: string) => void;
     onPromoteJob: (payload: PromoteJobPayload) => void;
@@ -63,6 +67,61 @@
   let confirmDeleteId = $state<string | null>(null);
   let phaseFilter = $state<JobFilter>("all");
   let jobQuery = $state("");
+  let compareIds = $state<string[]>([]);
+  let compareLogsById = $state<Record<string, readonly number[]>>({});
+  let compareErrorsById = $state<Record<string, string>>({});
+  const compareReqSeqById = new Map<string, number>();
+
+  const activeCompareIds = $derived(compareIds.filter((id) => jobs.some((j) => j.id === id)));
+
+  async function toggleCompareJob(jobId: string): Promise<void> {
+    const current = activeCompareIds;
+    if (current.includes(jobId)) {
+      compareIds = current.filter((id) => id !== jobId);
+      compareReqSeqById.set(jobId, (compareReqSeqById.get(jobId) ?? 0) + 1);
+      const { [jobId]: _dropErr, ...restErrs } = compareErrorsById;
+      compareErrorsById = restErrs;
+      return;
+    }
+    if (current.length >= 4) return;
+    compareIds = [...current, jobId];
+    const reqSeq = (compareReqSeqById.get(jobId) ?? 0) + 1;
+    compareReqSeqById.set(jobId, reqSeq);
+    const { [jobId]: _clearErr, ...nextErrs } = compareErrorsById;
+    compareErrorsById = nextErrs;
+    if (onFetchJobLogs) {
+      const snap = await onFetchJobLogs(jobId);
+      if (compareReqSeqById.get(jobId) !== reqSeq || !activeCompareIds.includes(jobId)) {
+        return;
+      }
+      if (snap) {
+        compareLogsById = {
+          ...compareLogsById,
+          [jobId]: parseLossSeries(snap.worker_log_tail),
+        };
+      } else {
+        compareErrorsById = {
+          ...compareErrorsById,
+          [jobId]: "Failed to load worker logs for comparison.",
+        };
+      }
+    }
+  }
+
+  const compareSeries = $derived.by<readonly JobLossSeries[]>(() => {
+    const out: JobLossSeries[] = [];
+    for (const id of activeCompareIds) {
+      const job = jobs.find((j) => j.id === id);
+      if (!job) continue;
+      out.push({
+        jobId: id,
+        recipe: effectiveRecipe(job.spec),
+        points: compareLogsById[id] ?? [],
+        error: compareErrorsById[id] ?? null,
+      });
+    }
+    return out;
+  });
 
   function isActivePhase(phase: JobPhase): boolean {
     return (
@@ -316,6 +375,17 @@
                   >
                     {selectedJobId === job.id ? "Hide Inspector" : "Inspect"}
                   </button>
+                  {#if jobs.length > 1 && onFetchJobLogs}
+                    <button
+                      type="button"
+                      class={["btn", activeCompareIds.includes(job.id) && "active-cmp"]}
+                      aria-pressed={activeCompareIds.includes(job.id)}
+                      disabled={!activeCompareIds.includes(job.id) && activeCompareIds.length >= 4}
+                      onclick={() => void toggleCompareJob(job.id)}
+                    >
+                      {activeCompareIds.includes(job.id) ? "Comparing" : "Compare"}
+                    </button>
+                  {/if}
                   {#if canDeleteJob(job.phase)}
                     {#if confirmDeleteId === job.id}
                       <button
@@ -359,6 +429,10 @@
     {/if}
   {/if}
 </section>
+
+{#if compareSeries.length > 0}
+  <LossCompareChart series={compareSeries} onClear={() => (compareIds = [])} />
+{/if}
 
 {#if selectedJob}
   {#key selectedJob.id}
@@ -546,5 +620,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .btn.active-cmp {
+    border-color: var(--md-accent);
+    color: var(--md-accent);
   }
 </style>

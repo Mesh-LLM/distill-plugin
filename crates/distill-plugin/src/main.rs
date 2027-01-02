@@ -537,6 +537,9 @@ fn cmd_job_plan(
         .max_wall_secs
         .or_else(|| prof.as_ref().map(|p| p.max_wall_secs));
     spec.license = args.license;
+    spec.packing = args.packing;
+    spec.use_liger_kernel = args.use_liger_kernel;
+    spec.allow_cpu_fallback = args.allow_cpu_fallback;
     spec.post_train = build_post_train_pipeline(PostTrainOptions {
         export_gguf,
         skippy_quantize_bin: args.skippy_quantize,
@@ -1145,6 +1148,9 @@ fn build_standalone_distill_options(
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
         license: args.license,
+        packing: args.packing,
+        use_liger_kernel: args.use_liger_kernel,
+        allow_cpu_fallback: args.allow_cpu_fallback,
         post_train: PostTrainOptions {
             export_gguf,
             skippy_quantize_bin: args.skippy_quantize,

@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Single-stage reference-free **ORPO** recipe (`orpo-lora` / `TrainRecipe::OrpoLora` + `benchmarks/gate0/src/mesh_moa_distill/train_orpo.py`) training SFT + preference alignment directly on `#3298` preference pairs without a reference model in VRAM.
+- Optional TRL sequence packing (`--packing` / `JobSpec.packing`) and Liger fused kernel acceleration (`--use-liger-kernel` / `JobSpec.use_liger_kernel`), plus `liger_kernel_found` detection in `hw_probe`.
+- Multi-accelerator PyTorch support across NVIDIA CUDA, AMD ROCm (`rocm-smi` GPU detection + `torch.version.hip`), Intel XPU (`torch.xpu`), and explicit opt-in CPU-only LoRA fallback (`--allow-cpu-fallback` / `JobSpec.allow_cpu_fallback`).
+- Per-step structured `<output_dir>/metrics.jsonl` emission from workers and a **Multi-Run Loss Overlay** comparison chart (`LossCompareChart.svelte`) in the **Jobs** Web UI tab.
 - Unified `DistillTelemetrySnapshot` in `crates/distill-plugin/src/mesh_adapter/telemetry.rs` feeding both `plugin_status.v1` and Prometheus exposition via `--metrics-textfile` (`MESH_DISTILL_METRICS_TEXTFILE`, atomic `node_exporter` textfile writes) and `--metrics-addr` (`MESH_DISTILL_METRICS_ADDR`, HTTP `/metrics` + `/health`).
 - Mutation-killing unit tests for `distill-core::job::transitions`, `distill-verify::gate`, and `distill-verify::shell_readonly`, plus `WorkflowGuideBanner` / `DistillPage` UI tests.
 

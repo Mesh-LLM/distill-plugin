@@ -87,16 +87,20 @@ export function buildPlanJobPayload(input: PlanJobFormInput): PlanJobOpPayload {
   if (!baseModel) throw new Error("Base model is required.");
   if (!trainSftPath) throw new Error("SFT JSONL path is required.");
   if (!outputDir) throw new Error("Output directory is required.");
-  if (input.recipe === "sft-dpo-lora" && !trainDpoPath) {
-    throw new Error("DPO JSONL path is required for recipe 'sft-dpo-lora'.");
+  const needsPairs = input.recipe === "sft-dpo-lora" || input.recipe === "orpo-lora";
+  if (needsPairs && !trainDpoPath) {
+    throw new Error(`DPO JSONL path is required for recipe '${input.recipe}'.`);
   }
 
   return {
     base_model: baseModel,
     recipe: input.recipe,
     train_sft_path: trainSftPath,
-    ...(input.recipe === "sft-dpo-lora" ? { train_dpo_path: trainDpoPath } : {}),
+    ...(needsPairs ? { train_dpo_path: trainDpoPath } : {}),
     output_dir: outputDir,
+    ...(input.packing ? { packing: true } : {}),
+    ...(input.useLigerKernel ? { use_liger_kernel: true } : {}),
+    ...(input.allowCpuFallback ? { allow_cpu_fallback: true } : {}),
     export_gguf: input.exportGguf,
   };
 }
@@ -129,6 +133,9 @@ export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
     ...(input.maxWallSecs != null && input.maxWallSecs >= 60
       ? { max_wall_secs: input.maxWallSecs }
       : {}),
+    ...(input.packing ? { packing: true } : {}),
+    ...(input.useLigerKernel ? { use_liger_kernel: true } : {}),
+    ...(input.allowCpuFallback ? { allow_cpu_fallback: true } : {}),
     export_gguf: input.exportGguf,
     dry_run: input.dryRun,
   };

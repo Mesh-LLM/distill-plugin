@@ -187,6 +187,9 @@ class WorkerCommonTests(unittest.TestCase):
                 def run_dpo(self, argv: list[str]) -> int:
                     raise AssertionError(f"unexpected DPO call: {argv}")
 
+                def run_orpo(self, argv: list[str]) -> int:
+                    raise AssertionError(f"unexpected ORPO call: {argv}")
+
                 def run_fuse(self, argv: list[str]) -> int:
                     recorded_fuse_argv.extend(argv)
                     return 0
@@ -316,6 +319,176 @@ class WorkerCommonTests(unittest.TestCase):
                 atomic_replace_adapter_dir(out_dir, "sft", _boom)
             self.assertEqual(list(out_dir.glob(".adapter.*.tmp")), [])
             self.assertEqual((existing / "marker.txt").read_text(encoding="utf-8"), "keep")
+
+    def test_orpo_stage_runner_packing_accelerator_and_step_metrics(self) -> None:
+        from types import SimpleNamespace
+
+        from mesh_moa_distill.train_lora import (
+            _optional_trl_config_kwargs,
+            resolve_torch_accelerator,
+        )
+        from mesh_moa_distill.worker_common import append_step_metrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dpo_file = root / "train_dpo.jsonl"
+            dpo_file.write_text(
+                json.dumps(
+                    {
+                        "prompt_messages": [{"role": "user", "content": "SELECT 1"}],
+                        "chosen": "SELECT 1;",
+                        "rejected": "DROP TABLE x;",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            env = _sample_envelope_dict(root)
+            spec: Any = env["spec"]
+            spec["recipe"] = "orpo-lora"
+            spec["train_dpo_path"] = str(dpo_file)
+            spec["packing"] = True
+            spec["use_liger_kernel"] = True
+            spec["allow_cpu_fallback"] = True
+            job = WorkerJobEnvelope.from_dict(env)
+            self.assertTrue(job.spec.is_orpo())
+            self.assertTrue(job.spec.packing)
+            self.assertTrue(job.spec.use_liger_kernel)
+            self.assertTrue(job.spec.allow_cpu_fallback)
+
+            cuda_mod = _load_cuda_worker_module()
+            out_dir = job.spec.output_dir
+            orpo_calls: list[list[str]] = []
+            fuse_calls: list[list[str]] = []
+
+            class _OrpoRunner:
+                def run_sft(self, argv: list[str]) -> int:
+                    raise AssertionError(f"SFT should not run for orpo-lora: {argv}")
+
+                def run_dpo(self, argv: list[str]) -> int:
+                    raise AssertionError(f"DPO should not run for orpo-lora: {argv}")
+
+                def run_orpo(self, argv: list[str]) -> int:
+                    orpo_calls.append(list(argv))
+                    ad = out_dir / "orpo" / "adapter"
+                    ad.mkdir(parents=True, exist_ok=True)
+                    for fname in (
+                        "adapter_model.safetensors",
+                        "adapter_config.json",
+                        "tokenizer_config.json",
+                    ):
+                        (ad / fname).write_text("{}", encoding="utf-8")
+                    (out_dir / "orpo" / "orpo_config.json").write_text(
+                        json.dumps(
+                            {
+                                "peak_vram_mib": 3210.4,
+                                "tokens_per_sec": 145.5,
+                                "trained_tokens": 1455,
+                                "wall_seconds": 10.0,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    return 0
+
+                def run_fuse(self, argv: list[str]) -> int:
+                    fuse_calls.append(list(argv))
+                    return 0
+
+            cuda_mod.run_worker_job(job, runner=_OrpoRunner())
+            self.assertEqual(len(orpo_calls), 1)
+            self.assertIn("--use-liger-kernel", orpo_calls[0])
+            self.assertIn("--allow-cpu-fallback", orpo_calls[0])
+            self.assertEqual(len(fuse_calls), 1)
+            metrics_doc = read_json_dict(out_dir / "worker-metrics.json")
+            assert metrics_doc is not None
+            self.assertEqual(metrics_doc["peak_mem_mib"], 3210)
+            self.assertAlmostEqual(float(metrics_doc["tokens_per_sec"]), 145.5)  # type: ignore[arg-type]
+
+            # Re-running with identical spec resumes cached ORPO adapter without calling run_orpo again.
+            cuda_mod.run_worker_job(job, runner=_OrpoRunner())
+            self.assertEqual(len(orpo_calls), 1)
+
+            # append_step_metrics writes compact sorted JSONL rows.
+            step_log = root / "metrics.jsonl"
+            append_step_metrics(step_log, {"stage": "orpo", "step": 5, "loss": 0.42})
+            append_step_metrics(step_log, {"stage": "orpo", "step": 10, "loss": 0.31})
+            rows = [json.loads(line) for line in step_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([r["step"] for r in rows], [5, 10])
+            self.assertEqual(rows[1]["loss"], 0.31)
+
+        # Accelerator resolution across CUDA, ROCm, XPU, and opt-in CPU fallback.
+        cuda_torch = SimpleNamespace(
+            bfloat16="bf16",
+            float16="fp16",
+            float32="fp32",
+            version=SimpleNamespace(hip=None),
+            cuda=SimpleNamespace(
+                is_available=lambda: True, get_device_capability=lambda _i: (8, 7)
+            ),
+        )
+        with mock.patch("importlib.util.find_spec", return_value=object()):
+            self.assertEqual(
+                resolve_torch_accelerator(cuda_torch, want_4bit=True, allow_cpu_fallback=False),
+                ("cuda", "bf16", True, "auto"),
+            )
+
+        rocm_torch = SimpleNamespace(
+            bfloat16="bf16",
+            float16="fp16",
+            float32="fp32",
+            version=SimpleNamespace(hip="6.2"),
+            cuda=SimpleNamespace(
+                is_available=lambda: True, get_device_capability=lambda _i: (9, 4)
+            ),
+        )
+        self.assertEqual(
+            resolve_torch_accelerator(rocm_torch, want_4bit=True, allow_cpu_fallback=False),
+            ("rocm", "bf16", False, "auto"),
+        )
+
+        xpu_torch = SimpleNamespace(
+            bfloat16="bf16",
+            float16="fp16",
+            float32="fp32",
+            version=SimpleNamespace(hip=None),
+            cuda=SimpleNamespace(is_available=lambda: False),
+            xpu=SimpleNamespace(is_available=lambda: True),
+        )
+        self.assertEqual(
+            resolve_torch_accelerator(xpu_torch, want_4bit=True, allow_cpu_fallback=False),
+            ("xpu", "bf16", False, "auto"),
+        )
+
+        cpu_torch = SimpleNamespace(
+            bfloat16="bf16",
+            float16="fp16",
+            float32="fp32",
+            version=SimpleNamespace(hip=None),
+            cuda=SimpleNamespace(is_available=lambda: False),
+        )
+        with self.assertRaises(RuntimeError):
+            resolve_torch_accelerator(cpu_torch, want_4bit=True, allow_cpu_fallback=False)
+        self.assertEqual(
+            resolve_torch_accelerator(cpu_torch, want_4bit=True, allow_cpu_fallback=True),
+            ("cpu", "fp32", False, None),
+        )
+
+        class _FakeCfg:
+            def __init__(self, packing: bool = False, use_liger_kernel: bool = False) -> None:
+                self.packing = packing
+                self.use_liger_kernel = use_liger_kernel
+
+        with mock.patch("importlib.util.find_spec", return_value=object()):
+            self.assertEqual(
+                _optional_trl_config_kwargs(_FakeCfg, packing=True, use_liger_kernel=True),
+                {"packing": True, "use_liger_kernel": True},
+            )
+        with (
+            mock.patch("importlib.util.find_spec", return_value=None),
+            self.assertRaises(RuntimeError),
+        ):
+            _optional_trl_config_kwargs(_FakeCfg, packing=False, use_liger_kernel=True)
 
 
 if __name__ == "__main__":

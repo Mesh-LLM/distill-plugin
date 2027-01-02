@@ -104,6 +104,9 @@
   let distillExportGguf = $derived(activeProfileSpec.export_gguf);
   let distillMaxWallSecs = $derived<number>(activeProfileSpec.max_wall_secs);
   let distillCheckpointSteps = $derived<number>(activeProfileSpec.checkpoint_interval_steps);
+  let distillPacking = $state(false);
+  let distillUseLiger = $state(false);
+  let distillAllowCpu = $state(false);
   let distillAutoServe = $state(false);
   let distillPromoteBaseReport = $state("");
   let distillPromoteTasks = $state("");
@@ -215,6 +218,9 @@
       minExamples: distillMinExamples,
       maxWallSecs: distillMaxWallSecs,
       checkpointIntervalSteps: distillCheckpointSteps,
+      packing: distillPacking,
+      useLigerKernel: distillUseLiger,
+      allowCpuFallback: distillAllowCpu,
       exportGguf: distillExportGguf,
       promoteAutoServe: distillAutoServe,
       promoteBaseReportPath: distillPromoteBaseReport,
@@ -424,6 +430,7 @@
               Recipe
               <select bind:value={distillRecipe}>
                 <option value="sft-dpo-lora">sft-dpo-lora (QLoRA SFT + Draft DPO)</option>
+                <option value="orpo-lora">orpo-lora (Single-stage reference-free ORPO)</option>
                 <option value="sft-lora">sft-lora (QLoRA SFT only)</option>
               </select>
             </label>
@@ -516,6 +523,18 @@
           <label class="chk">
             <input type="checkbox" bind:checked={distillRecoverDrafts} />
             <span>Recover verified worker drafts and strip markdown fences</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" bind:checked={distillPacking} />
+            <span>Enable TRL sequence packing (faster SFT on short examples)</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" bind:checked={distillUseLiger} />
+            <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" bind:checked={distillAllowCpu} />
+            <span>Allow CPU-only LoRA fallback when no GPU is detected</span>
           </label>
 
           <label class="chk">

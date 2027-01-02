@@ -12,8 +12,10 @@ from typing import Any
 
 from .train_lora import (
     _apply_chat_template,
+    _optional_trl_config_kwargs,
     _pretrained_dtype_kwarg,
     compute_tokens_per_sec,
+    resolve_torch_accelerator,
 )
 from .worker_common import (
     atomic_replace_adapter_dir,
@@ -78,7 +80,8 @@ def _load_dpo_model_and_tokenizer(
     model_revision: str | None,
     sft_adapter_dir: Path,
     torch_mod: Any,
-) -> tuple[Any, Any, Any]:
+    allow_cpu_fallback: bool = False,
+) -> tuple[Any, Any, Any, str, bool]:
     from peft import PeftModel  # pyright: ignore[reportMissingImports]
     from transformers import (  # pyright: ignore[reportMissingImports]
         AutoModelForCausalLM,
@@ -86,23 +89,29 @@ def _load_dpo_model_and_tokenizer(
         BitsAndBytesConfig,
     )
 
-    use_bf16 = torch_mod.cuda.is_available() and torch_mod.cuda.get_device_capability(0)[0] >= 8
-    compute_dtype = torch_mod.bfloat16 if use_bf16 else torch_mod.float16
-    quant_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=compute_dtype,
+    backend, compute_dtype, effective_4bit, device_map = resolve_torch_accelerator(
+        torch_mod, want_4bit=True, allow_cpu_fallback=allow_cpu_fallback
+    )
+    quant_config = (
+        BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=compute_dtype,
+        )
+        if effective_4bit
+        else None
     )
     tokenizer = AutoTokenizer.from_pretrained(str(sft_adapter_dir), use_fast=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
     rev_kwargs: dict[str, Any] = {"revision": model_revision} if model_revision else {}
+    if device_map is not None:
+        rev_kwargs["device_map"] = device_map
     base = AutoModelForCausalLM.from_pretrained(
         base_model,
         quantization_config=quant_config,
-        device_map="auto",
         use_safetensors=True,
         **rev_kwargs,
         **_pretrained_dtype_kwarg(AutoModelForCausalLM, compute_dtype),
@@ -111,7 +120,7 @@ def _load_dpo_model_and_tokenizer(
     model = PeftModel.from_pretrained(base, str(sft_adapter_dir), is_trainable=True)
     model.load_adapter(str(sft_adapter_dir), adapter_name="reference", is_trainable=False)
     model.set_adapter("default")
-    return model, tokenizer, compute_dtype
+    return model, tokenizer, compute_dtype, backend, effective_4bit
 
 
 def _prepare_dpo_dataset(tokenizer: Any, dpo_file: Path, max_seq_len: int) -> tuple[Any, int]:
@@ -186,15 +195,18 @@ def run_dpo_training(
     grad_accum: int = 8,
     max_seq_len: int = 1024,
     seed: int = 42,
+    use_liger_kernel: bool = False,
+    allow_cpu_fallback: bool = False,
 ) -> dict[str, Any]:
     import torch  # pyright: ignore[reportMissingImports]
     from trl import DPOConfig, DPOTrainer  # pyright: ignore[reportMissingImports]
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    model, tokenizer, compute_dtype = _load_dpo_model_and_tokenizer(
+    model, tokenizer, compute_dtype, backend, effective_4bit = _load_dpo_model_and_tokenizer(
         base_model=base_model,
         model_revision=model_revision,
         sft_adapter_dir=sft_adapter_dir,
+        allow_cpu_fallback=allow_cpu_fallback,
         torch_mod=torch,
     )
     train_ds, dropped = _prepare_dpo_dataset(tokenizer, dpo_file, max_seq_len)
@@ -203,6 +215,7 @@ def run_dpo_training(
     total_steps = max(1, math.ceil(len(train_ds) / eff_batch) * epochs)
     warmup_steps = max(1, round(total_steps * 0.1))
 
+    extra_dpo_kwargs = _optional_trl_config_kwargs(DPOConfig, use_liger_kernel=use_liger_kernel)
     dpo_args = DPOConfig(
         output_dir=str(output_dir),
         beta=beta,
@@ -215,8 +228,8 @@ def run_dpo_training(
         max_length=max_seq_len,
         **_dpo_max_prompt_kwarg(DPOConfig),
         **_dpo_adapter_kwargs(DPOConfig),
-        gradient_checkpointing=True,
-        optim="paged_adamw_8bit",
+        gradient_checkpointing=backend != "cpu",
+        optim="paged_adamw_8bit" if effective_4bit else "adamw_torch",
         lr_scheduler_type="cosine",
         warmup_steps=warmup_steps,
         logging_steps=5,
@@ -224,13 +237,15 @@ def run_dpo_training(
         seed=seed,
         bf16=compute_dtype == torch.bfloat16,
         fp16=False,
+        use_cpu=backend == "cpu",
         report_to=[],
+        **extra_dpo_kwargs,
     )
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
-    progress_cb = build_hf_progress_callback("dpo")
+    progress_cb = build_hf_progress_callback("dpo", metrics_path=output_dir / "metrics.jsonl")
     callbacks: list[Any] = [progress_cb] if progress_cb is not None else []
     trainer = DPOTrainer(
         model=model,
@@ -282,7 +297,9 @@ def run_dpo_training(
         "peak_vram_mib": round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1)
         if torch.cuda.is_available()
         else 0.0,
-        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+        "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else backend,
+        "accelerator_backend": backend,
+        "use_liger_kernel": use_liger_kernel,
     }
     if tokens_per_sec is not None:
         telemetry["tokens_per_sec"] = tokens_per_sec
@@ -304,6 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--grad-accum", type=int, default=8)
     parser.add_argument("--max-seq-len", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--use-liger-kernel", action="store_true")
+    parser.add_argument("--allow-cpu-fallback", action="store_true")
     args = parser.parse_args(argv)
 
     telemetry = run_dpo_training(
@@ -319,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
         grad_accum=args.grad_accum,
         max_seq_len=args.max_seq_len,
         seed=args.seed,
+        use_liger_kernel=args.use_liger_kernel,
+        allow_cpu_fallback=args.allow_cpu_fallback,
     )
     print(json.dumps(telemetry, indent=2))
     return 0

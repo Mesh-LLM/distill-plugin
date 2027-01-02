@@ -1213,4 +1213,67 @@ describe("DistillPage", () => {
     expect(within(banner).queryByText("Preview Python worker environment setup")).toBeNull();
     expect(within(banner).getByText("Discover existing captures")).toBeInTheDocument();
   });
+
+  it("compares loss curves across multiple jobs and supports ORPO / kernel flags", async () => {
+    const { buildDistillPayload, buildPlanJobPayload } = await import("./lib/payloads");
+    const orpoPlan = buildPlanJobPayload({
+      baseModel: "Qwen/Qwen3-4B",
+      recipe: "orpo-lora",
+      trainSftPath: "staging/train_sft.jsonl",
+      trainDpoPath: "staging/train_dpo.jsonl",
+      outputDir: "staging/orpo-run",
+      packing: true,
+      useLigerKernel: true,
+      allowCpuFallback: true,
+      exportGguf: true,
+    });
+    expect(orpoPlan.recipe).toBe("orpo-lora");
+    expect(orpoPlan.train_dpo_path).toBe("staging/train_dpo.jsonl");
+    expect(orpoPlan.packing).toBe(true);
+    expect(orpoPlan.use_liger_kernel).toBe(true);
+    expect(orpoPlan.allow_cpu_fallback).toBe(true);
+
+    const orpoDistill = buildDistillPayload({
+      capturePathsRaw: "/tmp/moa.jsonl",
+      workDir: "staging/out",
+      mode: "open_traffic",
+      tasksPath: "",
+      holdoutTasksPath: "",
+      baseModel: "Qwen/Qwen3-4B",
+      recipe: "orpo-lora",
+      secretPolicy: "redact",
+      recoverVerifiedDrafts: true,
+      minExamples: 10,
+      packing: true,
+      useLigerKernel: true,
+      allowCpuFallback: true,
+      exportGguf: true,
+      promoteAutoServe: false,
+      promoteBaseReportPath: "",
+      promoteTasksPath: "",
+      promoteSlotDir: "",
+      dryRun: true,
+    });
+    expect(orpoDistill.recipe).toBe("orpo-lora");
+    expect(orpoDistill.packing).toBe(true);
+    expect(orpoDistill.use_liger_kernel).toBe(true);
+    expect(orpoDistill.allow_cpu_fallback).toBe(true);
+
+    const { host } = makeMockHost();
+    render(DistillPage, { props: { host, page: PAGE } });
+    await waitFor(() => {
+      expect(screen.getAllByRole("button", { name: "Compare" }).length).toBeGreaterThanOrEqual(2);
+    });
+    const compareBtns = screen.getAllByRole("button", { name: "Compare" });
+    await fireEvent.click(compareBtns[0]!);
+    await fireEvent.click(compareBtns[1]!);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Multi-run loss comparison")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Multi-Run Loss Overlay \(2 runs\)/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Clear Comparison" }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Multi-run loss comparison")).toBeNull();
+    });
+  });
 });

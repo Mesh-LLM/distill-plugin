@@ -360,6 +360,9 @@ impl TrainerSupervisor {
             checkpoint_interval_steps: Some(profile.checkpoint_interval_steps),
             max_wall_secs: Some(profile.max_wall_secs),
             license: None,
+            packing: false,
+            use_liger_kernel: false,
+            allow_cpu_fallback: false,
             post_train: PostTrainOptions {
                 export_gguf: profile.export_gguf,
                 ..PostTrainOptions::default()

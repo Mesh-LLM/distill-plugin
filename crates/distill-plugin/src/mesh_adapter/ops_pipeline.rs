@@ -408,6 +408,9 @@ fn build_distill_options(
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
         license: trim_non_blank(args.license),
+        packing: args.packing,
+        use_liger_kernel: args.use_liger_kernel,
+        allow_cpu_fallback: args.allow_cpu_fallback,
         post_train,
         run_mode: if args.dry_run {
             DistillRunMode::DryRun

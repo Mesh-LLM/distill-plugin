@@ -59,6 +59,8 @@ class CudaStageRunner(Protocol):
 
     def run_dpo(self, argv: list[str]) -> int: ...
 
+    def run_orpo(self, argv: list[str]) -> int: ...
+
     def run_fuse(self, argv: list[str]) -> int: ...
 
 
@@ -73,10 +75,36 @@ class _DefaultCudaStageRunner:
 
         return train_dpo.main(argv)
 
+    def run_orpo(self, argv: list[str]) -> int:
+        from mesh_moa_distill import train_orpo
+
+        return train_orpo.main(argv)
+
     def run_fuse(self, argv: list[str]) -> int:
         from mesh_moa_distill import fuse_and_export
 
         return fuse_and_export.main(argv)
+
+
+def _configure_runtime_env() -> None:
+    """Apply hardened Linux/NixOS runtime defaults unless explicitly overridden by the operator."""
+    # Disable transformers 5.x automatic Hub kernel .so downloads (fails on noexec systemd state
+    # dirs and avoids loading unpinned third-party native binaries during model load).
+    os.environ.setdefault("USE_HUB_KERNELS", "0")
+    # On NixOS (no /sbin/ldconfig), Triton's libcuda_dirs() crashes unless TRITON_LIBCUDA_PATH is set.
+    if (
+        not os.environ.get("TRITON_LIBCUDA_PATH")
+        and not Path("/sbin/ldconfig").exists()
+    ):
+        search_dirs: list[str] = []
+        ld_path = os.environ.get("LD_LIBRARY_PATH", "")
+        if ld_path:
+            search_dirs.extend(p for p in ld_path.split(":") if p)
+        search_dirs.append("/run/opengl-driver/lib")
+        for candidate in search_dirs:
+            if (Path(candidate) / "libcuda.so.1").is_file():
+                os.environ["TRITON_LIBCUDA_PATH"] = candidate
+                break
 
 
 def _is_valid_hf_checkpoint(entry: Path) -> bool:
@@ -143,15 +171,18 @@ def _select_preset() -> str:
 
 
 def _collect_cuda_stage_telemetry(
-    out_dir: Path, *, include_dpo: bool
+    out_dir: Path, *, include_dpo: bool, is_orpo: bool = False
 ) -> tuple[float | None, int | None]:
     peak_vram = 0.0
     stage_tps: list[float] = []
     stage_tokens: list[tuple[int, float]] = []
     all_stages_have_token_counts = True
-    stage_configs = [out_dir / "sft" / "run_config.json"]
-    if include_dpo:
-        stage_configs.append(out_dir / "dpo" / "dpo_config.json")
+    if is_orpo:
+        stage_configs = [out_dir / "orpo" / "orpo_config.json"]
+    else:
+        stage_configs = [out_dir / "sft" / "run_config.json"]
+        if include_dpo:
+            stage_configs.append(out_dir / "dpo" / "dpo_config.json")
 
     for cfg_path in stage_configs:
         parsed = read_json_dict(cfg_path)
@@ -195,9 +226,10 @@ def _write_worker_metrics(
     train_sft_sha256: str,
     val_sft_sha256: str | None = None,
     train_dpo_sha256: str | None = None,
+    is_orpo: bool = False,
 ) -> None:
     tokens_per_sec, peak_mem_mib = _collect_cuda_stage_telemetry(
-        out_dir, include_dpo=bool(train_dpo_sha256)
+        out_dir, include_dpo=bool(train_dpo_sha256), is_orpo=is_orpo
     )
     write_worker_metrics(
         out_dir,
@@ -235,6 +267,35 @@ def _sft_stage_digest(
             "lora_alpha": spec.lora_alpha,
             "learning_rate": spec.learning_rate,
             "sft_epochs": spec.sft_epochs,
+            "packing": spec.packing,
+            "use_liger_kernel": spec.use_liger_kernel,
+            "allow_cpu_fallback": spec.allow_cpu_fallback,
+        }
+    )
+
+
+def _orpo_stage_digest(
+    job: WorkerJobEnvelope,
+    preset: str,
+    train_dpo_sha256: str,
+) -> str:
+    spec = job.spec
+    return spec_digest(
+        {
+            "job_id": job.job_id,
+            "stage": "orpo",
+            "base_model": spec.base_model,
+            "base_model_revision": spec.base_model_revision,
+            "preset": preset,
+            "train_dpo_sha256": train_dpo_sha256,
+            "max_seq_len": spec.max_seq_len,
+            "lora_r": spec.lora_r,
+            "lora_alpha": spec.lora_alpha,
+            "learning_rate": spec.learning_rate,
+            "dpo_beta": spec.dpo_beta,
+            "dpo_epochs": spec.dpo_epochs,
+            "use_liger_kernel": spec.use_liger_kernel,
+            "allow_cpu_fallback": spec.allow_cpu_fallback,
         }
     )
 
@@ -260,6 +321,8 @@ def _dpo_stage_digest(
             "dpo_beta": spec.dpo_beta,
             "dpo_learning_rate": spec.dpo_learning_rate,
             "dpo_epochs": spec.dpo_epochs,
+            "use_liger_kernel": spec.use_liger_kernel,
+            "allow_cpu_fallback": spec.allow_cpu_fallback,
         }
     )
 
@@ -300,6 +363,52 @@ def _build_sft_argv(
         argv.extend(["--save-steps", str(spec.checkpoint_interval_steps)])
     if resume_checkpoint is not None:
         argv.extend(["--resume-from-checkpoint", str(resume_checkpoint)])
+    if spec.packing:
+        argv.append("--packing")
+    if spec.use_liger_kernel:
+        argv.append("--use-liger-kernel")
+    if spec.allow_cpu_fallback:
+        argv.append("--allow-cpu-fallback")
+    return argv
+
+
+def _build_orpo_argv(
+    job: WorkerJobEnvelope,
+    dpo_path: Path,
+    orpo_dir: Path,
+    resume_checkpoint: Path | None,
+) -> list[str]:
+    spec = job.spec
+    argv = [
+        "--base-model",
+        spec.base_model,
+        "--dpo-file",
+        str(dpo_path),
+        "--output-dir",
+        str(orpo_dir),
+        "--max-seq-len",
+        str(spec.max_seq_len),
+        "--lora-r",
+        str(spec.lora_r),
+        "--lora-alpha",
+        str(spec.lora_alpha),
+        "--beta",
+        str(spec.dpo_beta),
+        "--lr",
+        str(spec.learning_rate),
+        "--epochs",
+        str(spec.dpo_epochs),
+    ]
+    if spec.base_model_revision is not None:
+        argv.extend(["--model-revision", spec.base_model_revision])
+    if spec.checkpoint_interval_steps is not None:
+        argv.extend(["--save-steps", str(spec.checkpoint_interval_steps)])
+    if resume_checkpoint is not None:
+        argv.extend(["--resume-from-checkpoint", str(resume_checkpoint)])
+    if spec.use_liger_kernel:
+        argv.append("--use-liger-kernel")
+    if spec.allow_cpu_fallback:
+        argv.append("--allow-cpu-fallback")
     return argv
 
 
@@ -330,6 +439,10 @@ def _build_dpo_argv(
     ]
     if spec.base_model_revision is not None:
         argv.extend(["--model-revision", spec.base_model_revision])
+    if spec.use_liger_kernel:
+        argv.append("--use-liger-kernel")
+    if spec.allow_cpu_fallback:
+        argv.append("--allow-cpu-fallback")
     return argv
 
 
@@ -357,6 +470,9 @@ def _run_sft_stage(
         for ckpt in sft_dir.glob("checkpoint-*"):
             if ckpt.is_dir() and not ckpt.is_symlink():
                 shutil.rmtree(ckpt)
+        stale_metrics = sft_dir / "metrics.jsonl"
+        if stale_metrics.is_file() and not stale_metrics.is_symlink():
+            stale_metrics.unlink()
 
     write_in_progress_stage(sft_dir, sft_digest)
     latest_ckpt = _latest_hf_checkpoint(sft_dir) if can_resume_mid_stage else None
@@ -400,6 +516,52 @@ def _run_dpo_stage(
     return dpo_adapter, train_dpo_sha256
 
 
+def _run_orpo_stage(
+    job: WorkerJobEnvelope,
+    preset: str,
+    runner: CudaStageRunner,
+) -> tuple[Path, str]:
+    dpo_path = job.spec.active_dpo_path()
+    if dpo_path is None:
+        raise ValueError("orpo-lora recipe requires a non-empty train_dpo_path")
+
+    orpo_dir = job.spec.output_dir / "orpo"
+    orpo_adapter = orpo_dir / "adapter"
+    train_dpo_sha256 = sha256_file(dpo_path)
+    orpo_digest = _orpo_stage_digest(job, preset, train_dpo_sha256)
+    if _adapter_matches_spec(orpo_adapter, orpo_digest):
+        emit_progress("orpo", message="resumed cached ORPO adapter")
+        return orpo_adapter, train_dpo_sha256
+
+    emit_progress(
+        "orpo", completed=0, message=f"starting reference-free ORPO ({preset})"
+    )
+    can_resume_mid_stage = (
+        matches_in_progress_stage(orpo_dir, orpo_digest)
+        and not (orpo_adapter / "worker_stage.json").exists()
+    )
+    if orpo_adapter.exists():
+        shutil.rmtree(orpo_adapter)
+    if not can_resume_mid_stage and orpo_dir.is_dir():
+        for ckpt in orpo_dir.glob("checkpoint-*"):
+            if ckpt.is_dir() and not ckpt.is_symlink():
+                shutil.rmtree(ckpt)
+        stale_metrics = orpo_dir / "metrics.jsonl"
+        if stale_metrics.is_file() and not stale_metrics.is_symlink():
+            stale_metrics.unlink()
+
+    write_in_progress_stage(orpo_dir, orpo_digest)
+    latest_ckpt = _latest_hf_checkpoint(orpo_dir) if can_resume_mid_stage else None
+    orpo_argv = _build_orpo_argv(job, dpo_path, orpo_dir, latest_ckpt)
+    orpo_rc = runner.run_orpo(orpo_argv)
+    if orpo_rc != 0:
+        raise RuntimeError(f"train_orpo exited with {orpo_rc}")
+    if orpo_adapter.is_dir():
+        write_stage_stamp(orpo_adapter, orpo_digest)
+    clear_in_progress_stage(orpo_dir)
+    return orpo_adapter, train_dpo_sha256
+
+
 def _run_fuse_stage(
     job: WorkerJobEnvelope,
     final_adapter: Path,
@@ -433,6 +595,7 @@ def run_worker_job(
 ) -> None:
     """Execute SFT, optional DPO, and SafeTensors fusion stages with restart-safe caching."""
     t0 = time.monotonic()
+    _configure_runtime_env()
     os.environ["MESH_DISTILL_PROGRESS"] = "1"
     job = (
         envelope
@@ -450,11 +613,17 @@ def run_worker_job(
     )
     val_sft_sha256 = sha256_file(val_sft_path) if val_sft_path is not None else ""
 
-    sft_digest = _sft_stage_digest(job, preset, train_sft_sha256, val_sft_sha256)
-    sft_adapter = _run_sft_stage(job, preset, sft_digest, val_sft_path, stage_runner)
-    final_adapter, train_dpo_sha256 = _run_dpo_stage(
-        job, sft_digest, sft_adapter, stage_runner
-    )
+    train_dpo_sha256: str | None
+    if job.spec.is_orpo():
+        final_adapter, train_dpo_sha256 = _run_orpo_stage(job, preset, stage_runner)
+    else:
+        sft_digest = _sft_stage_digest(job, preset, train_sft_sha256, val_sft_sha256)
+        sft_adapter = _run_sft_stage(
+            job, preset, sft_digest, val_sft_path, stage_runner
+        )
+        final_adapter, train_dpo_sha256 = _run_dpo_stage(
+            job, sft_digest, sft_adapter, stage_runner
+        )
     _run_fuse_stage(job, final_adapter, stage_runner)
 
     write_selected_adapter(job.spec.output_dir, job.job_id, final_adapter)
@@ -465,6 +634,7 @@ def run_worker_job(
         train_sft_sha256=train_sft_sha256,
         val_sft_sha256=val_sft_sha256 or None,
         train_dpo_sha256=train_dpo_sha256,
+        is_orpo=job.spec.is_orpo(),
     )
 
 

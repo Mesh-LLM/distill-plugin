@@ -260,6 +260,9 @@ fn register_plan_job_op(router: &mut OperationRouter, supervisor: TrainerSupervi
                 spec.checkpoint_interval_steps = args.checkpoint_interval_steps;
                 spec.max_wall_secs = args.max_wall_secs;
                 spec.license = trim_non_blank(args.license);
+                spec.packing = args.packing;
+                spec.use_liger_kernel = args.use_liger_kernel;
+                spec.allow_cpu_fallback = args.allow_cpu_fallback;
                 spec.post_train = build_post_train_pipeline(PostTrainOptions {
                     export_gguf: args.export_gguf,
                     skippy_quantize_bin: None,

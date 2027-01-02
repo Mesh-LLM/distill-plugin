@@ -366,6 +366,7 @@ class ActivePythonTrainerTests(unittest.TestCase):
         class _FakeTorch:
             bfloat16 = "bf16"
             float16 = "fp16"
+            float32 = "fp32"
 
             class cuda:
                 @staticmethod
@@ -387,11 +388,12 @@ class ActivePythonTrainerTests(unittest.TestCase):
             mock.patch.dict(sys.modules, {"peft": fake_peft, "transformers": fake_transformers}),
         ):
             sft_dir = Path(tmp) / "sft-adapter"
-            model, _tok, _dtype = train_dpo._load_dpo_model_and_tokenizer(
+            model, _tok, _dtype, _backend, _eff4 = train_dpo._load_dpo_model_and_tokenizer(
                 base_model="Qwen/Qwen3-4B",
                 model_revision=None,
                 sft_adapter_dir=sft_dir,
                 torch_mod=_FakeTorch,
+                allow_cpu_fallback=True,
             )
             self.assertEqual(
                 model.loaded,
@@ -534,6 +536,7 @@ class ActivePythonTrainerTests(unittest.TestCase):
         class _FakeTorch:
             bfloat16 = "bf16"
             float16 = "fp16"
+            float32 = "fp32"
 
             class cuda:
                 @staticmethod
@@ -570,18 +573,28 @@ class ActivePythonTrainerTests(unittest.TestCase):
             adapter_dir.mkdir()
             (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
 
+            from mesh_moa_distill import train_orpo
+
             train_lora._load_sft_model_and_tokenizer(
                 model_id="Qwen/Qwen3-4B",
                 revision=None,
                 use_4bit=True,
                 attn_implementation=None,
                 torch_mod=_FakeTorch,
+                allow_cpu_fallback=True,
             )
             train_dpo._load_dpo_model_and_tokenizer(
                 base_model="Qwen/Qwen3-4B",
                 model_revision=None,
                 sft_adapter_dir=adapter_dir,
                 torch_mod=_FakeTorch,
+                allow_cpu_fallback=True,
+            )
+            train_orpo._load_orpo_model_and_tokenizer(
+                base_model="Qwen/Qwen3-4B",
+                model_revision=None,
+                torch_mod=_FakeTorch,
+                allow_cpu_fallback=True,
             )
             fuse_and_export.fuse_lora_to_safetensors(
                 base_model="Qwen/Qwen3-4B",
@@ -590,7 +603,7 @@ class ActivePythonTrainerTests(unittest.TestCase):
                 fused_dir=root / "fused",
             )
 
-        self.assertEqual(len(recorded_kwargs), 3)
+        self.assertEqual(len(recorded_kwargs), 4)
         for kw in recorded_kwargs:
             self.assertIs(kw.get("use_safetensors"), True)
             self.assertNotIn("trust_remote_code", kw)

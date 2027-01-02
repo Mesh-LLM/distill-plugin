@@ -354,6 +354,17 @@
       });
   }
 
+  async function handleFetchJobLogsForCompare(jobId: string): Promise<JobLogsSnapshot | null> {
+    try {
+      return await callTool<JobLogsSnapshot>(host, "job_logs", {
+        job_id: jobId,
+        lines: 200,
+      });
+    } catch {
+      return null;
+    }
+  }
+
   function handleRunJob(id: string): void {
     void runAction(
       "Run job",
@@ -889,6 +900,7 @@
       onSelectJob={handleSelectJob}
       onChangeLogLines={handleChangeLogLines}
       onRefreshLogs={handleRefreshSelectedLogs}
+      onFetchJobLogs={handleFetchJobLogsForCompare}
       onRunJob={handleRunJob}
       onCancelJob={handleCancelJob}
       onPromoteJob={handlePromoteJob}
