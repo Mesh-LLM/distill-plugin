@@ -293,11 +293,34 @@ describe("DistillPage", () => {
     expect(screen.queryByRole("button", { name: "Model Slot" })).not.toBeInTheDocument();
     expect(screen.getByText("qwen3-4b-moa-Q4_K_M.gguf")).toBeInTheDocument();
 
-    // Quick Distill shows hardware-recommended Workstation profile for the 24 GiB RTX 4090 fixture.
+    // Quick Distill starts in Auto mode tracking hardware-recommended Workstation profile for the 24 GiB RTX 4090 fixture.
     await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
-    const workstationRadio = screen.getByRole("radio", { name: /Workstation \/ 16\+ GB GPU/ });
-    expect(workstationRadio).toHaveAttribute("aria-checked", "true");
-    expect(within(workstationRadio).getByText("Recommended")).toBeInTheDocument();
+    expect(screen.getByText(/Auto → Workstation \/ 16–24 GB GPU/)).toBeInTheDocument();
+
+    // Opening the scalable profile browser shows Auto + all 7 built-in profiles and supports searching.
+    await fireEvent.click(screen.getByRole("button", { name: /Browse Profiles \(7\)/ }));
+    const autoRadio = screen.getByRole("radio", { name: /Auto \(Hardware-Detected\)/ });
+    expect(autoRadio).toHaveAttribute("aria-checked", "true");
+
+    // Search narrows the scrollable list cleanly even with 7+ profiles and keeps a valid tab stop.
+    await fireEvent.input(screen.getByLabelText("Filter hardware profiles"), {
+      target: { value: "8700g" },
+    });
+    const apuRadio = screen.getByRole("radio", { name: /AMD APU \/ ROCm/ });
+    expect(apuRadio).toBeInTheDocument();
+    expect(apuRadio).toHaveAttribute("tabindex", "0");
+    expect(screen.queryByRole("radio", { name: /Datacenter/ })).not.toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText("Filter hardware profiles"), {
+      target: { value: "" },
+    });
+
+    // Pressing Escape closes the browser and restores focus to the Browse Profiles trigger.
+    const browseBtn = screen.getByRole("button", { name: "Hide Profiles" });
+    await fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Hardware training profile" }), {
+      key: "Escape",
+    });
+    expect(document.activeElement).toBe(browseBtn);
+    await fireEvent.click(browseBtn);
 
     // Low-level parameters are tucked behind Customize parameters in Simple mode.
     const quickDistill = screen.getByRole("region", { name: "One-shot distillation wizard" });
@@ -305,8 +328,9 @@ describe("DistillPage", () => {
     await fireEvent.click(within(quickDistill).getByRole("button", { name: "Customize parameters" }));
     expect(within(quickDistill).getByLabelText("Base model")).toBeInTheDocument();
 
-    // Selecting Edge profile updates wall time and sends profile: "edge" on dry-run.
-    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8 GB GPU/ }));
+    // Selecting Edge profile switches out of Auto mode, updates wall time, and sends profile: "edge" on dry-run.
+    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8–12 GB GPU/ }));
+    expect(screen.getByRole("button", { name: "Use Auto" })).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText(/Capture JSONL paths/), {
       target: { value: "/tmp/moa-captures.jsonl" },
     });
@@ -330,6 +354,7 @@ describe("DistillPage", () => {
         ...rustContracts.check,
         os: "macos",
         arch: "aarch64",
+        mem_total_mib: 16_384,
       },
     });
     render(DistillPage, { props: { host, page: PAGE } });
@@ -339,10 +364,9 @@ describe("DistillPage", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
 
-    const appleRadio = screen.getByRole("radio", { name: /Apple Silicon \(MLX\)/ });
-    expect(appleRadio).toHaveAttribute("aria-checked", "true");
-
-    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8 GB GPU/ }));
+    expect(screen.getByText(/Auto → Apple Silicon \(16–24 GB MLX\)/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: /Browse Profiles \(7\)/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: /Edge \/ 8–12 GB GPU/ }));
     expect(screen.queryByText(/Apple Silicon MLX currently supports/)).not.toBeInTheDocument();
   });
 
@@ -356,7 +380,7 @@ describe("DistillPage", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
     // Built-in profiles can be edited directly without modifying form fields first.
     expect(
-      screen.getByRole("button", { name: 'Edit "Workstation / 16+ GB GPU"' }),
+      screen.getByRole("button", { name: 'Edit "Workstation / 16–24 GB GPU"' }),
     ).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: /Save as New Profile/ }));
 
@@ -378,10 +402,7 @@ describe("DistillPage", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: /RTX 4090 8B Nightly/ })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
+      expect(screen.getByRole("button", { name: /Browse Profiles \(8\)/ })).toBeInTheDocument();
     });
     expect(
       calls.some(
@@ -394,13 +415,22 @@ describe("DistillPage", () => {
       ),
     ).toBe(true);
 
-    // Two-click delete custom profile
+    // Custom filter shows the saved custom profile cleanly.
+    await fireEvent.click(screen.getByRole("button", { name: /Browse Profiles \(8\)/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Custom (1)" }));
+    expect(screen.getByRole("radio", { name: /RTX 4090 8B Nightly/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    // Two-click delete custom profile returns to Auto mode and 7 built-in profiles.
     await fireEvent.click(screen.getByRole("button", { name: "Delete Profile" }));
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
     await waitFor(() => {
       expect(calls.some((c) => c.tool === "delete_profile" && c.args.id === "rtx4090-8b")).toBe(
         true,
       );
+      expect(screen.getByText(/Auto → Workstation \/ 16–24 GB GPU/)).toBeInTheDocument();
     });
     expect(screen.queryByRole("radio", { name: /RTX 4090 8B Nightly/ })).not.toBeInTheDocument();
   });
@@ -870,7 +900,7 @@ describe("DistillPage", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Quick Distill" }));
     await fireEvent.click(
-      screen.getByRole("button", { name: /Edit "Workstation \/ 16\+ GB GPU"/ }),
+      screen.getByRole("button", { name: /Edit "Workstation \/ 16–24 GB GPU"/ }),
     );
 
     const editor = screen.getByLabelText("Save hardware profile");

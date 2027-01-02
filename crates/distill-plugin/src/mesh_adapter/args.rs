@@ -386,7 +386,7 @@ pub(super) struct DistillOpArgs {
     pub(super) capture_paths: Vec<String>,
     /// Working directory where prepared datasets, job outputs, and exports are written.
     pub(super) work_dir: String,
-    /// Optional saved or built-in hardware profile ID (`edge`, `workstation`, `apple-silicon`, or custom ID from `list_profiles`).
+    /// Optional saved or built-in hardware profile ID (`auto`, `edge`, `apu-rocm`, `workstation`, `datacenter`, `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`, or custom ID from `list_profiles`).
     #[serde(default)]
     pub(super) profile: Option<String>,
     /// Benchmark task suite `.jsonl` path (required when `open_traffic` is `false`).
@@ -443,18 +443,21 @@ pub(super) struct DistillOpArgs {
     /// Override wall-time ceiling in seconds before clean checkpoint preemption.
     #[serde(default)]
     pub(super) max_wall_secs: Option<u64>,
+    /// Override target GGUF quantization preset (defaults to profile's `quant_type` or `Q4_K_M`).
+    #[serde(default)]
+    pub(super) quant_type: Option<String>,
     /// Optional SPDX license string for `bundle-manifest.json`.
     #[serde(default)]
     pub(super) license: Option<String>,
-    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
+    /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples (defaults to profile setting).
     #[serde(default)]
-    pub(super) packing: bool,
-    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    pub(super) packing: Option<bool>,
+    /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed (defaults to profile setting).
     #[serde(default)]
-    pub(super) use_liger_kernel: bool,
-    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
+    pub(super) use_liger_kernel: Option<bool>,
+    /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available (defaults to profile setting).
     #[serde(default)]
-    pub(super) allow_cpu_fallback: bool,
+    pub(super) allow_cpu_fallback: Option<bool>,
     /// Override automatic GGUF export after training completes.
     #[serde(default)]
     pub(super) export_gguf: Option<bool>,
@@ -506,8 +509,12 @@ pub(super) fn trim_non_blank(opt: Option<String>) -> Option<String> {
 
 /// Arguments for `save_profile`: create or update a persistent hardware training profile in `profiles.json`.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "JSON-schema op mirrors DistillProfileConfig export, draft-recovery, kernel, and CPU-fallback flags"
+)]
 pub(super) struct SaveProfileOpArgs {
-    /// Slug identifier (`[a-z0-9_-]+`, e.g. `edge`, `workstation`, or custom name).
+    /// Slug identifier (`[a-z0-9_-]+`, e.g. `edge`, `workstation`, or custom name; `"auto"` is reserved).
     pub(super) id: String,
     /// Human-readable profile display label.
     pub(super) label: String,
@@ -548,6 +555,15 @@ pub(super) struct SaveProfileOpArgs {
     /// Automatically export quantized GGUF after training finishes.
     #[serde(default = "default_true_flag")]
     pub(super) export_gguf: bool,
+    /// Enable TRL sequence packing in SFT (`packing=True`).
+    #[serde(default)]
+    pub(super) packing: bool,
+    /// Enable Liger fused kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
+    #[serde(default)]
+    pub(super) use_liger_kernel: bool,
+    /// Allow CPU-only `LoRA` training fallback when no GPU is available.
+    #[serde(default)]
+    pub(super) allow_cpu_fallback: bool,
 }
 
 /// Arguments for `delete_profile`: remove a custom profile or reset an overridden built-in profile.

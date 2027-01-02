@@ -106,7 +106,7 @@ fn build_config_schema(plugin_name: &str) -> mesh_llm_plugin::PluginConfigSchema
         .setting(
             config_setting("auto_distill_profile", config_string())
                 .description(
-                    "Hardware profile ID used by autonomous auto-distill (default `edge`).",
+                    "Hardware profile ID used by autonomous auto-distill (`auto`, `edge`, `apu-rocm`, `workstation`, `datacenter`, `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`, or custom ID; default `edge`).",
                 )
                 .default_value(&json!("edge")),
         )
@@ -223,7 +223,7 @@ pub fn build_manifest(plugin_name: &str) -> proto::PluginManifest {
         .item(
             operation::<EmptyArgs>(
                 "list_profiles",
-                "[Read-only] List built-in and user-saved hardware training profiles (edge, workstation, apple-silicon, and custom IDs) from profiles.json.",
+                "[Read-only] List built-in and user-saved hardware training profiles (edge, apu-rocm, workstation, datacenter, apple-silicon, apple-silicon-pro, cpu-smoke, and custom IDs) from profiles.json.",
             )
             .title("List Hardware Profiles"),
         )

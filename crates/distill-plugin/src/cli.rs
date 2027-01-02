@@ -564,7 +564,7 @@ pub struct DistillArgs {
     /// Optional held-out evaluation `tasks.jsonl` suite whose `eval`/`control` prompts must be blocked in `--open-traffic` mode.
     #[arg(long)]
     pub holdout_tasks: Option<PathBuf>,
-    /// Hardware-aware training profile (`edge`, `workstation`, `apple-silicon`, or custom saved ID) setting defaults unless overridden by explicit flags.
+    /// Hardware-aware training profile (`auto`, `edge`, `apu-rocm`, `workstation`, `datacenter`, `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`, or custom saved ID) setting defaults unless overridden by explicit flags.
     #[arg(long)]
     pub profile: Option<String>,
     /// Working directory receiving `prepared/` and `artifacts/`.
@@ -623,18 +623,30 @@ pub struct DistillArgs {
     /// Optional per-job wall-time ceiling in seconds (`60..=604800`) before clean checkpoint preemption.
     #[arg(long, value_parser = clap::value_parser!(u64).range(60..=604_800))]
     pub max_wall_secs: Option<u64>,
+    /// Target GGUF quantization scheme (defaults to profile or `Q4_K_M`).
+    #[arg(long)]
+    pub quant_type: Option<String>,
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
     /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_packing")]
     pub packing: bool,
+    /// Disable TRL sequence packing even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "packing")]
+    pub no_packing: bool,
     /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_use_liger_kernel")]
     pub use_liger_kernel: bool,
+    /// Disable Liger fused kernels even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "use_liger_kernel")]
+    pub no_use_liger_kernel: bool,
     /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_allow_cpu_fallback")]
     pub allow_cpu_fallback: bool,
+    /// Disable CPU-only fallback even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "allow_cpu_fallback")]
+    pub no_allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,
@@ -677,7 +689,7 @@ pub struct DistillArgs {
     reason = "clap CLI flag struct mirrors JobSpec kernel/fallback + post-train export flags"
 )]
 pub struct JobPlanArgs {
-    /// Hardware-aware training profile (`edge`, `workstation`, `apple-silicon`, or custom saved ID) setting defaults unless overridden by explicit flags.
+    /// Hardware-aware training profile (`auto`, `edge`, `apu-rocm`, `workstation`, `datacenter`, `apple-silicon`, `apple-silicon-pro`, `cpu-smoke`, or custom saved ID) setting defaults unless overridden by explicit flags.
     #[arg(long)]
     pub profile: Option<String>,
     /// Base Hugging Face model ID (defaults to profile or `Qwen/Qwen3-4B`).
@@ -716,18 +728,30 @@ pub struct JobPlanArgs {
     /// Optional per-job wall-time ceiling in seconds (`60..=604800`) before clean checkpoint preemption.
     #[arg(long, value_parser = clap::value_parser!(u64).range(60..=604_800))]
     pub max_wall_secs: Option<u64>,
+    /// Target GGUF quantization scheme (defaults to profile or `Q4_K_M`).
+    #[arg(long)]
+    pub quant_type: Option<String>,
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
     /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_packing")]
     pub packing: bool,
+    /// Disable TRL sequence packing even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "packing")]
+    pub no_packing: bool,
     /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_use_liger_kernel")]
     pub use_liger_kernel: bool,
+    /// Disable Liger fused kernels even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "use_liger_kernel")]
+    pub no_use_liger_kernel: bool,
     /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_allow_cpu_fallback")]
     pub allow_cpu_fallback: bool,
+    /// Disable CPU-only fallback even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "allow_cpu_fallback")]
+    pub no_allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,
@@ -873,9 +897,11 @@ pub enum BundleCmd {
 pub enum ProfileCmd {
     /// List built-in and user-saved hardware training profiles.
     List,
+    /// Recommend the best built-in hardware profile for this host (`--profile auto`).
+    Recommend,
     /// Save a custom training profile (or override a built-in profile) in `profiles.json`.
     Save {
-        /// Stable lowercase profile identifier (`[a-z0-9_-]`).
+        /// Stable lowercase profile identifier (`[a-z0-9_-]`; `"auto"` is reserved).
         id: String,
         /// Human-readable display label (defaults to `id`).
         #[arg(long)]
@@ -886,7 +912,7 @@ pub enum ProfileCmd {
         /// Base Hugging Face model ID.
         #[arg(long, default_value = "Qwen/Qwen3-4B")]
         base_model: String,
-        /// Training recipe (`sft-lora` or `sft-dpo-lora`).
+        /// Training recipe (`sft-lora`, `sft-dpo-lora`, or `orpo-lora`).
         #[arg(long, default_value = "sft-dpo-lora")]
         recipe: distill_core::TrainRecipe,
         /// Secret handling policy (`redact`, `drop`, or `off`).
@@ -919,6 +945,15 @@ pub enum ProfileCmd {
         /// Disable post-train GGUF export.
         #[arg(long)]
         no_export_gguf: bool,
+        /// Enable TRL sequence packing in SFT (`packing=True`).
+        #[arg(long)]
+        packing: bool,
+        /// Enable Liger fused kernels (`use_liger_kernel=True`).
+        #[arg(long)]
+        use_liger_kernel: bool,
+        /// Allow CPU-only `LoRA` training fallback when no GPU is available.
+        #[arg(long)]
+        allow_cpu_fallback: bool,
     },
     /// Delete a custom profile or reset an overridden built-in profile back to factory defaults.
     Delete {

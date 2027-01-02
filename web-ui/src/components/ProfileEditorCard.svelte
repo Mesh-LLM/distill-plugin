@@ -29,6 +29,9 @@
       readonly max_wall_secs: number;
       readonly quant_type: string;
       readonly export_gguf: boolean;
+      readonly packing: boolean;
+      readonly use_liger_kernel: boolean;
+      readonly allow_cpu_fallback: boolean;
     };
     onSave: (payload: SaveProfileOpPayload) => Promise<void>;
     onCancel: () => void;
@@ -49,9 +52,16 @@
   let maxWallSecs = $derived(initialDraft.max_wall_secs);
   let quantType = $derived(initialDraft.quant_type);
   let exportGguf = $derived(initialDraft.export_gguf);
+  let packing = $derived(initialDraft.packing);
+  let useLigerKernel = $derived(initialDraft.use_liger_kernel);
+  let allowCpuFallback = $derived(initialDraft.allow_cpu_fallback);
 
   const validationError = $derived.by(() => {
-    if (id.trim().length === 0) return "Profile ID is required.";
+    const normalizedId = id.trim().toLowerCase();
+    if (normalizedId.length === 0) return "Profile ID is required.";
+    if (normalizedId === "auto") {
+      return 'Profile ID "auto" is reserved for automatic hardware selection.';
+    }
     if (baseModel.trim().length === 0) return "Base model is required.";
     if (!Number.isInteger(minExamples) || minExamples < 1 || minExamples > 100_000) {
       return "Min verified examples must be an integer between 1 and 100,000.";
@@ -94,6 +104,9 @@
       max_wall_secs: maxWallSecs,
       quant_type: quantType.trim() || initialDraft.quant_type,
       export_gguf: exportGguf,
+      packing,
+      use_liger_kernel: useLigerKernel,
+      allow_cpu_fallback: allowCpuFallback,
     });
   }
 </script>
@@ -188,6 +201,18 @@
     <label class="chk">
       <input type="checkbox" bind:checked={recoverVerifiedDrafts} />
       <span>Recover verified worker drafts</span>
+    </label>
+    <label class="chk">
+      <input type="checkbox" bind:checked={packing} />
+      <span>TRL sequence packing</span>
+    </label>
+    <label class="chk">
+      <input type="checkbox" bind:checked={useLigerKernel} />
+      <span>Liger fused kernels</span>
+    </label>
+    <label class="chk">
+      <input type="checkbox" bind:checked={allowCpuFallback} />
+      <span>Allow CPU-only fallback</span>
     </label>
   </div>
 

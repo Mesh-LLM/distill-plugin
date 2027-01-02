@@ -98,9 +98,9 @@ export function buildPlanJobPayload(input: PlanJobFormInput): PlanJobOpPayload {
     train_sft_path: trainSftPath,
     ...(needsPairs ? { train_dpo_path: trainDpoPath } : {}),
     output_dir: outputDir,
-    ...(input.packing ? { packing: true } : {}),
-    ...(input.useLigerKernel ? { use_liger_kernel: true } : {}),
-    ...(input.allowCpuFallback ? { allow_cpu_fallback: true } : {}),
+    ...(input.packing !== undefined ? { packing: input.packing } : {}),
+    ...(input.useLigerKernel !== undefined ? { use_liger_kernel: input.useLigerKernel } : {}),
+    ...(input.allowCpuFallback !== undefined ? { allow_cpu_fallback: input.allowCpuFallback } : {}),
     export_gguf: input.exportGguf,
   };
 }
@@ -133,9 +133,9 @@ export function buildDistillPayload(input: DistillFormInput): DistillOpPayload {
     ...(input.maxWallSecs != null && input.maxWallSecs >= 60
       ? { max_wall_secs: input.maxWallSecs }
       : {}),
-    ...(input.packing ? { packing: true } : {}),
-    ...(input.useLigerKernel ? { use_liger_kernel: true } : {}),
-    ...(input.allowCpuFallback ? { allow_cpu_fallback: true } : {}),
+    ...(input.packing !== undefined ? { packing: input.packing } : {}),
+    ...(input.useLigerKernel !== undefined ? { use_liger_kernel: input.useLigerKernel } : {}),
+    ...(input.allowCpuFallback !== undefined ? { allow_cpu_fallback: input.allowCpuFallback } : {}),
     export_gguf: input.exportGguf,
     dry_run: input.dryRun,
   };

@@ -28,7 +28,7 @@ use crate::eval_client::{
     write_eval_report,
 };
 use crate::hf_search::{HfSearchKind, search_hf_hub};
-use crate::hw_probe::run_preflight;
+use crate::hw_probe::{resolve_profile_config_with_python, run_preflight};
 use crate::paths::default_promoted_slot_dir;
 use crate::post_train::PostTrainOptions;
 use crate::reports::list_discovered_reports;
@@ -314,9 +314,38 @@ fn build_distill_post_train(args: &DistillOpArgs, export_gguf: bool) -> PostTrai
     }
 }
 
+fn build_distill_prepare_options(
+    args: &DistillOpArgs,
+    prof: Option<&DistillProfileConfig>,
+) -> Result<PrepareOptions, PluginError> {
+    let secret_policy =
+        SecretPolicy::from_str(args.secret_policy.trim()).map_err(PluginError::invalid_params)?;
+    let recover_verified_drafts = args
+        .recover_verified_drafts
+        .unwrap_or_else(|| prof.is_some_and(|p| p.recover_verified_drafts));
+    Ok(PrepareOptions {
+        min_drafts: args.min_drafts,
+        verification: if args.no_grade_filter {
+            VerificationMode::Unfiltered
+        } else {
+            VerificationMode::RequireScore {
+                min_score: args.min_score,
+            }
+        },
+        draft_recovery: if recover_verified_drafts {
+            DraftRecovery::RecoverVerified
+        } else {
+            DraftRecovery::Disabled
+        },
+        secret_policy,
+        redact_emails: args.redact_emails,
+    })
+}
+
 fn build_distill_options(
     args: DistillOpArgs,
     jobs_dir: &Path,
+    worker_python: &Path,
 ) -> Result<DistillOptions, PluginError> {
     let captures: Vec<PathBuf> = args
         .capture_paths
@@ -336,8 +365,7 @@ fn build_distill_options(
     }
     let prof = match trim_non_blank(args.profile.clone()).as_deref() {
         Some(raw) => Some(
-            ProfileStore::for_jobs_dir(jobs_dir)
-                .get(raw)
+            resolve_profile_config_with_python(jobs_dir, Some(worker_python), raw)
                 .map_err(|e| PluginError::invalid_params(e.to_string()))?,
         ),
         None => None,
@@ -346,17 +374,13 @@ fn build_distill_options(
         Some(raw) => Some(TrainRecipe::from_str(raw).map_err(PluginError::invalid_params)?),
         None => prof.as_ref().map(|p| p.recipe),
     };
-    let secret_policy =
-        SecretPolicy::from_str(args.secret_policy.trim()).map_err(PluginError::invalid_params)?;
+    let prepare = build_distill_prepare_options(&args, prof.as_ref())?;
     let source = resolve_distill_source(
         args.open_traffic,
         trim_non_blank(args.tasks_path.clone()).map(PathBuf::from),
         trim_non_blank(args.holdout_tasks_path.clone()).map(PathBuf::from),
     )
     .map_err(|e| PluginError::invalid_params(e.to_string()))?;
-    let recover_verified_drafts = args
-        .recover_verified_drafts
-        .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.recover_verified_drafts));
     let export_gguf = args
         .export_gguf
         .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.export_gguf));
@@ -364,23 +388,7 @@ fn build_distill_options(
     Ok(DistillOptions {
         captures,
         source,
-        prepare: PrepareOptions {
-            min_drafts: args.min_drafts,
-            verification: if args.no_grade_filter {
-                VerificationMode::Unfiltered
-            } else {
-                VerificationMode::RequireScore {
-                    min_score: args.min_score,
-                }
-            },
-            draft_recovery: if recover_verified_drafts {
-                DraftRecovery::RecoverVerified
-            } else {
-                DraftRecovery::Disabled
-            },
-            secret_policy,
-            redact_emails: args.redact_emails,
-        },
+        prepare,
         work_dir: PathBuf::from(work_dir),
         base_model: trim_non_blank(args.base_model).unwrap_or_else(|| {
             prof.as_ref()
@@ -407,10 +415,18 @@ fn build_distill_options(
         max_wall_secs: args
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
+        quant_type: trim_non_blank(args.quant_type)
+            .or_else(|| prof.as_ref().map(|p| p.quant_type.clone())),
         license: trim_non_blank(args.license),
-        packing: args.packing,
-        use_liger_kernel: args.use_liger_kernel,
-        allow_cpu_fallback: args.allow_cpu_fallback,
+        packing: args
+            .packing
+            .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.packing)),
+        use_liger_kernel: args
+            .use_liger_kernel
+            .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.use_liger_kernel)),
+        allow_cpu_fallback: args
+            .allow_cpu_fallback
+            .unwrap_or_else(|| prof.as_ref().is_some_and(|p| p.allow_cpu_fallback)),
         post_train,
         run_mode: if args.dry_run {
             DistillRunMode::DryRun
@@ -429,8 +445,13 @@ pub(super) fn register_distill_op(router: &mut OperationRouter, supervisor: Trai
         move |args, _ctx| {
             let sup = supervisor.clone();
             Box::pin(async move {
-                let jobs_dir = sup.jobs_dir().clone();
-                let opts = build_distill_options(args, &jobs_dir)?;
+                let jobs_dir = sup.jobs_dir();
+                let worker_py = sup.worker_python();
+                let opts = tokio::task::spawn_blocking(move || {
+                    build_distill_options(args, &jobs_dir, &worker_py)
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("distill options join failed: {e}")))??;
                 let report = run_distill_async(opts, sup, DistillExecMode::StartDetached)
                     .await
                     .map_err(|e| PluginError::invalid_params(e.to_string()))?;
@@ -491,6 +512,9 @@ pub(super) fn register_profile_ops(router: &mut OperationRouter, supervisor: Tra
                     max_wall_secs: args.max_wall_secs,
                     quant_type: args.quant_type,
                     export_gguf: args.export_gguf,
+                    packing: args.packing,
+                    use_liger_kernel: args.use_liger_kernel,
+                    allow_cpu_fallback: args.allow_cpu_fallback,
                 };
                 let (saved, profiles) = tokio::task::spawn_blocking(move || {
                     let store = ProfileStore::for_jobs_dir(&jobs_dir);

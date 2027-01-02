@@ -716,7 +716,15 @@ fn web_ui_request_fixtures_deserialize_into_op_args() {
         SecretPolicy::from_str(&distill_req.secret_policy).is_ok(),
         "distill secret_policy must parse"
     );
-    for prof in ["edge", "workstation", "apple-silicon"] {
+    for prof in [
+        "edge",
+        "apu-rocm",
+        "workstation",
+        "datacenter",
+        "apple-silicon",
+        "apple-silicon-pro",
+        "cpu-smoke",
+    ] {
         assert!(
             DistillProfile::from_str(prof).is_ok(),
             "UI DistillProfile '{prof}' must parse in Rust"

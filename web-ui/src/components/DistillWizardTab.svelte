@@ -87,7 +87,9 @@
 
   const recommendedProfileId = $derived<string>(recommendProfile(preflight).profile);
   const recommendationReason = $derived(recommendProfile(preflight).reason);
-  let selectedProfile = $derived<string>(recommendedProfileId);
+  let profileSelection = $state<string>("auto");
+  const isAutoProfile = $derived(profileSelection === "auto");
+  const selectedProfile = $derived<string>(isAutoProfile ? recommendedProfileId : profileSelection);
   const activeProfileSpec = $derived(findProfile(profiles, selectedProfile));
 
   // One-shot distill wizard state (profile-backed fields use writable $derived)
@@ -104,9 +106,9 @@
   let distillExportGguf = $derived(activeProfileSpec.export_gguf);
   let distillMaxWallSecs = $derived<number>(activeProfileSpec.max_wall_secs);
   let distillCheckpointSteps = $derived<number>(activeProfileSpec.checkpoint_interval_steps);
-  let distillPacking = $state(false);
-  let distillUseLiger = $state(false);
-  let distillAllowCpu = $state(false);
+  let distillPacking = $derived(Boolean(activeProfileSpec.packing));
+  let distillUseLiger = $derived(Boolean(activeProfileSpec.use_liger_kernel));
+  let distillAllowCpu = $derived(Boolean(activeProfileSpec.allow_cpu_fallback));
   let distillAutoServe = $state(false);
   let distillPromoteBaseReport = $state("");
   let distillPromoteTasks = $state("");
@@ -121,6 +123,9 @@
       minExamples: distillMinExamples,
       exportGguf: distillExportGguf,
       maxWallSecs: distillMaxWallSecs,
+      packing: distillPacking,
+      useLigerKernel: distillUseLiger,
+      allowCpuFallback: distillAllowCpu,
     }),
   );
 
@@ -144,12 +149,12 @@
     max_wall_secs: distillMaxWallSecs,
     quant_type: activeProfileSpec.quant_type,
     export_gguf: distillExportGguf,
+    packing: distillPacking,
+    use_liger_kernel: distillUseLiger,
+    allow_cpu_fallback: distillAllowCpu,
   });
 
-  function handleSelectProfile(id: string): void {
-    const spec = findProfile(profiles, id);
-    selectedProfile = spec.id;
-    confirmDeleteProfileId = null;
+  function applyProfileFields(spec: DistillProfileConfig): void {
     distillBaseModel = spec.base_model;
     distillRecipe = spec.recipe;
     distillSecretPolicy = spec.secret_policy;
@@ -158,6 +163,22 @@
     distillExportGguf = spec.export_gguf;
     distillMaxWallSecs = spec.max_wall_secs;
     distillCheckpointSteps = spec.checkpoint_interval_steps;
+    distillPacking = Boolean(spec.packing);
+    distillUseLiger = Boolean(spec.use_liger_kernel);
+    distillAllowCpu = Boolean(spec.allow_cpu_fallback);
+  }
+
+  function handleSelectProfile(id: string): void {
+    const spec = findProfile(profiles, id);
+    profileSelection = spec.id;
+    confirmDeleteProfileId = null;
+    applyProfileFields(spec);
+  }
+
+  function handleSelectAutoProfile(): void {
+    profileSelection = "auto";
+    confirmDeleteProfileId = null;
+    applyProfileFields(findProfile(profiles, recommendedProfileId));
   }
 
   function openProfileEditor(asNew: boolean): void {
@@ -170,7 +191,7 @@
     if (!onSaveProfile) return;
     const ok = await onSaveProfile(payload);
     if (ok) {
-      selectedProfile = payload.id;
+      profileSelection = isAutoProfile && payload.id === recommendedProfileId ? "auto" : payload.id;
       showProfileEditor = false;
     }
   }
@@ -183,7 +204,7 @@
     if (ok) {
       confirmDeleteProfileId = null;
       if (!wasBuiltin) {
-        handleSelectProfile(recommendedProfileId);
+        handleSelectAutoProfile();
       }
     }
   }
@@ -302,10 +323,12 @@
       <ProfilePicker
         {profiles}
         selected={activeProfileSpec.id}
+        autoMode={isAutoProfile}
         recommended={recommendedProfileId}
         customized={profileCustomized}
         {recommendationReason}
         onSelect={handleSelectProfile}
+        onSelectAuto={handleSelectAutoProfile}
       />
 
       {#if onSaveProfile || onDeleteProfile}
@@ -408,7 +431,7 @@
               <button
                 type="button"
                 class="btn"
-                onclick={() => handleSelectProfile(activeProfileSpec.id)}
+                onclick={() => applyProfileFields(activeProfileSpec)}
               >
                 Reset to profile defaults
               </button>

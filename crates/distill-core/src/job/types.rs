@@ -382,19 +382,31 @@ impl FromStr for TrainRecipe {
 }
 
 /// Hardware-aware distillation profile providing sensible training defaults across
-/// edge GPUs, workstations, and Apple Silicon unified-memory hosts.
+/// edge GPUs, AMD APUs, workstations, datacenter GPUs, Apple Silicon, and CPU fallback hosts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DistillProfile {
-    /// 8–12 GB CUDA GPUs and Jetson Orin Nano (1h wall limit, `Q4_K_M` export).
+    /// 8–12 GB CUDA GPUs and Jetson Orin Nano (1h wall limit, reference-free ORPO, `Q4_K_M` export).
     Edge,
-    /// 16+ GB CUDA workstations (2h wall limit, full SFT+DPO, `Q4_K_M` export).
+    /// AMD Ryzen APUs & `ROCm` unified memory (e.g. Ryzen 8700G, Strix Halo).
+    ApuRocm,
+    /// 16–24 GB discrete GPUs (RTX 4080/4090, RX 7900 XTX, Colab T4/L4).
     Workstation,
-    /// Apple Silicon unified memory via MLX (`sft-lora` only; avoids unsupported MLX DPO).
+    /// 40–80+ GB datacenter & cloud GPUs (A100, H100, L40S, Colab/HF A100).
+    Datacenter,
+    /// 16–24 GB Apple Silicon unified memory via MLX (`sft-lora` only).
     AppleSilicon,
+    /// 36–128+ GB Apple Silicon Pro/Max/Ultra unified memory via MLX (`sft-lora` only).
+    AppleSiliconPro,
+    /// CPU-only fallback for small-model smoke tests on hosts without an AI GPU.
+    CpuSmoke,
 }
 
 /// Default distillation parameters resolved from a [`DistillProfile`].
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "typed factory defaults mirror independent export, draft-recovery, kernel, and CPU-fallback flags"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistillProfileDefaults {
     /// Default base Hugging Face model ID.
@@ -417,16 +429,37 @@ pub struct DistillProfileDefaults {
     pub export_gguf: bool,
     /// Whether `#3298` verified draft recovery is enabled by default.
     pub recover_verified_drafts: bool,
+    /// Whether TRL sequence packing is enabled by default.
+    pub packing: bool,
+    /// Whether Liger fused kernels are enabled by default.
+    pub use_liger_kernel: bool,
+    /// Whether opt-in CPU-only `LoRA` fallback is enabled by default.
+    pub allow_cpu_fallback: bool,
 }
 
 impl DistillProfile {
+    /// All built-in hardware profiles in canonical display order.
+    pub const ALL: &'static [Self] = &[
+        Self::Edge,
+        Self::ApuRocm,
+        Self::Workstation,
+        Self::Datacenter,
+        Self::AppleSilicon,
+        Self::AppleSiliconPro,
+        Self::CpuSmoke,
+    ];
+
     /// Canonical kebab-case profile name.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Edge => "edge",
+            Self::ApuRocm => "apu-rocm",
             Self::Workstation => "workstation",
+            Self::Datacenter => "datacenter",
             Self::AppleSilicon => "apple-silicon",
+            Self::AppleSiliconPro => "apple-silicon-pro",
+            Self::CpuSmoke => "cpu-smoke",
         }
     }
 
@@ -434,9 +467,9 @@ impl DistillProfile {
     #[must_use]
     pub const fn defaults(self) -> DistillProfileDefaults {
         match self {
-            Self::Edge => DistillProfileDefaults {
-                base_model: "Qwen/Qwen3-4B",
-                recipe: TrainRecipe::SftDpoLora,
+            Self::Edge | Self::ApuRocm => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-1.7B",
+                recipe: TrainRecipe::OrpoLora,
                 max_seq_len: 2048,
                 lora_r: 16,
                 lora_alpha: 32,
@@ -445,6 +478,9 @@ impl DistillProfile {
                 quant_type: "Q4_K_M",
                 export_gguf: true,
                 recover_verified_drafts: true,
+                packing: false,
+                use_liger_kernel: false,
+                allow_cpu_fallback: false,
             },
             Self::Workstation => DistillProfileDefaults {
                 base_model: "Qwen/Qwen3-4B",
@@ -457,6 +493,24 @@ impl DistillProfile {
                 quant_type: "Q4_K_M",
                 export_gguf: true,
                 recover_verified_drafts: true,
+                packing: true,
+                use_liger_kernel: false,
+                allow_cpu_fallback: false,
+            },
+            Self::Datacenter => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-8B",
+                recipe: TrainRecipe::SftDpoLora,
+                max_seq_len: 4096,
+                lora_r: 32,
+                lora_alpha: 64,
+                max_wall_secs: 14_400,
+                checkpoint_interval_steps: 100,
+                quant_type: "Q6_K",
+                export_gguf: true,
+                recover_verified_drafts: true,
+                packing: true,
+                use_liger_kernel: false,
+                allow_cpu_fallback: false,
             },
             Self::AppleSilicon => DistillProfileDefaults {
                 base_model: "Qwen/Qwen3-4B",
@@ -469,6 +523,39 @@ impl DistillProfile {
                 quant_type: "Q4_K_M",
                 export_gguf: true,
                 recover_verified_drafts: true,
+                packing: false,
+                use_liger_kernel: false,
+                allow_cpu_fallback: false,
+            },
+            Self::AppleSiliconPro => DistillProfileDefaults {
+                base_model: "Qwen/Qwen3-8B",
+                recipe: TrainRecipe::SftLora,
+                max_seq_len: 4096,
+                lora_r: 32,
+                lora_alpha: 64,
+                max_wall_secs: 7_200,
+                checkpoint_interval_steps: 50,
+                quant_type: "Q5_K_M",
+                export_gguf: true,
+                recover_verified_drafts: true,
+                packing: false,
+                use_liger_kernel: false,
+                allow_cpu_fallback: false,
+            },
+            Self::CpuSmoke => DistillProfileDefaults {
+                base_model: "Qwen/Qwen2.5-0.5B-Instruct",
+                recipe: TrainRecipe::SftLora,
+                max_seq_len: 1024,
+                lora_r: 8,
+                lora_alpha: 16,
+                max_wall_secs: 1_800,
+                checkpoint_interval_steps: 10,
+                quant_type: "Q4_K_M",
+                export_gguf: true,
+                recover_verified_drafts: true,
+                packing: false,
+                use_liger_kernel: false,
+                allow_cpu_fallback: true,
             },
         }
     }
@@ -486,10 +573,15 @@ impl FromStr for DistillProfile {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
             "edge" => Ok(Self::Edge),
+            "apu-rocm" | "apu_rocm" | "rocm" | "apu" => Ok(Self::ApuRocm),
             "workstation" => Ok(Self::Workstation),
+            "datacenter" | "cloud" | "cloud-gpu" | "cloud_gpu" | "server" => Ok(Self::Datacenter),
             "apple-silicon" | "apple_silicon" | "mlx" => Ok(Self::AppleSilicon),
+            "apple-silicon-pro" | "apple_silicon_pro" | "mlx-pro" | "mlx_pro" | "apple-studio"
+            | "apple_studio" => Ok(Self::AppleSiliconPro),
+            "cpu-smoke" | "cpu_smoke" | "cpu" | "cpu-only" | "cpu_only" => Ok(Self::CpuSmoke),
             other => Err(format!(
-                "invalid profile {other:?} (expected 'edge', 'workstation', or 'apple-silicon')"
+                "invalid profile {other:?} (expected 'edge', 'apu-rocm', 'workstation', 'datacenter', 'apple-silicon', 'apple-silicon-pro', or 'cpu-smoke')"
             )),
         }
     }
@@ -572,33 +664,42 @@ mod tests {
 
     #[test]
     fn distill_profile_parses_and_resolves_hardware_defaults() {
-        assert_eq!(
-            DistillProfile::from_str("edge").ok(),
-            Some(DistillProfile::Edge)
-        );
-        assert_eq!(
-            DistillProfile::from_str("workstation").ok(),
-            Some(DistillProfile::Workstation)
-        );
-        assert_eq!(
-            DistillProfile::from_str("apple-silicon").ok(),
-            Some(DistillProfile::AppleSilicon)
-        );
-        assert_eq!(
-            DistillProfile::from_str("mlx").ok(),
-            Some(DistillProfile::AppleSilicon)
-        );
+        assert_eq!(DistillProfile::ALL.len(), 7);
+        for (raw, expected) in [
+            ("edge", DistillProfile::Edge),
+            ("apu-rocm", DistillProfile::ApuRocm),
+            ("rocm", DistillProfile::ApuRocm),
+            ("workstation", DistillProfile::Workstation),
+            ("datacenter", DistillProfile::Datacenter),
+            ("cloud", DistillProfile::Datacenter),
+            ("apple-silicon", DistillProfile::AppleSilicon),
+            ("mlx", DistillProfile::AppleSilicon),
+            ("apple-silicon-pro", DistillProfile::AppleSiliconPro),
+            ("mlx-pro", DistillProfile::AppleSiliconPro),
+            ("cpu-smoke", DistillProfile::CpuSmoke),
+            ("cpu", DistillProfile::CpuSmoke),
+        ] {
+            assert_eq!(
+                DistillProfile::from_str(raw).ok(),
+                Some(expected),
+                "profile alias {raw:?}"
+            );
+        }
         assert!(DistillProfile::from_str("unknown").is_err());
 
         assert_eq!(
             DistillProfile::Edge.defaults().recipe,
-            TrainRecipe::SftDpoLora
+            TrainRecipe::OrpoLora
         );
         assert_eq!(DistillProfile::Edge.defaults().max_wall_secs, 3_600);
         assert_eq!(DistillProfile::Workstation.defaults().max_wall_secs, 7_200);
+        assert!(DistillProfile::Workstation.defaults().packing);
+        assert_eq!(DistillProfile::Datacenter.defaults().max_seq_len, 4096);
         assert_eq!(
             DistillProfile::AppleSilicon.defaults().recipe,
             TrainRecipe::SftLora
         );
+        assert_eq!(DistillProfile::AppleSiliconPro.defaults().lora_r, 32);
+        assert!(DistillProfile::CpuSmoke.defaults().allow_cpu_fallback);
     }
 }

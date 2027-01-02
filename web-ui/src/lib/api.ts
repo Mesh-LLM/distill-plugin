@@ -27,7 +27,14 @@ export type JobPhase =
   | "failed";
 
 export type TrainRecipe = "sft-lora" | "sft-dpo-lora" | "orpo-lora";
-export type DistillProfileId = "edge" | "workstation" | "apple-silicon";
+export type DistillProfileId =
+  | "edge"
+  | "apu-rocm"
+  | "workstation"
+  | "datacenter"
+  | "apple-silicon"
+  | "apple-silicon-pro"
+  | "cpu-smoke";
 export type SecretPolicy = "redact" | "drop" | "off";
 export type DatasetFormat = "auto" | "chat" | "tools" | "completions" | "text";
 export type PreemptPolicy = "preempt_on_inference" | "allow_concurrent";
@@ -525,6 +532,9 @@ export type DistillProfileConfig = {
   readonly max_wall_secs: number;
   readonly quant_type: string;
   readonly export_gguf: boolean;
+  readonly packing: boolean;
+  readonly use_liger_kernel: boolean;
+  readonly allow_cpu_fallback: boolean;
 };
 
 export type SaveProfileOpPayload = Omit<DistillProfileConfig, "builtin">;

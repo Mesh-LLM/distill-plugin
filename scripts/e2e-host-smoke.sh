@@ -235,7 +235,12 @@ echo "e2e: slot_status OK (active=null)"
 
 profiles_json="$(call_tool list_profiles '{}')"
 profiles_len="$(printf '%s' "$profiles_json" | jq -r '.profiles | length')"
-test "$profiles_len" -eq 3
+test "$profiles_len" -ge 7
+printf '%s' "$profiles_json" | jq -e '
+  (.profiles | map(.id)) as $ids |
+  ["edge", "apu-rocm", "workstation", "datacenter", "apple-silicon", "apple-silicon-pro", "cpu-smoke"]
+  | all(. as $req | $ids | index($req) != null)
+' >/dev/null
 echo "e2e: list_profiles OK (count=${profiles_len})"
 
 discover_json="$(call_tool discover_paths '{}')"

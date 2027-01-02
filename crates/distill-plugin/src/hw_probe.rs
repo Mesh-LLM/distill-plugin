@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use distill_core::{DistillProfile, DistillProfileConfig, ProfileError, ProfileStore};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::{resolve_effective_worker_python, resolve_mesh_llm_bin};
@@ -1027,6 +1028,274 @@ pub fn check_auto_serve_memory_budget(
     evaluate_auto_serve_memory_budget(gguf_bytes, ctx_size, available_mib, unified_memory)
 }
 
+/// Deterministic hardware-based profile recommendation shared by `--profile auto` and Web UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileRecommendation {
+    /// Recommended built-in [`DistillProfile`] for the probed host.
+    pub profile: DistillProfile,
+    /// Human-readable reason explaining why this hardware tier was chosen.
+    pub reason: String,
+}
+
+const APPLE_PRO_UNIFIED_MIB: u64 = 36_000;
+const JETSON_WORKSTATION_MIB: u64 = 36_000;
+const DATACENTER_VRAM_MIB: u64 = 38_000;
+const WORKSTATION_VRAM_MIB: u64 = 15_000;
+
+fn is_amd_rocm_gpu_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("amd") || lower.contains("radeon") || lower.contains("instinct")
+}
+
+fn is_amd_apu_gpu_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "780m",
+        "890m",
+        "8060s",
+        "radeon graphics",
+        "phoenix",
+        "hawk",
+        "strix",
+        "rembrandt",
+        "van gogh",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn round_mib_to_gib(mib: u64) -> u64 {
+    (mib + 512) / 1024
+}
+
+fn recommend_rocm_profile(preflight: &PreflightReport, max_vram_mib: u64) -> ProfileRecommendation {
+    let is_apu = preflight
+        .gpus
+        .iter()
+        .any(|g| g.unified_memory || is_amd_apu_gpu_name(&g.name));
+    if is_apu || max_vram_mib == 0 {
+        return ProfileRecommendation {
+            profile: DistillProfile::ApuRocm,
+            reason:
+                "AMD APU / ROCm unified memory detected — selects 1.7B reference-free ORPO preset."
+                    .to_string(),
+        };
+    }
+    if max_vram_mib >= DATACENTER_VRAM_MIB {
+        return ProfileRecommendation {
+            profile: DistillProfile::Datacenter,
+            reason: format!(
+                "Detected {} GiB ROCm GPU — selects 8B datacenter preset with sequence packing.",
+                round_mib_to_gib(max_vram_mib)
+            ),
+        };
+    }
+    if max_vram_mib >= WORKSTATION_VRAM_MIB {
+        return ProfileRecommendation {
+            profile: DistillProfile::Workstation,
+            reason: format!(
+                "Detected {} GiB ROCm GPU — selects 4B workstation preset with sequence packing.",
+                round_mib_to_gib(max_vram_mib)
+            ),
+        };
+    }
+    ProfileRecommendation {
+        profile: DistillProfile::Edge,
+        reason: format!(
+            "Detected {} GiB ROCm GPU — conservative 8–12 GB preset with reference-free ORPO.",
+            round_mib_to_gib(max_vram_mib)
+        ),
+    }
+}
+
+/// Deterministically choose the best built-in [`DistillProfile`] from a [`PreflightReport`].
+#[must_use]
+pub fn recommend_profile_from_preflight(preflight: &PreflightReport) -> ProfileRecommendation {
+    if preflight.os == "macos" && preflight.arch == "aarch64" {
+        if let Some(total_mib) = preflight.mem_total_mib
+            && total_mib >= APPLE_PRO_UNIFIED_MIB
+        {
+            return ProfileRecommendation {
+                profile: DistillProfile::AppleSiliconPro,
+                reason: format!(
+                    "Apple Silicon with {} GiB unified memory — selects MLX 8B Pro/Max preset.",
+                    round_mib_to_gib(total_mib)
+                ),
+            };
+        }
+        return ProfileRecommendation {
+            profile: DistillProfile::AppleSilicon,
+            reason: "Apple Silicon detected — selects MLX SFT-only recipe automatically."
+                .to_string(),
+        };
+    }
+
+    if preflight.jetson_tegra {
+        if let Some(total_mib) = preflight.mem_total_mib
+            && total_mib >= JETSON_WORKSTATION_MIB
+        {
+            return ProfileRecommendation {
+                profile: DistillProfile::Workstation,
+                reason: format!(
+                    "High-memory NVIDIA Jetson ({} GiB unified) — selects 4B SFT+DPO workstation preset.",
+                    round_mib_to_gib(total_mib)
+                ),
+            };
+        }
+        return ProfileRecommendation {
+            profile: DistillProfile::Edge,
+            reason: "NVIDIA Jetson detected — bounded 1h wall limit, reference-free ORPO, and Q4_K_M export."
+                .to_string(),
+        };
+    }
+
+    let max_vram_mib = preflight
+        .gpus
+        .iter()
+        .filter_map(|gpu| gpu.vram_total_mib)
+        .max()
+        .unwrap_or(0);
+    let is_rocm_host = preflight.worker_deps.rocm_available
+        || preflight.worker_deps.accelerator_backend.as_deref() == Some("rocm")
+        || preflight.gpus.iter().any(|g| is_amd_rocm_gpu_name(&g.name));
+    if is_rocm_host {
+        return recommend_rocm_profile(preflight, max_vram_mib);
+    }
+
+    if !preflight.gpus.is_empty() {
+        if max_vram_mib >= DATACENTER_VRAM_MIB {
+            return ProfileRecommendation {
+                profile: DistillProfile::Datacenter,
+                reason: format!(
+                    "Detected {} GiB GPU — selects 8B datacenter preset with 4096 context and packing.",
+                    round_mib_to_gib(max_vram_mib)
+                ),
+            };
+        }
+        if max_vram_mib >= WORKSTATION_VRAM_MIB {
+            return ProfileRecommendation {
+                profile: DistillProfile::Workstation,
+                reason: format!(
+                    "Detected {} GiB GPU — 2h wall cap, full SFT+DPO, and sequence packing.",
+                    round_mib_to_gib(max_vram_mib)
+                ),
+            };
+        }
+        return ProfileRecommendation {
+            profile: DistillProfile::Edge,
+            reason: "Conservative 8–12 GB GPU defaults with 1h wall cap and reference-free ORPO."
+                .to_string(),
+        };
+    }
+
+    if preflight.worker_deps.cuda_available || preflight.worker_deps.xpu_available {
+        return ProfileRecommendation {
+            profile: DistillProfile::Edge,
+            reason: "PyTorch GPU accelerator detected — conservative 8–12 GB defaults.".to_string(),
+        };
+    }
+
+    ProfileRecommendation {
+        profile: DistillProfile::CpuSmoke,
+        reason:
+            "No AI GPU detected — selects CPU-only 0.5B smoke profile with opt-in CPU fallback."
+                .to_string(),
+    }
+}
+
+/// Probe local host hardware and return the recommended built-in profile.
+///
+/// When `nvidia-smi`, `rocm-smi`, and Apple Silicon probes find no GPU devices, optionally
+/// queries `worker_python` (`probe_worker_deps`) so Intel XPU or driverless `PyTorch` backends
+/// resolve to `Edge`/`ApuRocm` instead of falling back to `CpuSmoke`.
+#[must_use]
+pub fn recommend_host_profile_with_python(worker_python: Option<&Path>) -> ProfileRecommendation {
+    let (mem_total_mib, mem_available_mib, swap_free_mib) = probe_host_memory_mib();
+    let jetson_tegra = Path::new("/etc/nv_tegra_release").is_file()
+        || fs::read_to_string("/proc/device-tree/compatible")
+            .is_ok_and(|c| c.contains("nvidia,tegra"));
+    let apple_silicon = std::env::consts::OS == "macos" && std::env::consts::ARCH == "aarch64";
+    let mut gpus = probe_nvidia_gpus(jetson_tegra, mem_total_mib, mem_available_mib);
+    if gpus.is_empty() {
+        gpus = probe_rocm_gpus();
+    }
+    if gpus.is_empty() {
+        gpus = probe_apple_silicon_gpus(mem_total_mib);
+    }
+    let worker_deps = if gpus.is_empty() && !jetson_tegra && !apple_silicon {
+        worker_python.map_or_else(WorkerDepsProbe::default, |py| {
+            let resolved_py = resolve_effective_worker_python(py).display().to_string();
+            probe_worker_deps(&resolved_py, false)
+        })
+    } else {
+        WorkerDepsProbe::default()
+    };
+    let report = PreflightReport {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        mem_total_mib,
+        mem_available_mib,
+        swap_free_mib,
+        jetson_tegra,
+        board_power_mw: None,
+        max_temp_celsius: None,
+        free_disk_mib: None,
+        gpus,
+        mesh_llm_version: None,
+        jq_version: None,
+        skippy_quantize_found: false,
+        llama_quantize_found: false,
+        worker_python_version: None,
+        mlx_lm_found: worker_deps.mlx_lm_found,
+        resolved_mesh_llm_bin: String::new(),
+        worker_deps,
+    };
+    recommend_profile_from_preflight(&report)
+}
+
+/// Probe local host hardware using the default worker Python fallback and return the recommended profile.
+#[must_use]
+pub fn recommend_host_profile() -> ProfileRecommendation {
+    recommend_host_profile_with_python(Some(Path::new(crate::cli::DEFAULT_WORKER_PYTHON)))
+}
+
+/// Resolve a profile identifier against [`ProfileStore`], expanding `"auto"` to the
+/// hardware-recommended built-in profile using `worker_python` for XPU/PyTorch fallback detection
+/// (while preserving any user override saved for that built-in profile).
+///
+/// # Errors
+///
+/// Returns [`ProfileError`] if the profile does not exist or `profiles.json` cannot be read.
+pub fn resolve_profile_config_with_python(
+    jobs_dir: &Path,
+    worker_python: Option<&Path>,
+    raw_id: &str,
+) -> Result<DistillProfileConfig, ProfileError> {
+    let store = ProfileStore::for_jobs_dir(jobs_dir);
+    if raw_id.trim().eq_ignore_ascii_case("auto") {
+        let rec = recommend_host_profile_with_python(worker_python);
+        return store.get(rec.profile.as_str());
+    }
+    store.get(raw_id)
+}
+
+/// Resolve a profile identifier against [`ProfileStore`], expanding `"auto"` to the
+/// hardware-recommended built-in profile (while preserving any user override saved for it).
+///
+/// # Errors
+///
+/// Returns [`ProfileError`] if the profile does not exist or `profiles.json` cannot be read.
+pub fn resolve_profile_config(
+    jobs_dir: &Path,
+    raw_id: &str,
+) -> Result<DistillProfileConfig, ProfileError> {
+    resolve_profile_config_with_python(
+        jobs_dir,
+        Some(Path::new(crate::cli::DEFAULT_WORKER_PYTHON)),
+        raw_id,
+    )
+}
+
 /// Probe host RAM, swap, GPU/Jetson/Apple Silicon topology, INA3221 power telemetry, and required CLI tools.
 #[must_use]
 pub fn run_preflight(mesh_llm_bin: &str, worker_python: &str) -> PreflightReport {
@@ -1318,5 +1587,114 @@ mod tests {
             "xpu"
         );
         assert_eq!(resolve_accelerator_backend(&base, false), "cpu");
+    }
+
+    fn test_preflight_report() -> PreflightReport {
+        PreflightReport {
+            os: "linux".to_string(),
+            arch: "x86_64".to_string(),
+            mem_total_mib: Some(32_768),
+            mem_available_mib: Some(16_384),
+            swap_free_mib: Some(4_096),
+            jetson_tegra: false,
+            board_power_mw: None,
+            max_temp_celsius: None,
+            free_disk_mib: Some(50_000),
+            gpus: Vec::new(),
+            mesh_llm_version: None,
+            jq_version: None,
+            skippy_quantize_found: false,
+            llama_quantize_found: false,
+            worker_python_version: None,
+            mlx_lm_found: false,
+            resolved_mesh_llm_bin: String::new(),
+            worker_deps: WorkerDepsProbe::default(),
+        }
+    }
+
+    #[test]
+    fn recommend_profile_from_preflight_covers_all_seven_hardware_tiers() {
+        let base_report = test_preflight_report();
+        assert_eq!(
+            recommend_profile_from_preflight(&base_report).profile,
+            DistillProfile::CpuSmoke
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                jetson_tegra: true,
+                mem_total_mib: Some(7_620),
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::Edge
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                jetson_tegra: true,
+                mem_total_mib: Some(64_000),
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::Workstation
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                gpus: vec![GpuDeviceInfo {
+                    name: "AMD Radeon 780M Graphics".to_string(),
+                    vram_total_mib: Some(4_096),
+                    vram_free_mib: Some(3_200),
+                    unified_memory: true,
+                }],
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::ApuRocm
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                gpus: vec![GpuDeviceInfo {
+                    name: "Tesla T4".to_string(),
+                    vram_total_mib: Some(15_360),
+                    vram_free_mib: Some(14_900),
+                    unified_memory: false,
+                }],
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::Workstation
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                gpus: vec![GpuDeviceInfo {
+                    name: "NVIDIA A100-SXM4-40GB".to_string(),
+                    vram_total_mib: Some(40_960),
+                    vram_free_mib: Some(40_000),
+                    unified_memory: false,
+                }],
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::Datacenter
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                os: "macos".to_string(),
+                arch: "aarch64".to_string(),
+                mem_total_mib: Some(16_384),
+                ..base_report.clone()
+            })
+            .profile,
+            DistillProfile::AppleSilicon
+        );
+        assert_eq!(
+            recommend_profile_from_preflight(&PreflightReport {
+                os: "macos".to_string(),
+                arch: "aarch64".to_string(),
+                mem_total_mib: Some(65_536),
+                ..base_report
+            })
+            .profile,
+            DistillProfile::AppleSiliconPro
+        );
     }
 }

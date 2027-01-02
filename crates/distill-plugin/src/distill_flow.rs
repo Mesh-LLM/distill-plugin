@@ -130,6 +130,8 @@ pub struct DistillOptions {
     pub checkpoint_interval_steps: Option<u32>,
     /// Optional per-job wall-time ceiling in seconds.
     pub max_wall_secs: Option<u64>,
+    /// Optional target GGUF quantization preset (e.g., `"Q4_K_M"`, `"Q5_K_M"`, `"Q6_K"`).
+    pub quant_type: Option<String>,
     /// Optional SPDX license or provenance declaration for `bundle-manifest.json`.
     pub license: Option<String>,
     /// Enable TRL sequence packing in SFT (`packing=True`).
@@ -274,6 +276,14 @@ fn build_job_spec(
     spec.lora_alpha = opts.lora_alpha;
     spec.checkpoint_interval_steps = opts.checkpoint_interval_steps;
     spec.max_wall_secs = opts.max_wall_secs;
+    if let Some(quant) = opts
+        .quant_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        spec.quant_type = quant.to_string();
+    }
     spec.license = opts
         .license
         .as_deref()
