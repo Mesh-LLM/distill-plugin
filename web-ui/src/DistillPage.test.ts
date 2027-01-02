@@ -302,15 +302,25 @@ describe("DistillPage", () => {
     const autoRadio = screen.getByRole("radio", { name: /Auto \(Hardware-Detected\)/ });
     expect(autoRadio).toHaveAttribute("aria-checked", "true");
 
-    // Search narrows the scrollable list cleanly even with 7+ profiles.
+    // Search narrows the scrollable list cleanly even with 7+ profiles and keeps a valid tab stop.
     await fireEvent.input(screen.getByLabelText("Filter hardware profiles"), {
       target: { value: "8700g" },
     });
-    expect(screen.getByRole("radio", { name: /AMD APU \/ ROCm/ })).toBeInTheDocument();
+    const apuRadio = screen.getByRole("radio", { name: /AMD APU \/ ROCm/ });
+    expect(apuRadio).toBeInTheDocument();
+    expect(apuRadio).toHaveAttribute("tabindex", "0");
     expect(screen.queryByRole("radio", { name: /Datacenter/ })).not.toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText("Filter hardware profiles"), {
       target: { value: "" },
     });
+
+    // Pressing Escape closes the browser and restores focus to the Browse Profiles trigger.
+    const browseBtn = screen.getByRole("button", { name: "Hide Profiles" });
+    await fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Hardware training profile" }), {
+      key: "Escape",
+    });
+    expect(document.activeElement).toBe(browseBtn);
+    await fireEvent.click(browseBtn);
 
     // Low-level parameters are tucked behind Customize parameters in Simple mode.
     const quickDistill = screen.getByRole("region", { name: "One-shot distillation wizard" });

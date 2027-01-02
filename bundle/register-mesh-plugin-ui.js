@@ -2562,10 +2562,34 @@ function ih(e) {
 function ah(e) {
 	return e === "" ? null : +e;
 }
+// node_modules/svelte/src/internal/client/dom/elements/bindings/this.js
+function oh(e, t) {
+	return e === t || e?.[O] === t;
+}
+function sh(e = pt(), t, n, r) {
+	var i = lt.r, a = il;
+	return rs(() => {
+		var o, s;
+		return is(() => {
+			o = s, s = r?.() || [], hd(() => {
+				oh(n(...s), e) || (t(e, ...s), o && oh(n(...o), e) && t(null, ...o));
+			});
+		}), () => {
+			let r = a;
+			for (; r !== i && r.parent !== null && r.parent.f & 33554432;) r = r.parent;
+			let o = () => {
+				s && oh(n(...s), e) && t(null, ...s);
+			}, c = r.teardown;
+			r.teardown = () => {
+				o(), c?.();
+			};
+		};
+	}), e;
+}
 // node_modules/svelte/src/internal/client/reactivity/store.js
-var oh = !1;
+var ch = !1;
 // node_modules/svelte/src/internal/client/reactivity/props.js
-function sh(e, t, n, r) {
+function lh(e, t, n, r) {
 	var i = !!(n & 8), o = !!(n & 16), s = r, c = !0, l = void 0, u = () => o ? (l ??= /* @__PURE__ */ _t(r), W(l)) : (c && (c = !1, s = o ? hd(r) : r), s);
 	let d;
 	if (i) {
@@ -2574,11 +2598,11 @@ function sh(e, t, n, r) {
 	}
 	var p, m = !1;
 	i ? [p, m] = function(e) {
-		var t = oh;
+		var t = ch;
 		try {
-			return oh = !1, [e(), oh];
+			return ch = !1, [e(), ch];
 		} finally {
-			oh = t;
+			ch = t;
 		}
 	}(() => e[t]) : p = e[t], p === void 0 && r !== void 0 && (p = u(), d && (function(e) {
 		throw Error("https://svelte.dev/e/props_invalid_value");
@@ -2606,7 +2630,7 @@ function sh(e, t, n, r) {
 	});
 }
 // node_modules/svelte/src/index-client.js
-function ch(e) {
+function uh(e) {
 	lt === null && (
 	// node_modules/svelte/src/internal/shared/errors.js
 	function(e) {
@@ -2625,20 +2649,20 @@ function ch(e) {
 	}
 })(), typeof window < "u" && ((globalThis.__svelte ??= {}).v ??= /* @__PURE__ */ new Set()).add("5");
 // src/lib/payloads.ts
-function lh(e) {
+function dh(e) {
 	return e.split(/\r?\n|,/).map((e) => e.trim()).filter((e) => e.length > 0);
 }
-function uh(e, t, n) {
+function fh(e, t, n) {
 	let r = String(e ?? "").trim();
 	if (r.length === 0) return;
 	let i = Number(r);
 	if (!Number.isInteger(i) || i < 1 || n !== void 0 && i > n) throw Error(n === void 0 ? `${t} must be a positive integer.` : `${t} must be an integer between 1 and ${n}.`);
 	return i;
 }
-function dh(e) {
+function ph(e) {
 	let t = e.baseReportPath.trim(), n = e.tunedReportPath.trim();
 	if (!t || !n) throw Error("Both base and tuned evaluation report paths are required.");
-	let r = uh(e.minSliceCount, "Min slice count");
+	let r = fh(e.minSliceCount, "Min slice count");
 	return {
 		base_report_path: t,
 		tuned_report_path: n,
@@ -2646,7 +2670,7 @@ function dh(e) {
 	};
 }
 // src/lib/api.ts
-async function fh(e, t, n = {}, r) {
+async function mh(e, t, n = {}, r) {
 	return await e.network.json(`tools/${t}`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
@@ -2654,10 +2678,10 @@ async function fh(e, t, n = {}, r) {
 		signal: r
 	});
 }
-function ph(e) {
+function hh(e) {
 	throw Error(`Unhandled JobPhase: ${String(e)}`);
 }
-function mh(e) {
+function gh(e) {
 	switch (e) {
 		case "planned": return "Planned";
 		case "running_sft": return "Running SFT";
@@ -2669,10 +2693,10 @@ function mh(e) {
 		case "cancelled": return "Cancelled";
 		case "rejected_by_gate": return "Rejected by Gate";
 		case "failed": return "Failed";
-		default: return ph(e);
+		default: return hh(e);
 	}
 }
-function hh(e) {
+function _h(e) {
 	switch (e) {
 		case "succeeded": return "good";
 		case "running_sft":
@@ -2684,30 +2708,30 @@ function hh(e) {
 		case "cancelled":
 		case "rejected_by_gate": return "bad";
 		case "planned": return "neutral";
-		default: return ph(e);
+		default: return hh(e);
 	}
 }
-function gh(e) {
+function eg(e) {
 	return e === "planned" || e === "preempted";
 }
-function _h(e) {
+function tg(e) {
 	return e === "planned" || e === "preempted" || e === "running_sft" || e === "running_dpo" || e === "exporting_gguf" || e === "evaluating_gate";
 }
-function eg(e) {
+function ng(e) {
 	return e === "succeeded";
 }
-function tg(e) {
+function rg(e) {
 	return e === "planned" || e === "preempted" || e === "succeeded" || e === "cancelled" || e === "rejected_by_gate" || e === "failed";
 }
-function ng(e) {
+function ig(e) {
 	return e.recipe ? e.recipe : e.train_dpo_path ? "sft-dpo-lora" : "sft-lora";
 }
-function rg(e) {
+function ag(e) {
 	if (!e?.total || e.total <= 0) return null;
 	let t = e.completed ?? 0;
 	return Math.min(100, Math.max(0, Math.round(t / e.total * 100)));
 }
-function ig(e) {
+function og(e) {
 	let t = e.observation_state;
 	return t.startsWith("not_granted") ? {
 		pillLabel: "Observation Off",
@@ -2741,7 +2765,7 @@ function ig(e) {
 		shortState: t
 	};
 }
-function ag(e) {
+function sg(e) {
 	if (e == null || !Number.isFinite(e) || e < 0) return "—";
 	if (e < 1024) return `${e} B`;
 	let t = [
@@ -2753,18 +2777,18 @@ function ag(e) {
 	for (; n >= 1024 && r < t.length - 1;) n /= 1024, r += 1;
 	return `${n >= 10 ? n.toFixed(1) : n.toFixed(2)} ${t[r]}`;
 }
-function og(e) {
+function cg(e) {
 	return e == null || !Number.isFinite(e) || e < 0 ? "—" : e >= 1024 ? `${(e / 1024).toFixed(1)} GiB` : `${Math.round(e)} MiB`;
 }
-function sg(e) {
+function lg(e) {
 	if (e == null || !Number.isFinite(e) || e <= 0) return "—";
 	let t = /* @__PURE__ */ new Date(e * 1e3);
 	return Number.isNaN(t.getTime()) ? "—" : t.toISOString().replace("T", " ").slice(0, 16) + "Z";
 }
-function cg(e, t = "") {
+function ug(e, t = "") {
 	return Number.isFinite(e) ? `${e > 0 ? "+" : ""}${e.toFixed(1)}${t}` : "—";
 }
-function lg(e) {
+function dg(e) {
 	let t = [], n = /\b['"]?loss['"]?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/i;
 	for (let r of e) {
 		let e = n.exec(r);
@@ -2774,11 +2798,11 @@ function lg(e) {
 	}
 	return t;
 }
-function ug(e) {
+function fg(e) {
 	return e instanceof Error ? e.message : String(e);
 }
 // src/lib/profiles.ts
-var dg = [
+var pg = [
 	"Qwen/Qwen3-1.7B",
 	"Qwen/Qwen3-4B",
 	"Qwen/Qwen3-8B",
@@ -2786,13 +2810,13 @@ var dg = [
 	"Qwen/Qwen2.5-0.5B-Instruct",
 	"Qwen/Qwen2.5-3B-Instruct",
 	"meta-llama/Llama-3.2-3B-Instruct"
-], fg = [
+], mg = [
 	"Q4_K_M",
 	"Q5_K_M",
 	"Q6_K",
 	"Q8_0",
 	"BF16"
-], pg = [
+], hg = [
 	{
 		id: "edge",
 		label: "Edge / 8–12 GB GPU",
@@ -2941,26 +2965,26 @@ var dg = [
 		allow_cpu_fallback: !0
 	}
 ];
-function mg(e, t) {
-	return e.find((e) => e.id === t) ?? pg.find((e) => e.id === t) ?? e[0] ?? pg[0];
+function gg(e, t) {
+	return e.find((e) => e.id === t) ?? hg.find((e) => e.id === t) ?? e[0] ?? hg[0];
 }
-function hg(e) {
+function _g(e) {
 	if (!e.builtin) return !1;
-	let t = pg.find((t) => t.id === e.id);
+	let t = hg.find((t) => t.id === e.id);
 	return t ? e.label !== t.label || e.hardware_hint !== t.hardware_hint || e.base_model !== t.base_model || e.recipe !== t.recipe || e.secret_policy !== t.secret_policy || e.recover_verified_drafts !== t.recover_verified_drafts || e.min_examples !== t.min_examples || e.max_seq_len !== t.max_seq_len || e.lora_r !== t.lora_r || e.lora_alpha !== t.lora_alpha || e.checkpoint_interval_steps !== t.checkpoint_interval_steps || e.max_wall_secs !== t.max_wall_secs || e.export_gguf !== t.export_gguf || e.quant_type !== t.quant_type || !!e.packing !== t.packing || !!e.use_liger_kernel !== t.use_liger_kernel || !!e.allow_cpu_fallback !== t.allow_cpu_fallback : !1;
 }
-function gg(e) {
+function e_(e) {
 	if (e == null || !Number.isFinite(e) || e <= 0) return "—";
 	let t = Math.round(e / 60), n = Math.floor(t / 60), r = t % 60;
 	return n === 0 ? `${t}m` : r === 0 ? `${n}h` : `${n}h ${r}m`;
 }
-function _g(e) {
-	let t = e.base_model.split("/").pop() ?? e.base_model, n = e.recipe === "sft-dpo-lora" ? "SFT+DPO" : e.recipe === "orpo-lora" ? "ORPO" : "SFT only", r = gg(e.max_wall_secs), i = [];
+function t_(e) {
+	let t = e.base_model.split("/").pop() ?? e.base_model, n = e.recipe === "sft-dpo-lora" ? "SFT+DPO" : e.recipe === "orpo-lora" ? "ORPO" : "SFT only", r = e_(e.max_wall_secs), i = [];
 	e.packing && i.push("packing"), e.use_liger_kernel && i.push("Liger"), e.allow_cpu_fallback && i.push("CPU fallback");
 	let a = i.length > 0 ? ` · ${i.join(", ")}` : "";
 	return `${t} · ${n} · ${r} cap · ${e.quant_type}${a}`;
 }
-var e_ = 36e3, t_ = 36e3, n_ = 38e3, r_ = 15e3, i_ = [
+var n_ = 36e3, r_ = 36e3, i_ = 38e3, a_ = 15e3, o_ = [
 	"780m",
 	"890m",
 	"8060s",
@@ -2971,19 +2995,19 @@ var e_ = 36e3, t_ = 36e3, n_ = 38e3, r_ = 15e3, i_ = [
 	"rembrandt",
 	"van gogh"
 ];
-function a_(e) {
+function s_(e) {
 	return Math.floor((e + 512) / 1024);
 }
-function o_(e) {
+function c_(e) {
 	if (!e) return {
 		profile: "edge",
 		reason: "Safe default for 8–12 GB GPUs until hardware probe completes."
 	};
 	if (e?.os === "macos" && e?.arch === "aarch64") {
 		let t = e.mem_total_mib ?? 0;
-		return t >= e_ ? {
+		return t >= n_ ? {
 			profile: "apple-silicon-pro",
-			reason: `Apple Silicon with ${a_(t)} GiB unified memory — selects MLX 8B Pro/Max preset.`
+			reason: `Apple Silicon with ${s_(t)} GiB unified memory — selects MLX 8B Pro/Max preset.`
 		} : {
 			profile: "apple-silicon",
 			reason: "Apple Silicon detected — selects MLX SFT-only recipe automatically."
@@ -2991,9 +3015,9 @@ function o_(e) {
 	}
 	if (e.jetson_tegra) {
 		let t = e.mem_total_mib ?? 0;
-		return t >= t_ ? {
+		return t >= r_ ? {
 			profile: "workstation",
-			reason: `High-memory NVIDIA Jetson (${a_(t)} GiB unified) — selects 4B SFT+DPO workstation preset.`
+			reason: `High-memory NVIDIA Jetson (${s_(t)} GiB unified) — selects 4B SFT+DPO workstation preset.`
 		} : {
 			profile: "edge",
 			reason: "NVIDIA Jetson detected — bounded 1h wall limit, reference-free ORPO, and Q4_K_M export."
@@ -3005,25 +3029,25 @@ function o_(e) {
 		return t.includes("amd") || t.includes("radeon") || t.includes("instinct");
 	}(e.name)) ? e.gpus.some((e) => e.unified_memory || function(e) {
 		let t = e.toLowerCase();
-		return i_.some((e) => t.includes(e));
+		return o_.some((e) => t.includes(e));
 	}(e.name)) || t === 0 ? {
 		profile: "apu-rocm",
 		reason: "AMD APU / ROCm unified memory detected — selects 1.7B reference-free ORPO preset."
-	} : t >= n_ ? {
+	} : t >= i_ ? {
 		profile: "datacenter",
-		reason: `Detected ${a_(t)} GiB ROCm GPU — selects 8B datacenter preset with sequence packing.`
-	} : t >= r_ ? {
+		reason: `Detected ${s_(t)} GiB ROCm GPU — selects 8B datacenter preset with sequence packing.`
+	} : t >= a_ ? {
 		profile: "workstation",
-		reason: `Detected ${a_(t)} GiB ROCm GPU — selects 4B workstation preset with sequence packing.`
+		reason: `Detected ${s_(t)} GiB ROCm GPU — selects 4B workstation preset with sequence packing.`
 	} : {
 		profile: "edge",
-		reason: `Detected ${a_(t)} GiB ROCm GPU — conservative 8–12 GB preset with reference-free ORPO.`
-	} : e.gpus.length > 0 ? t >= n_ ? {
+		reason: `Detected ${s_(t)} GiB ROCm GPU — conservative 8–12 GB preset with reference-free ORPO.`
+	} : e.gpus.length > 0 ? t >= i_ ? {
 		profile: "datacenter",
-		reason: `Detected ${a_(t)} GiB GPU — selects 8B datacenter preset with 4096 context and packing.`
-	} : t >= r_ ? {
+		reason: `Detected ${s_(t)} GiB GPU — selects 8B datacenter preset with 4096 context and packing.`
+	} : t >= a_ ? {
 		profile: "workstation",
-		reason: `Detected ${a_(t)} GiB GPU — 2h wall cap, full SFT+DPO, and sequence packing.`
+		reason: `Detected ${s_(t)} GiB GPU — 2h wall cap, full SFT+DPO, and sequence packing.`
 	} : {
 		profile: "edge",
 		reason: "Conservative 8–12 GB GPU defaults with 1h wall cap and reference-free ORPO."
@@ -3035,14 +3059,14 @@ function o_(e) {
 		reason: "No AI GPU detected — selects CPU-only 0.5B smoke profile with opt-in CPU fallback."
 	};
 }
-var s_ = "mesh-distill.ui-mode";
-function c_(e) {
+var l_ = "mesh-distill.ui-mode";
+function u_(e) {
 	if (!e) return "—";
 	let t = e.split(/[\\/]/).filter(Boolean);
 	return t[t.length - 1] ?? e;
 }
 // src/lib/theme.ts
-function l_(e) {
+function d_(e) {
 	let t = e.tokens, n = {
 		"--md-bg": `var(--color-background, ${t.background || "#0f1115"})`,
 		"--md-fg": `var(--color-foreground, ${t.foreground || "#eef2f6"})`,
@@ -3062,80 +3086,80 @@ function l_(e) {
 	return Object.entries(n).map(([e, t]) => `${e}: ${t}`).join("; ");
 }
 // src/components/CaptureAndPlanTab.svelte
-var u_ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\">Benchmark tasks JSONL path <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-17jdxoj\"/></label>"), d_ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\">Holdout tasks JSONL path (optional, blocks eval leakage) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-17jdxoj\"/></label>"), f_ = /* @__PURE__ */ n("<div class=\"span-2 svelte-17jdxoj\"><dt class=\"svelte-17jdxoj\">Time range</dt> <dd class=\"svelte-17jdxoj\"> </dd></div>"), p_ = /* @__PURE__ */ n("<dl class=\"inspect-grid svelte-17jdxoj\"><div><dt class=\"svelte-17jdxoj\">Lines (valid / total)</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <div><dt class=\"svelte-17jdxoj\">Synthesized / Multi-draft</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <div><dt class=\"svelte-17jdxoj\">Turns with secrets</dt> <dd> </dd></div> <div><dt class=\"svelte-17jdxoj\">File size</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <!></dl>"), m_ = /* @__PURE__ */ n("<option></option>"), h_ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\"> <input class=\"svelte-17jdxoj\"/></label>"), g_ = /* @__PURE__ */ n("<div class=\"two-col svelte-17jdxoj\"><section class=\"panel svelte-17jdxoj\" aria-label=\"Inspect and prepare captures\"><h3 class=\"svelte-17jdxoj\">Inspect &amp; Prepare Captures</h3> <div class=\"form svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Capture JSONL path <input placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-17jdxoj\"/></label> <label class=\"svelte-17jdxoj\">Verification mode <select class=\"svelte-17jdxoj\"><option>Open-traffic (infer schema + optional holdout)</option><option>Benchmark suite (grade against tasks.jsonl)</option></select></label> <!> <div class=\"field-row svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Dataset output directory <input class=\"svelte-17jdxoj\"/></label> <label class=\"svelte-17jdxoj\">Secret policy <select class=\"svelte-17jdxoj\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label></div> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Recover verified worker drafts and strip markdown fences</span></label> <div class=\"row-actions svelte-17jdxoj\"><button type=\"button\" class=\"btn svelte-17jdxoj\">Inspect</button> <button type=\"button\" class=\"btn primary svelte-17jdxoj\">Prepare Dataset</button></div> <!></div></section> <section class=\"panel svelte-17jdxoj\" aria-label=\"Plan new distillation job\"><h3 class=\"svelte-17jdxoj\">Plan New Distillation Job</h3> <div class=\"form svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Base model <input list=\"md-plan-models\" class=\"svelte-17jdxoj\"/></label> <datalist id=\"md-plan-models\"></datalist> <label class=\"svelte-17jdxoj\">Recipe <select class=\"svelte-17jdxoj\"><option>sft-dpo-lora (QLoRA SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (QLoRA SFT only)</option></select></label> <label class=\"svelte-17jdxoj\">SFT JSONL path <input class=\"svelte-17jdxoj\"/></label> <!> <label class=\"svelte-17jdxoj\">Output directory <input class=\"svelte-17jdxoj\"/></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Enable TRL sequence packing (faster SFT on short examples)</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Allow CPU-only LoRA fallback when no GPU is detected</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Export &amp; quantize GGUF after training</span></label> <div class=\"row-actions svelte-17jdxoj\"><button type=\"button\" class=\"btn primary svelte-17jdxoj\">Plan Job</button></div></div></section></div>"), __ = {
+var f_ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\">Benchmark tasks JSONL path <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-17jdxoj\"/></label>"), p_ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\">Holdout tasks JSONL path (optional, blocks eval leakage) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-17jdxoj\"/></label>"), m_ = /* @__PURE__ */ n("<div class=\"span-2 svelte-17jdxoj\"><dt class=\"svelte-17jdxoj\">Time range</dt> <dd class=\"svelte-17jdxoj\"> </dd></div>"), h_ = /* @__PURE__ */ n("<dl class=\"inspect-grid svelte-17jdxoj\"><div><dt class=\"svelte-17jdxoj\">Lines (valid / total)</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <div><dt class=\"svelte-17jdxoj\">Synthesized / Multi-draft</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <div><dt class=\"svelte-17jdxoj\">Turns with secrets</dt> <dd> </dd></div> <div><dt class=\"svelte-17jdxoj\">File size</dt> <dd class=\"svelte-17jdxoj\"> </dd></div> <!></dl>"), g_ = /* @__PURE__ */ n("<option></option>"), __ = /* @__PURE__ */ n("<label class=\"svelte-17jdxoj\"> <input class=\"svelte-17jdxoj\"/></label>"), e1 = /* @__PURE__ */ n("<div class=\"two-col svelte-17jdxoj\"><section class=\"panel svelte-17jdxoj\" aria-label=\"Inspect and prepare captures\"><h3 class=\"svelte-17jdxoj\">Inspect &amp; Prepare Captures</h3> <div class=\"form svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Capture JSONL path <input placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-17jdxoj\"/></label> <label class=\"svelte-17jdxoj\">Verification mode <select class=\"svelte-17jdxoj\"><option>Open-traffic (infer schema + optional holdout)</option><option>Benchmark suite (grade against tasks.jsonl)</option></select></label> <!> <div class=\"field-row svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Dataset output directory <input class=\"svelte-17jdxoj\"/></label> <label class=\"svelte-17jdxoj\">Secret policy <select class=\"svelte-17jdxoj\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label></div> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Recover verified worker drafts and strip markdown fences</span></label> <div class=\"row-actions svelte-17jdxoj\"><button type=\"button\" class=\"btn svelte-17jdxoj\">Inspect</button> <button type=\"button\" class=\"btn primary svelte-17jdxoj\">Prepare Dataset</button></div> <!></div></section> <section class=\"panel svelte-17jdxoj\" aria-label=\"Plan new distillation job\"><h3 class=\"svelte-17jdxoj\">Plan New Distillation Job</h3> <div class=\"form svelte-17jdxoj\"><label class=\"svelte-17jdxoj\">Base model <input list=\"md-plan-models\" class=\"svelte-17jdxoj\"/></label> <datalist id=\"md-plan-models\"></datalist> <label class=\"svelte-17jdxoj\">Recipe <select class=\"svelte-17jdxoj\"><option>sft-dpo-lora (QLoRA SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (QLoRA SFT only)</option></select></label> <label class=\"svelte-17jdxoj\">SFT JSONL path <input class=\"svelte-17jdxoj\"/></label> <!> <label class=\"svelte-17jdxoj\">Output directory <input class=\"svelte-17jdxoj\"/></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Enable TRL sequence packing (faster SFT on short examples)</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Allow CPU-only LoRA fallback when no GPU is detected</span></label> <label class=\"chk svelte-17jdxoj\"><input type=\"checkbox\" class=\"svelte-17jdxoj\"/> <span>Export &amp; quantize GGUF after training</span></label> <div class=\"row-actions svelte-17jdxoj\"><button type=\"button\" class=\"btn primary svelte-17jdxoj\">Plan Job</button></div></div></section></div>"), t1 = {
 	hash: "svelte-17jdxoj",
 	code: ".two-col.svelte-17jdxoj {display:grid;gap:14px;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));}.panel.svelte-17jdxoj {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel.svelte-17jdxoj h3:where(.svelte-17jdxoj) {font-size:1rem;margin:0;}.form.svelte-17jdxoj {display:grid;gap:10px;}.field-row.svelte-17jdxoj {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));}.form.svelte-17jdxoj label:where(.svelte-17jdxoj) {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}.form.svelte-17jdxoj label.chk:where(.svelte-17jdxoj) {align-items:center;display:flex;gap:8px;}input.svelte-17jdxoj,\n  select.svelte-17jdxoj {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-17jdxoj:focus-visible,\n  select.svelte-17jdxoj:focus-visible,\n  .btn.svelte-17jdxoj:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-17jdxoj {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-17jdxoj {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-17jdxoj {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-17jdxoj:disabled {cursor:not-allowed;opacity:0.5;}.inspect-grid.svelte-17jdxoj {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:8px 12px;grid-template-columns:repeat(2, minmax(0, 1fr));margin:2px 0 0;padding:10px 12px;}.inspect-grid.svelte-17jdxoj dt:where(.svelte-17jdxoj) {color:var(--md-muted);font-size:0.78rem;}.inspect-grid.svelte-17jdxoj dd:where(.svelte-17jdxoj) {font-size:0.85rem;font-weight:600;margin:2px 0 0;}.span-2.svelte-17jdxoj {grid-column:1 / -1;}.warn-text.svelte-17jdxoj {color:var(--md-warn);}"
 };
 ac(["click"]);
 // src/components/CaptureHygienePanel.svelte
-var e1 = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-5504rd\"> </button>"), t1 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-5504rd\" aria-label=\"Detected capture files for hygiene\"><span class=\"chip-label svelte-5504rd\">Detected:</span> <!></div>"), n1 = /* @__PURE__ */ n("<div class=\"span-2 svelte-5504rd\"><dt class=\"svelte-5504rd\">Timestamp Range</dt> <dd class=\"svelte-5504rd\"> </dd></div>"), r1 = /* @__PURE__ */ n("<span class=\"pill good svelte-5504rd\">Synthesized</span>"), i1 = /* @__PURE__ */ n("<span class=\"pill svelte-5504rd\"> </span>"), a1 = /* @__PURE__ */ n("<span class=\"pill warn svelte-5504rd\">Secret redacted</span>"), o1 = /* @__PURE__ */ n("<p class=\"sample-line svelte-5504rd\"><strong class=\"svelte-5504rd\">Prompt:</strong> </p>"), s1 = /* @__PURE__ */ n("<p class=\"sample-line svelte-5504rd\"><strong class=\"svelte-5504rd\">Response:</strong> </p>"), c1 = /* @__PURE__ */ n("<article class=\"sample-item svelte-5504rd\"><div class=\"sample-meta svelte-5504rd\"><code> </code> <!> <!> <!></div> <!> <!></article>"), l1 = /* @__PURE__ */ n("<div class=\"subcard svelte-5504rd\" aria-label=\"Sample captured turns\"><div class=\"panel-hdr svelte-5504rd\"><h4 class=\"svelte-5504rd\">Sample Captured Turns (Redacted)</h4> <span class=\"muted svelte-5504rd\"> </span></div> <div class=\"sample-list svelte-5504rd\"></div></div>"), u1 = /* @__PURE__ */ n("<dl class=\"metric-grid svelte-5504rd\"><div><dt class=\"svelte-5504rd\">Valid / Total Lines</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Synthesized / Multi-Draft</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Turns With Secrets</dt> <dd> </dd></div> <div><dt class=\"svelte-5504rd\">File Size</dt> <dd class=\"svelte-5504rd\"> </dd></div> <!></dl> <!>", 1), d1 = /* @__PURE__ */ n("<div class=\"subcard svelte-5504rd\" aria-label=\"Capture prune result\"><div class=\"panel-hdr svelte-5504rd\"><h4 class=\"svelte-5504rd\">Prune Summary</h4> <span> </span></div> <dl class=\"metric-grid svelte-5504rd\"><div><dt class=\"svelte-5504rd\">Before → Kept</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Removed (Age)</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Removed (Secrets)</dt> <dd class=\"svelte-5504rd\"> </dd></div></dl></div>"), f1 = /* @__PURE__ */ n("<section class=\"panel svelte-5504rd\" aria-label=\"Capture inspection and retention pruning\"><h3 class=\"svelte-5504rd\">Capture Inspection &amp; Pruning</h3> <p class=\"muted svelte-5504rd\">Inspect MoA capture logs for secret hits and draft density, then atomically prune old or\n    secret-bearing turns (always preview with Dry-Run first).</p> <div class=\"form svelte-5504rd\"><label class=\"svelte-5504rd\">Capture JSONL path <input placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-5504rd\"/></label> <!> <div class=\"field-row svelte-5504rd\"><label class=\"svelte-5504rd\">Max age in days (optional) <input type=\"number\" min=\"1\" placeholder=\"30\" class=\"svelte-5504rd\"/></label></div> <label class=\"chk svelte-5504rd\"><input type=\"checkbox\" class=\"svelte-5504rd\"/> <span>Drop turns matching credential/secret patterns</span></label> <label class=\"chk svelte-5504rd\"><input type=\"checkbox\" class=\"svelte-5504rd\"/> <span>Also treat email addresses as sensitive</span></label> <div class=\"row-actions svelte-5504rd\"><button type=\"button\" class=\"btn svelte-5504rd\">Inspect File</button> <button type=\"button\" class=\"btn svelte-5504rd\">Preview Prune (Dry-Run)</button> <button type=\"button\" class=\"btn primary svelte-5504rd\">Apply Prune</button></div></div> <!> <!></section>"), p1 = {
+var n1 = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-5504rd\"> </button>"), r1 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-5504rd\" aria-label=\"Detected capture files for hygiene\"><span class=\"chip-label svelte-5504rd\">Detected:</span> <!></div>"), i1 = /* @__PURE__ */ n("<div class=\"span-2 svelte-5504rd\"><dt class=\"svelte-5504rd\">Timestamp Range</dt> <dd class=\"svelte-5504rd\"> </dd></div>"), a1 = /* @__PURE__ */ n("<span class=\"pill good svelte-5504rd\">Synthesized</span>"), o1 = /* @__PURE__ */ n("<span class=\"pill svelte-5504rd\"> </span>"), s1 = /* @__PURE__ */ n("<span class=\"pill warn svelte-5504rd\">Secret redacted</span>"), c1 = /* @__PURE__ */ n("<p class=\"sample-line svelte-5504rd\"><strong class=\"svelte-5504rd\">Prompt:</strong> </p>"), l1 = /* @__PURE__ */ n("<p class=\"sample-line svelte-5504rd\"><strong class=\"svelte-5504rd\">Response:</strong> </p>"), u1 = /* @__PURE__ */ n("<article class=\"sample-item svelte-5504rd\"><div class=\"sample-meta svelte-5504rd\"><code> </code> <!> <!> <!></div> <!> <!></article>"), d1 = /* @__PURE__ */ n("<div class=\"subcard svelte-5504rd\" aria-label=\"Sample captured turns\"><div class=\"panel-hdr svelte-5504rd\"><h4 class=\"svelte-5504rd\">Sample Captured Turns (Redacted)</h4> <span class=\"muted svelte-5504rd\"> </span></div> <div class=\"sample-list svelte-5504rd\"></div></div>"), f1 = /* @__PURE__ */ n("<dl class=\"metric-grid svelte-5504rd\"><div><dt class=\"svelte-5504rd\">Valid / Total Lines</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Synthesized / Multi-Draft</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Turns With Secrets</dt> <dd> </dd></div> <div><dt class=\"svelte-5504rd\">File Size</dt> <dd class=\"svelte-5504rd\"> </dd></div> <!></dl> <!>", 1), p1 = /* @__PURE__ */ n("<div class=\"subcard svelte-5504rd\" aria-label=\"Capture prune result\"><div class=\"panel-hdr svelte-5504rd\"><h4 class=\"svelte-5504rd\">Prune Summary</h4> <span> </span></div> <dl class=\"metric-grid svelte-5504rd\"><div><dt class=\"svelte-5504rd\">Before → Kept</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Removed (Age)</dt> <dd class=\"svelte-5504rd\"> </dd></div> <div><dt class=\"svelte-5504rd\">Removed (Secrets)</dt> <dd class=\"svelte-5504rd\"> </dd></div></dl></div>"), m1 = /* @__PURE__ */ n("<section class=\"panel svelte-5504rd\" aria-label=\"Capture inspection and retention pruning\"><h3 class=\"svelte-5504rd\">Capture Inspection &amp; Pruning</h3> <p class=\"muted svelte-5504rd\">Inspect MoA capture logs for secret hits and draft density, then atomically prune old or\n    secret-bearing turns (always preview with Dry-Run first).</p> <div class=\"form svelte-5504rd\"><label class=\"svelte-5504rd\">Capture JSONL path <input placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-5504rd\"/></label> <!> <div class=\"field-row svelte-5504rd\"><label class=\"svelte-5504rd\">Max age in days (optional) <input type=\"number\" min=\"1\" placeholder=\"30\" class=\"svelte-5504rd\"/></label></div> <label class=\"chk svelte-5504rd\"><input type=\"checkbox\" class=\"svelte-5504rd\"/> <span>Drop turns matching credential/secret patterns</span></label> <label class=\"chk svelte-5504rd\"><input type=\"checkbox\" class=\"svelte-5504rd\"/> <span>Also treat email addresses as sensitive</span></label> <div class=\"row-actions svelte-5504rd\"><button type=\"button\" class=\"btn svelte-5504rd\">Inspect File</button> <button type=\"button\" class=\"btn svelte-5504rd\">Preview Prune (Dry-Run)</button> <button type=\"button\" class=\"btn primary svelte-5504rd\">Apply Prune</button></div></div> <!> <!></section>"), h1 = {
 	hash: "svelte-5504rd",
 	code: ".panel.svelte-5504rd {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-5504rd {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.panel.svelte-5504rd h3:where(.svelte-5504rd),\n  .subcard.svelte-5504rd h4:where(.svelte-5504rd) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-5504rd {color:var(--md-muted);font-size:0.85rem;margin:0;}.form.svelte-5504rd {display:grid;gap:10px;}.field-row.svelte-5504rd {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));}label.svelte-5504rd {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}label.chk.svelte-5504rd {align-items:center;display:flex;gap:8px;}input.svelte-5504rd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-5504rd:focus-visible,\n  .btn.svelte-5504rd:focus-visible,\n  .chip.svelte-5504rd:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-5504rd {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-5504rd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-5504rd {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-5504rd:disabled {cursor:not-allowed;opacity:0.5;}.pill.svelte-5504rd {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-5504rd {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-5504rd {border-color:var(--md-warn);color:var(--md-warn);}.subcard.svelte-5504rd {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:10px;padding:12px;}.metric-grid.svelte-5504rd {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:8px 12px;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));margin:0;padding:10px 12px;}.metric-grid.svelte-5504rd dt:where(.svelte-5504rd) {color:var(--md-muted);font-size:0.78rem;}.metric-grid.svelte-5504rd dd:where(.svelte-5504rd) {font-size:0.85rem;font-weight:600;margin:2px 0 0;word-break:break-all;}.span-2.svelte-5504rd {grid-column:1 / -1;}.warn-text.svelte-5504rd {color:var(--md-warn);}.chip-bar.svelte-5504rd {align-items:center;display:flex;flex-wrap:wrap;gap:6px;}.chip-label.svelte-5504rd {color:var(--md-muted);font-size:0.78rem;}.chip.svelte-5504rd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;padding:3px 10px;}.sample-list.svelte-5504rd {display:grid;gap:8px;}.sample-item.svelte-5504rd {background:var(--md-panel-strong);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:4px;padding:8px 10px;}.sample-meta.svelte-5504rd {align-items:center;display:flex;flex-wrap:wrap;gap:6px;font-size:0.78rem;}.sample-line.svelte-5504rd {color:var(--md-muted);font-size:0.85rem;margin:0;word-break:break-word;}.sample-line.svelte-5504rd strong:where(.svelte-5504rd) {color:var(--md-fg);font-weight:600;}"
 };
 ac(["click"]);
 // src/components/DatasetIngestPanel.svelte
-var m1 = /* @__PURE__ */ n("<dl class=\"metric-grid svelte-1awknn6\"><div><dt class=\"svelte-1awknn6\">Kept Train / Val</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div><dt class=\"svelte-1awknn6\">Redacted / Dropped</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div><dt class=\"svelte-1awknn6\">Skipped Invalid</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div class=\"span-2 svelte-1awknn6\"><dt class=\"svelte-1awknn6\">train_sft.jsonl SHA-256</dt> <dd class=\"svelte-1awknn6\"><code> </code></dd></div></dl>"), h1 = /* @__PURE__ */ n("<section class=\"panel svelte-1awknn6\" aria-label=\"Ingest consented dataset\"><h3 class=\"svelte-1awknn6\">Ingest Consented External Dataset</h3> <p class=\"muted svelte-1awknn6\">Normalize consented <code>chat</code>, <code>tools</code>, <code>completions</code>, or <code>text</code> JSONL files into secret-scrubbed <code>train_sft.jsonl</code> with split\n    SHA-256 provenance.</p> <div class=\"form svelte-1awknn6\"><label class=\"svelte-1awknn6\">Input JSONL paths (one per line or comma-separated) <textarea rows=\"2\" placeholder=\"/path/to/consented-chat.jsonl\" class=\"svelte-1awknn6\"></textarea></label> <div class=\"field-row svelte-1awknn6\"><label class=\"svelte-1awknn6\">Output directory <input class=\"svelte-1awknn6\"/></label> <label class=\"svelte-1awknn6\">Input format <select class=\"svelte-1awknn6\"><option>auto (detect per line)</option><option>chat (messages[])</option><option>tools (messages[] + tools[])</option><option>completions (prompt + completion)</option><option>text (raw document)</option></select></label> <label class=\"svelte-1awknn6\">Secret policy <select class=\"svelte-1awknn6\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label></div> <div class=\"field-row svelte-1awknn6\"><label class=\"svelte-1awknn6\">Validation JSONL path (optional) <input placeholder=\"/path/to/val.jsonl\" class=\"svelte-1awknn6\"/></label> <label class=\"svelte-1awknn6\">Test JSONL path (optional, hashed only) <input placeholder=\"/path/to/test.jsonl\" class=\"svelte-1awknn6\"/></label></div> <label class=\"chk svelte-1awknn6\"><input type=\"checkbox\" class=\"svelte-1awknn6\"/> <span>Also scrub or drop email addresses</span></label> <div class=\"row-actions svelte-1awknn6\"><button type=\"button\" class=\"btn primary svelte-1awknn6\">Ingest Dataset</button></div></div> <!></section>"), g1 = {
+var g1 = /* @__PURE__ */ n("<dl class=\"metric-grid svelte-1awknn6\"><div><dt class=\"svelte-1awknn6\">Kept Train / Val</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div><dt class=\"svelte-1awknn6\">Redacted / Dropped</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div><dt class=\"svelte-1awknn6\">Skipped Invalid</dt> <dd class=\"svelte-1awknn6\"> </dd></div> <div class=\"span-2 svelte-1awknn6\"><dt class=\"svelte-1awknn6\">train_sft.jsonl SHA-256</dt> <dd class=\"svelte-1awknn6\"><code> </code></dd></div></dl>"), _1 = /* @__PURE__ */ n("<section class=\"panel svelte-1awknn6\" aria-label=\"Ingest consented dataset\"><h3 class=\"svelte-1awknn6\">Ingest Consented External Dataset</h3> <p class=\"muted svelte-1awknn6\">Normalize consented <code>chat</code>, <code>tools</code>, <code>completions</code>, or <code>text</code> JSONL files into secret-scrubbed <code>train_sft.jsonl</code> with split\n    SHA-256 provenance.</p> <div class=\"form svelte-1awknn6\"><label class=\"svelte-1awknn6\">Input JSONL paths (one per line or comma-separated) <textarea rows=\"2\" placeholder=\"/path/to/consented-chat.jsonl\" class=\"svelte-1awknn6\"></textarea></label> <div class=\"field-row svelte-1awknn6\"><label class=\"svelte-1awknn6\">Output directory <input class=\"svelte-1awknn6\"/></label> <label class=\"svelte-1awknn6\">Input format <select class=\"svelte-1awknn6\"><option>auto (detect per line)</option><option>chat (messages[])</option><option>tools (messages[] + tools[])</option><option>completions (prompt + completion)</option><option>text (raw document)</option></select></label> <label class=\"svelte-1awknn6\">Secret policy <select class=\"svelte-1awknn6\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label></div> <div class=\"field-row svelte-1awknn6\"><label class=\"svelte-1awknn6\">Validation JSONL path (optional) <input placeholder=\"/path/to/val.jsonl\" class=\"svelte-1awknn6\"/></label> <label class=\"svelte-1awknn6\">Test JSONL path (optional, hashed only) <input placeholder=\"/path/to/test.jsonl\" class=\"svelte-1awknn6\"/></label></div> <label class=\"chk svelte-1awknn6\"><input type=\"checkbox\" class=\"svelte-1awknn6\"/> <span>Also scrub or drop email addresses</span></label> <div class=\"row-actions svelte-1awknn6\"><button type=\"button\" class=\"btn primary svelte-1awknn6\">Ingest Dataset</button></div></div> <!></section>"), e0 = {
 	hash: "svelte-1awknn6",
 	code: ".panel.svelte-1awknn6 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel.svelte-1awknn6 h3:where(.svelte-1awknn6) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-1awknn6 {color:var(--md-muted);font-size:0.85rem;margin:0;}.form.svelte-1awknn6 {display:grid;gap:10px;}.field-row.svelte-1awknn6 {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));}label.svelte-1awknn6 {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}label.chk.svelte-1awknn6 {align-items:center;display:flex;gap:8px;}input.svelte-1awknn6,\n  select.svelte-1awknn6,\n  textarea.svelte-1awknn6 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}textarea.svelte-1awknn6 {resize:vertical;}input.svelte-1awknn6:focus-visible,\n  select.svelte-1awknn6:focus-visible,\n  textarea.svelte-1awknn6:focus-visible,\n  .btn.svelte-1awknn6:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-1awknn6 {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-1awknn6 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-1awknn6 {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-1awknn6:disabled {cursor:not-allowed;opacity:0.5;}.metric-grid.svelte-1awknn6 {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:8px 12px;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));margin:0;padding:10px 12px;}.metric-grid.svelte-1awknn6 dt:where(.svelte-1awknn6) {color:var(--md-muted);font-size:0.78rem;}.metric-grid.svelte-1awknn6 dd:where(.svelte-1awknn6) {font-size:0.85rem;font-weight:600;margin:2px 0 0;word-break:break-all;}.span-2.svelte-1awknn6 {grid-column:1 / -1;}"
 };
 ac(["click"]);
 // src/components/HfModelSearch.svelte
-var _1 = /* @__PURE__ */ n("<span class=\"pill warn svelte-16q2rif\">Gated</span>"), e0 = /* @__PURE__ */ n("<li class=\"hf-item svelte-16q2rif\"><div class=\"hf-meta svelte-16q2rif\"><code> </code> <span class=\"muted svelte-16q2rif\"> </span> <!></div> <button type=\"button\" class=\"btn sm svelte-16q2rif\">Use Model</button></li>"), t0 = /* @__PURE__ */ n("<ul class=\"hf-list svelte-16q2rif\"></ul>"), n0 = /* @__PURE__ */ n("<div class=\"hf-panel svelte-16q2rif\" aria-label=\"Hugging Face Hub model search\"><div class=\"hf-row svelte-16q2rif\"><input placeholder=\"Search Hugging Face models (e.g. Qwen3, Llama-3.2)…\" class=\"svelte-16q2rif\"/> <button type=\"button\" class=\"btn primary sm svelte-16q2rif\"> </button></div> <!></div>"), r0 = /* @__PURE__ */ n("<div class=\"hf-box svelte-16q2rif\"><button type=\"button\" class=\"btn sm svelte-16q2rif\"> </button> <!></div>"), i0 = {
+var t0 = /* @__PURE__ */ n("<span class=\"pill warn svelte-16q2rif\">Gated</span>"), n0 = /* @__PURE__ */ n("<li class=\"hf-item svelte-16q2rif\"><div class=\"hf-meta svelte-16q2rif\"><code> </code> <span class=\"muted svelte-16q2rif\"> </span> <!></div> <button type=\"button\" class=\"btn sm svelte-16q2rif\">Use Model</button></li>"), r0 = /* @__PURE__ */ n("<ul class=\"hf-list svelte-16q2rif\"></ul>"), i0 = /* @__PURE__ */ n("<div class=\"hf-panel svelte-16q2rif\" aria-label=\"Hugging Face Hub model search\"><div class=\"hf-row svelte-16q2rif\"><input placeholder=\"Search Hugging Face models (e.g. Qwen3, Llama-3.2)…\" class=\"svelte-16q2rif\"/> <button type=\"button\" class=\"btn primary sm svelte-16q2rif\"> </button></div> <!></div>"), a0 = /* @__PURE__ */ n("<div class=\"hf-box svelte-16q2rif\"><button type=\"button\" class=\"btn sm svelte-16q2rif\"> </button> <!></div>"), o0 = {
 	hash: "svelte-16q2rif",
 	code: ".hf-box.svelte-16q2rif {display:grid;gap:8px;}.hf-panel.svelte-16q2rif {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);display:grid;gap:8px;padding:10px;}.hf-row.svelte-16q2rif {display:flex;flex-wrap:wrap;gap:8px;}input.svelte-16q2rif {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);flex:1 1 200px;font:inherit;font-size:0.85rem;min-width:0;padding:5px 9px;}input.svelte-16q2rif:focus-visible,\n  .btn.svelte-16q2rif:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.hf-list.svelte-16q2rif {display:grid;gap:6px;list-style:none;margin:0;padding:0;}.hf-item.svelte-16q2rif {align-items:center;border-top:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding-top:6px;}.hf-meta.svelte-16q2rif {align-items:center;display:flex;flex-wrap:wrap;gap:8px;font-size:0.85rem;}.muted.svelte-16q2rif {color:var(--md-muted);font-size:0.78rem;}.btn.svelte-16q2rif {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;justify-self:start;padding:4px 10px;}.btn.primary.svelte-16q2rif {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-16q2rif:disabled {cursor:not-allowed;opacity:0.55;}.pill.warn.svelte-16q2rif {border:1px solid var(--md-warn);border-radius:999px;color:var(--md-warn);font-size:0.78rem;padding:1px 7px;}"
 };
 ac(["click", "keydown"]);
 // src/components/ProfileEditorCard.svelte
-var a0 = /* @__PURE__ */ n("<option></option>"), o0 = /* @__PURE__ */ n("<p class=\"val-err svelte-160n7ou\" role=\"alert\"> </p>"), s0 = /* @__PURE__ */ n("<div class=\"subcard svelte-160n7ou\" aria-label=\"Save hardware profile\"><div class=\"panel-hdr svelte-160n7ou\"><h4 class=\"svelte-160n7ou\">Save Hardware Profile</h4> <button type=\"button\" class=\"btn svelte-160n7ou\">Cancel</button></div> <p class=\"muted svelte-160n7ou\">Saves all profile parameters to <code>profiles.json</code> (shared by CLI <code>--profile</code> and Web UI).</p> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Profile ID (lowercase, digits, - or _) <input placeholder=\"rtx4090-8b\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Display name <input placeholder=\"RTX 4090 8B Nightly\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Hardware note (optional) <input placeholder=\"24 GiB CUDA workstation\" class=\"svelte-160n7ou\"/></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Base model <input list=\"md-profile-models\" placeholder=\"Qwen/Qwen3-4B\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Recipe <select class=\"svelte-160n7ou\"><option>sft-dpo-lora (SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (SFT only)</option></select></label> <label class=\"svelte-160n7ou\">Secret policy <select class=\"svelte-160n7ou\"><option>redact</option><option>drop</option><option>off</option></select></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\"> <input type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Min verified examples <input type=\"number\" min=\"1\" max=\"100000\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Checkpoint interval (steps) <input type=\"number\" min=\"1\" max=\"10000\" class=\"svelte-160n7ou\"/></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Max sequence length <input type=\"number\" min=\"128\" max=\"65536\" step=\"128\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">LoRA rank (r) <input type=\"number\" min=\"4\" max=\"256\" step=\"4\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">LoRA alpha <input type=\"number\" min=\"4\" max=\"512\" step=\"4\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">GGUF quant type <input list=\"md-profile-quants\" placeholder=\"Q4_K_M\" class=\"svelte-160n7ou\"/></label></div> <div class=\"checks-row svelte-160n7ou\"><label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Export &amp; quantize GGUF</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Recover verified worker drafts</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>TRL sequence packing</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Liger fused kernels</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Allow CPU-only fallback</span></label></div> <datalist id=\"md-profile-models\"></datalist> <datalist id=\"md-profile-quants\"></datalist> <!> <div class=\"row-actions svelte-160n7ou\"><button type=\"button\" class=\"btn primary svelte-160n7ou\">Save Profile</button></div></div>"), c0 = {
+var s0 = /* @__PURE__ */ n("<option></option>"), c0 = /* @__PURE__ */ n("<p class=\"val-err svelte-160n7ou\" role=\"alert\"> </p>"), l0 = /* @__PURE__ */ n("<div class=\"subcard svelte-160n7ou\" aria-label=\"Save hardware profile\"><div class=\"panel-hdr svelte-160n7ou\"><h4 class=\"svelte-160n7ou\">Save Hardware Profile</h4> <button type=\"button\" class=\"btn svelte-160n7ou\">Cancel</button></div> <p class=\"muted svelte-160n7ou\">Saves all profile parameters to <code>profiles.json</code> (shared by CLI <code>--profile</code> and Web UI).</p> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Profile ID (lowercase, digits, - or _) <input placeholder=\"rtx4090-8b\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Display name <input placeholder=\"RTX 4090 8B Nightly\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Hardware note (optional) <input placeholder=\"24 GiB CUDA workstation\" class=\"svelte-160n7ou\"/></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Base model <input list=\"md-profile-models\" placeholder=\"Qwen/Qwen3-4B\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Recipe <select class=\"svelte-160n7ou\"><option>sft-dpo-lora (SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (SFT only)</option></select></label> <label class=\"svelte-160n7ou\">Secret policy <select class=\"svelte-160n7ou\"><option>redact</option><option>drop</option><option>off</option></select></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\"> <input type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Min verified examples <input type=\"number\" min=\"1\" max=\"100000\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">Checkpoint interval (steps) <input type=\"number\" min=\"1\" max=\"10000\" class=\"svelte-160n7ou\"/></label></div> <div class=\"field-row svelte-160n7ou\"><label class=\"svelte-160n7ou\">Max sequence length <input type=\"number\" min=\"128\" max=\"65536\" step=\"128\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">LoRA rank (r) <input type=\"number\" min=\"4\" max=\"256\" step=\"4\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">LoRA alpha <input type=\"number\" min=\"4\" max=\"512\" step=\"4\" class=\"svelte-160n7ou\"/></label> <label class=\"svelte-160n7ou\">GGUF quant type <input list=\"md-profile-quants\" placeholder=\"Q4_K_M\" class=\"svelte-160n7ou\"/></label></div> <div class=\"checks-row svelte-160n7ou\"><label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Export &amp; quantize GGUF</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Recover verified worker drafts</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>TRL sequence packing</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Liger fused kernels</span></label> <label class=\"chk svelte-160n7ou\"><input type=\"checkbox\" class=\"svelte-160n7ou\"/> <span>Allow CPU-only fallback</span></label></div> <datalist id=\"md-profile-models\"></datalist> <datalist id=\"md-profile-quants\"></datalist> <!> <div class=\"row-actions svelte-160n7ou\"><button type=\"button\" class=\"btn primary svelte-160n7ou\">Save Profile</button></div></div>"), u0 = {
 	hash: "svelte-160n7ou",
 	code: ".subcard.svelte-160n7ou {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:10px;padding:12px;}.panel-hdr.svelte-160n7ou {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.subcard.svelte-160n7ou h4:where(.svelte-160n7ou) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-160n7ou {color:var(--md-muted);font-size:0.85rem;margin:0;}.val-err.svelte-160n7ou {color:var(--md-bad);font-size:0.85rem;margin:0;}.field-row.svelte-160n7ou {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));}.checks-row.svelte-160n7ou,\n  .row-actions.svelte-160n7ou {display:flex;flex-wrap:wrap;gap:12px;}label.svelte-160n7ou {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}label.chk.svelte-160n7ou {align-items:center;display:flex;gap:8px;}input.svelte-160n7ou,\n  select.svelte-160n7ou {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-160n7ou:focus-visible,\n  select.svelte-160n7ou:focus-visible,\n  .btn.svelte-160n7ou:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.btn.svelte-160n7ou {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-160n7ou {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-160n7ou:disabled {cursor:not-allowed;opacity:0.5;}"
 };
 ac(["click"]);
 // src/components/ProfilePicker.svelte
-var l0 = /* @__PURE__ */ n("<span class=\"pill good svelte-wuhoor\">Auto</span>"), u0 = /* @__PURE__ */ n("<span class=\"pill good svelte-wuhoor\">Recommended</span>"), d0 = /* @__PURE__ */ n("<span class=\"pill svelte-wuhoor\">Custom</span>"), f0 = /* @__PURE__ */ n("<span class=\"pill svelte-wuhoor\">Edited</span>"), p0 = /* @__PURE__ */ n("<span class=\"pill warn svelte-wuhoor\">Unsaved</span>"), m0 = /* @__PURE__ */ n("<span class=\"card-hw svelte-wuhoor\"> </span>"), h0 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-wuhoor\">Use Auto</button>"), g0 = /* @__PURE__ */ n("<div class=\"empty-state svelte-wuhoor\"><span class=\"card-hw svelte-wuhoor\"><!></span> <button type=\"button\" class=\"btn svelte-wuhoor\">Show all profiles</button></div>"), _0 = /* @__PURE__ */ n("<button type=\"button\" role=\"radio\"><div class=\"card-top svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\">Auto (Hardware-Detected)</span> <div class=\"badges svelte-wuhoor\"><span class=\"pill good svelte-wuhoor\"> </span></div></div> <span class=\"card-hw svelte-wuhoor\"> </span></button>"), ev = /* @__PURE__ */ n("<button type=\"button\" role=\"radio\"><div class=\"card-top svelte-wuhoor\"><div class=\"row-title svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\"> </span> <code class=\"row-id svelte-wuhoor\"> </code></div> <div class=\"badges svelte-wuhoor\"><!> <!> <!></div></div> <div class=\"row-meta svelte-wuhoor\"><!> <span class=\"card-summary svelte-wuhoor\"> </span></div></button>"), tv = /* @__PURE__ */ n("<div class=\"profile-list svelte-wuhoor\" role=\"radiogroup\" aria-label=\"Hardware training profile\" tabindex=\"-1\"><!> <!></div>"), nv = /* @__PURE__ */ n("<div id=\"md-profile-browser\" class=\"browser svelte-wuhoor\"><div class=\"browser-toolbar svelte-wuhoor\"><input type=\"search\" class=\"search-input svelte-wuhoor\" aria-label=\"Filter hardware profiles\" placeholder=\"Search profiles, models, or hardware…\"/> <div class=\"filter-pills svelte-wuhoor\" role=\"group\" aria-label=\"Profile category filter\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div></div> <!></div>"), rv = /* @__PURE__ */ n("<div class=\"picker svelte-wuhoor\"><div class=\"picker-hdr svelte-wuhoor\"><span class=\"picker-title svelte-wuhoor\">Hardware Profile</span> <span class=\"picker-hint svelte-wuhoor\"> </span></div> <div class=\"active-card svelte-wuhoor\" aria-label=\"Selected hardware profile summary\"><div class=\"active-main svelte-wuhoor\"><div class=\"card-top svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\"><!></span> <div class=\"badges svelte-wuhoor\"><!> <!> <!></div></div> <!> <span class=\"card-summary svelte-wuhoor\"> </span></div> <div class=\"active-actions svelte-wuhoor\"><!> <button type=\"button\" class=\"btn svelte-wuhoor\" aria-controls=\"md-profile-browser\"> </button></div></div> <!></div>"), iv = {
+var d0 = /* @__PURE__ */ n("<span class=\"pill good svelte-wuhoor\">Auto</span>"), f0 = /* @__PURE__ */ n("<span class=\"pill good svelte-wuhoor\">Recommended</span>"), p0 = /* @__PURE__ */ n("<span class=\"pill svelte-wuhoor\">Custom</span>"), m0 = /* @__PURE__ */ n("<span class=\"pill svelte-wuhoor\">Edited</span>"), h0 = /* @__PURE__ */ n("<span class=\"pill warn svelte-wuhoor\">Unsaved</span>"), g0 = /* @__PURE__ */ n("<span class=\"card-hw svelte-wuhoor\"> </span>"), _0 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-wuhoor\">Use Auto</button>"), ev = /* @__PURE__ */ n("<div class=\"empty-state svelte-wuhoor\"><span class=\"card-hw svelte-wuhoor\"><!></span> <button type=\"button\" class=\"btn svelte-wuhoor\">Show all profiles</button></div>"), tv = /* @__PURE__ */ n("<button type=\"button\" role=\"radio\"><div class=\"card-top svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\">Auto (Hardware-Detected)</span> <div class=\"badges svelte-wuhoor\"><span class=\"pill good svelte-wuhoor\"> </span></div></div> <span class=\"card-hw svelte-wuhoor\"> </span></button>"), nv = /* @__PURE__ */ n("<button type=\"button\" role=\"radio\"><div class=\"card-top svelte-wuhoor\"><div class=\"row-title svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\"> </span> <code class=\"row-id svelte-wuhoor\"> </code></div> <div class=\"badges svelte-wuhoor\"><!> <!> <!></div></div> <div class=\"row-meta svelte-wuhoor\"><!> <span class=\"card-summary svelte-wuhoor\"> </span></div></button>"), rv = /* @__PURE__ */ n("<div class=\"profile-list svelte-wuhoor\" role=\"radiogroup\" aria-label=\"Hardware training profile\" tabindex=\"-1\"><!> <!></div>"), iv = /* @__PURE__ */ n("<div id=\"md-profile-browser\" class=\"browser svelte-wuhoor\"><div class=\"browser-toolbar svelte-wuhoor\"><input type=\"search\" class=\"search-input svelte-wuhoor\" aria-label=\"Filter hardware profiles\" placeholder=\"Search profiles, models, or hardware…\"/> <div class=\"filter-pills svelte-wuhoor\" role=\"group\" aria-label=\"Profile category filter\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div></div> <!></div>"), av = /* @__PURE__ */ n("<div class=\"picker svelte-wuhoor\"><div class=\"picker-hdr svelte-wuhoor\"><span class=\"picker-title svelte-wuhoor\">Hardware Profile</span> <span class=\"picker-hint svelte-wuhoor\"> </span></div> <div class=\"active-card svelte-wuhoor\" aria-label=\"Selected hardware profile summary\"><div class=\"active-main svelte-wuhoor\"><div class=\"card-top svelte-wuhoor\"><span class=\"card-label svelte-wuhoor\"><!></span> <div class=\"badges svelte-wuhoor\"><!> <!> <!></div></div> <!> <span class=\"card-summary svelte-wuhoor\"> </span></div> <div class=\"active-actions svelte-wuhoor\"><!> <button type=\"button\" class=\"btn svelte-wuhoor\" aria-controls=\"md-profile-browser\"> </button></div></div> <!></div>"), ov = {
 	hash: "svelte-wuhoor",
 	code: ".picker.svelte-wuhoor {display:grid;gap:8px;}.picker-hdr.svelte-wuhoor {align-items:baseline;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;}.picker-title.svelte-wuhoor {color:var(--md-fg);font-size:0.85rem;font-weight:600;}.picker-hint.svelte-wuhoor {color:var(--md-muted);font-size:0.78rem;}.active-card.svelte-wuhoor {align-items:center;background:var(--md-panel);border:1px solid var(--md-accent);border-radius:var(--md-radius-lg);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:10px 12px;}.active-main.svelte-wuhoor {display:grid;flex:1 1 260px;gap:3px;min-width:0;}.active-actions.svelte-wuhoor {display:flex;flex-wrap:wrap;gap:6px;}.browser.svelte-wuhoor {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:8px;padding:10px;}.browser-toolbar.svelte-wuhoor {align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;}.search-input.svelte-wuhoor {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);flex:1 1 200px;font:inherit;font-size:0.85rem;min-width:0;padding:6px 10px;}.filter-pills.svelte-wuhoor {display:flex;flex-wrap:wrap;gap:6px;}.filter-btn.svelte-wuhoor {background:var(--md-panel-strong);border:1px solid var(--md-border-soft);border-radius:999px;color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.78rem;padding:4px 10px;}.filter-btn.active.svelte-wuhoor {border-color:var(--md-accent);color:var(--md-fg);font-weight:600;}.profile-list.svelte-wuhoor {display:grid;gap:6px;max-height:290px;overflow-y:auto;padding-right:2px;}.row.svelte-wuhoor {background:var(--md-panel-strong);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;display:grid;font:inherit;gap:3px;padding:8px 10px;text-align:left;}.row.selected.svelte-wuhoor {background:var(--md-panel);border-color:var(--md-accent);}.row.svelte-wuhoor:focus-visible,\n  .btn.svelte-wuhoor:focus-visible,\n  .filter-btn.svelte-wuhoor:focus-visible,\n  .search-input.svelte-wuhoor:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.card-top.svelte-wuhoor {align-items:center;display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;}.row-title.svelte-wuhoor {align-items:baseline;display:flex;flex-wrap:wrap;gap:6px;}.row-id.svelte-wuhoor {color:var(--md-muted);font-size:0.78rem;}.row-meta.svelte-wuhoor {display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;}.card-label.svelte-wuhoor {font-size:0.9rem;font-weight:600;}.badges.svelte-wuhoor {display:flex;flex-wrap:wrap;gap:4px;}.card-hw.svelte-wuhoor {color:var(--md-muted);font-size:0.78rem;}.card-summary.svelte-wuhoor {color:var(--md-fg);font-size:0.78rem;}.empty-state.svelte-wuhoor {align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:6px 2px;}.btn.svelte-wuhoor {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:5px 10px;}.pill.svelte-wuhoor {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:1px 8px;}.pill.good.svelte-wuhoor {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-wuhoor {border-color:var(--md-warn);color:var(--md-warn);}"
 };
 ac(["click", "keydown"]);
 // src/components/DistillWizardTab.svelte
-var av = /* @__PURE__ */ n("<div class=\"subtabs svelte-1hxpfyd\" role=\"tablist\" aria-label=\"Distillation and data tools\"><button type=\"button\" role=\"tab\">One-Shot Distill</button> <button type=\"button\" role=\"tab\">Capture Hygiene</button> <button type=\"button\" role=\"tab\">Dataset Ingest</button> <button type=\"button\" role=\"tab\">Manual Prepare &amp; Plan</button></div>"), ov = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button> <button type=\"button\" class=\"btn svelte-1hxpfyd\">Save as New Profile…</button>", 1), sv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn danger svelte-1hxpfyd\"> </button> <button type=\"button\" class=\"btn svelte-1hxpfyd\">Keep</button>", 1), cv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button>"), lv = /* @__PURE__ */ n("<div class=\"customize-row svelte-1hxpfyd\"><!> <!></div>"), uv = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-1hxpfyd\"> </button>"), dv = /* @__PURE__ */ n("<div class=\"chip-bar svelte-1hxpfyd\" aria-label=\"Detected capture files\"><span class=\"chip-label svelte-1hxpfyd\">Detected:</span> <!></div>"), fv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\">Reset to profile defaults</button>"), pv = /* @__PURE__ */ n("<div class=\"customize-row svelte-1hxpfyd\"><button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button> <!></div>"), mv = /* @__PURE__ */ n("<option></option>"), hv = /* @__PURE__ */ n("<label class=\"svelte-1hxpfyd\">Benchmark tasks JSONL path (optional, defaults to fleet_sql_tasks.jsonl) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label>"), gv = /* @__PURE__ */ n("<label class=\"svelte-1hxpfyd\">Holdout tasks JSONL path (optional, blocks eval leakage) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label>"), _v = /* @__PURE__ */ n("<div class=\"chip-bar svelte-1hxpfyd\" aria-label=\"Detected task suites\"><span class=\"chip-label svelte-1hxpfyd\">Detected suites:</span> <!></div>"), ey = /* @__PURE__ */ n("<div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Base evaluation report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Evaluation tasks JSONL <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Target slot dir (optional) <input placeholder=\"/var/lib/mesh-distill/slot\" class=\"svelte-1hxpfyd\"/></label></div>"), ty = /* @__PURE__ */ n("<label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Auto-serve candidate GGUF for Go/No-Go gate &amp; automatic slot promotion</span></label> <!>", 1), ny = /* @__PURE__ */ n("<div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Work directory <input class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Base model <input list=\"md-distill-models\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Recipe <select class=\"svelte-1hxpfyd\"><option>sft-dpo-lora (QLoRA SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (QLoRA SFT only)</option></select></label></div> <datalist id=\"md-distill-models\"></datalist> <!> <div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Verification mode <select class=\"svelte-1hxpfyd\"><option>Open-traffic (infer schema + optional holdout)</option><option>Benchmark suite (grade against tasks.jsonl)</option></select></label> <label class=\"svelte-1hxpfyd\">Secret policy <select class=\"svelte-1hxpfyd\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label> <label class=\"svelte-1hxpfyd\">Min verified examples (yield gate) <input type=\"number\" min=\"1\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\"> <input type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-1hxpfyd\"/></label></div> <!> <!> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Recover verified worker drafts and strip markdown fences</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Enable TRL sequence packing (faster SFT on short examples)</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Allow CPU-only LoRA fallback when no GPU is detected</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Export &amp; quantize GGUF after training</span></label> <!>", 1), ry = /* @__PURE__ */ n("<section class=\"panel svelte-1hxpfyd\" aria-label=\"Distillation preview or launch report\"><div class=\"panel-hdr svelte-1hxpfyd\"><div class=\"title-row svelte-1hxpfyd\"><h3 class=\"svelte-1hxpfyd\">Distill Result</h3> <span> </span></div> <span class=\"muted svelte-1hxpfyd\">Recipe: <code> </code></span></div> <p class=\"muted svelte-1hxpfyd\"> </p> <dl class=\"metric-grid svelte-1hxpfyd\"><div><dt class=\"svelte-1hxpfyd\">Kept SFT Examples</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Kept DPO Pairs</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Recovered Drafts</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Blocked Eval Leaks</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Redacted / Dropped Secrets</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Capture Lines Read</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div></dl></section>"), iy = /* @__PURE__ */ n("<div class=\"stack svelte-1hxpfyd\"><!> <div class=\"stack svelte-1hxpfyd\"><section class=\"panel svelte-1hxpfyd\" aria-label=\"One-shot distillation wizard\"><h3 class=\"svelte-1hxpfyd\"> </h3> <p class=\"muted svelte-1hxpfyd\"><!></p> <!> <!> <!> <div class=\"form svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Capture JSONL paths (one per line or comma-separated) <textarea rows=\"2\" placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-1hxpfyd\"></textarea></label> <!> <!> <!> <div class=\"row-actions svelte-1hxpfyd\"><button type=\"button\" class=\"btn svelte-1hxpfyd\">Dry-Run Yield Preview</button> <button type=\"button\" class=\"btn primary svelte-1hxpfyd\">Start Distillation</button></div></div></section> <!></div> <div class=\"stack svelte-1hxpfyd\"><!></div> <div class=\"stack svelte-1hxpfyd\"><!></div> <div><!></div></div>"), ay = {
+var sv = /* @__PURE__ */ n("<div class=\"subtabs svelte-1hxpfyd\" role=\"tablist\" aria-label=\"Distillation and data tools\"><button type=\"button\" role=\"tab\">One-Shot Distill</button> <button type=\"button\" role=\"tab\">Capture Hygiene</button> <button type=\"button\" role=\"tab\">Dataset Ingest</button> <button type=\"button\" role=\"tab\">Manual Prepare &amp; Plan</button></div>"), cv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button> <button type=\"button\" class=\"btn svelte-1hxpfyd\">Save as New Profile…</button>", 1), lv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn danger svelte-1hxpfyd\"> </button> <button type=\"button\" class=\"btn svelte-1hxpfyd\">Keep</button>", 1), uv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button>"), dv = /* @__PURE__ */ n("<div class=\"customize-row svelte-1hxpfyd\"><!> <!></div>"), fv = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-1hxpfyd\"> </button>"), pv = /* @__PURE__ */ n("<div class=\"chip-bar svelte-1hxpfyd\" aria-label=\"Detected capture files\"><span class=\"chip-label svelte-1hxpfyd\">Detected:</span> <!></div>"), mv = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hxpfyd\">Reset to profile defaults</button>"), hv = /* @__PURE__ */ n("<div class=\"customize-row svelte-1hxpfyd\"><button type=\"button\" class=\"btn svelte-1hxpfyd\"> </button> <!></div>"), gv = /* @__PURE__ */ n("<option></option>"), _v = /* @__PURE__ */ n("<label class=\"svelte-1hxpfyd\">Benchmark tasks JSONL path (optional, defaults to fleet_sql_tasks.jsonl) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label>"), ey = /* @__PURE__ */ n("<label class=\"svelte-1hxpfyd\">Holdout tasks JSONL path (optional, blocks eval leakage) <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label>"), ty = /* @__PURE__ */ n("<div class=\"chip-bar svelte-1hxpfyd\" aria-label=\"Detected task suites\"><span class=\"chip-label svelte-1hxpfyd\">Detected suites:</span> <!></div>"), ny = /* @__PURE__ */ n("<div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Base evaluation report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Evaluation tasks JSONL <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Target slot dir (optional) <input placeholder=\"/var/lib/mesh-distill/slot\" class=\"svelte-1hxpfyd\"/></label></div>"), ry = /* @__PURE__ */ n("<label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Auto-serve candidate GGUF for Go/No-Go gate &amp; automatic slot promotion</span></label> <!>", 1), iy = /* @__PURE__ */ n("<div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Work directory <input class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Base model <input list=\"md-distill-models\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\">Recipe <select class=\"svelte-1hxpfyd\"><option>sft-dpo-lora (QLoRA SFT + Draft DPO)</option><option>orpo-lora (Single-stage reference-free ORPO)</option><option>sft-lora (QLoRA SFT only)</option></select></label></div> <datalist id=\"md-distill-models\"></datalist> <!> <div class=\"field-row svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Verification mode <select class=\"svelte-1hxpfyd\"><option>Open-traffic (infer schema + optional holdout)</option><option>Benchmark suite (grade against tasks.jsonl)</option></select></label> <label class=\"svelte-1hxpfyd\">Secret policy <select class=\"svelte-1hxpfyd\"><option>redact (scrub credentials)</option><option>drop (discard secret turns)</option><option>off (no scrubbing)</option></select></label> <label class=\"svelte-1hxpfyd\">Min verified examples (yield gate) <input type=\"number\" min=\"1\" class=\"svelte-1hxpfyd\"/></label> <label class=\"svelte-1hxpfyd\"> <input type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-1hxpfyd\"/></label></div> <!> <!> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Recover verified worker drafts and strip markdown fences</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Enable TRL sequence packing (faster SFT on short examples)</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Enable Liger fused kernels (requires <code>liger-kernel</code>)</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Allow CPU-only LoRA fallback when no GPU is detected</span></label> <label class=\"chk svelte-1hxpfyd\"><input type=\"checkbox\" class=\"svelte-1hxpfyd\"/> <span>Export &amp; quantize GGUF after training</span></label> <!>", 1), ay = /* @__PURE__ */ n("<section class=\"panel svelte-1hxpfyd\" aria-label=\"Distillation preview or launch report\"><div class=\"panel-hdr svelte-1hxpfyd\"><div class=\"title-row svelte-1hxpfyd\"><h3 class=\"svelte-1hxpfyd\">Distill Result</h3> <span> </span></div> <span class=\"muted svelte-1hxpfyd\">Recipe: <code> </code></span></div> <p class=\"muted svelte-1hxpfyd\"> </p> <dl class=\"metric-grid svelte-1hxpfyd\"><div><dt class=\"svelte-1hxpfyd\">Kept SFT Examples</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Kept DPO Pairs</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Recovered Drafts</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Blocked Eval Leaks</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Redacted / Dropped Secrets</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div> <div><dt class=\"svelte-1hxpfyd\">Capture Lines Read</dt> <dd class=\"svelte-1hxpfyd\"> </dd></div></dl></section>"), oy = /* @__PURE__ */ n("<div class=\"stack svelte-1hxpfyd\"><!> <div class=\"stack svelte-1hxpfyd\"><section class=\"panel svelte-1hxpfyd\" aria-label=\"One-shot distillation wizard\"><h3 class=\"svelte-1hxpfyd\"> </h3> <p class=\"muted svelte-1hxpfyd\"><!></p> <!> <!> <!> <div class=\"form svelte-1hxpfyd\"><label class=\"svelte-1hxpfyd\">Capture JSONL paths (one per line or comma-separated) <textarea rows=\"2\" placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-1hxpfyd\"></textarea></label> <!> <!> <!> <div class=\"row-actions svelte-1hxpfyd\"><button type=\"button\" class=\"btn svelte-1hxpfyd\">Dry-Run Yield Preview</button> <button type=\"button\" class=\"btn primary svelte-1hxpfyd\">Start Distillation</button></div></div></section> <!></div> <div class=\"stack svelte-1hxpfyd\"><!></div> <div class=\"stack svelte-1hxpfyd\"><!></div> <div><!></div></div>"), sy = {
 	hash: "svelte-1hxpfyd",
 	code: ".stack.svelte-1hxpfyd {display:grid;gap:14px;}.stack[hidden].svelte-1hxpfyd {display:none;}.subtabs.svelte-1hxpfyd {display:flex;flex-wrap:wrap;gap:8px;}.subtab.svelte-1hxpfyd {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.subtab.active.svelte-1hxpfyd {background:var(--md-panel-strong);border-color:var(--md-border);color:var(--md-fg);font-weight:600;}.panel.svelte-1hxpfyd {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-1hxpfyd {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.title-row.svelte-1hxpfyd {align-items:center;display:flex;gap:8px;}.panel.svelte-1hxpfyd h3:where(.svelte-1hxpfyd) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-1hxpfyd {color:var(--md-muted);font-size:0.85rem;margin:0;}.form.svelte-1hxpfyd {display:grid;gap:10px;}.field-row.svelte-1hxpfyd {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));}label.svelte-1hxpfyd {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}label.chk.svelte-1hxpfyd {align-items:center;display:flex;gap:8px;}input.svelte-1hxpfyd,\n  select.svelte-1hxpfyd,\n  textarea.svelte-1hxpfyd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}textarea.svelte-1hxpfyd {resize:vertical;}input.svelte-1hxpfyd:focus-visible,\n  select.svelte-1hxpfyd:focus-visible,\n  textarea.svelte-1hxpfyd:focus-visible,\n  .btn.svelte-1hxpfyd:focus-visible,\n  .subtab.svelte-1hxpfyd:focus-visible,\n  .chip.svelte-1hxpfyd:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-1hxpfyd,\n  .customize-row.svelte-1hxpfyd {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-1hxpfyd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-1hxpfyd {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.danger.svelte-1hxpfyd {border-color:var(--md-bad);color:var(--md-bad);}.btn.svelte-1hxpfyd:disabled {cursor:not-allowed;opacity:0.5;}.pill.svelte-1hxpfyd {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-1hxpfyd {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-1hxpfyd {border-color:var(--md-warn);color:var(--md-warn);}.pill.bad.svelte-1hxpfyd {border-color:var(--md-bad);color:var(--md-bad);}.metric-grid.svelte-1hxpfyd {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:8px 12px;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));margin:0;padding:10px 12px;}.metric-grid.svelte-1hxpfyd dt:where(.svelte-1hxpfyd) {color:var(--md-muted);font-size:0.78rem;}.metric-grid.svelte-1hxpfyd dd:where(.svelte-1hxpfyd) {font-size:0.85rem;font-weight:600;margin:2px 0 0;word-break:break-all;}.chip-bar.svelte-1hxpfyd {align-items:center;display:flex;flex-wrap:wrap;gap:6px;}.chip-label.svelte-1hxpfyd {color:var(--md-muted);font-size:0.78rem;}.chip.svelte-1hxpfyd {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;padding:3px 10px;}"
 };
 ac(["click"]);
 // src/components/ReportLeaderboard.svelte
-var oy = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-q9tvsh\">Refresh Reports</button>"), sy = /* @__PURE__ */ n("<p class=\"muted svelte-q9tvsh\">No evaluation JSON reports found yet. Run <strong>Live Endpoint Grader</strong> above to save\n      base and tuned reports for side-by-side comparison.</p>"), cy = /* @__PURE__ */ n("<span class=\"muted svelte-q9tvsh\">—</span>"), ly = /* @__PURE__ */ n("<span class=\"pill bad svelte-q9tvsh\">Invalid</span>"), uy = /* @__PURE__ */ n("<span class=\"pill good svelte-q9tvsh\"> </span>"), dy = /* @__PURE__ */ n("<span class=\"pill svelte-q9tvsh\">Unbound</span>"), fy = /* @__PURE__ */ n("<button type=\"button\" class=\"btn sm primary svelte-q9tvsh\">vs #1</button>"), py = /* @__PURE__ */ n("<tr><td class=\"rank svelte-q9tvsh\"> </td><td class=\"svelte-q9tvsh\"><div class=\"model-cell svelte-q9tvsh\"><strong> </strong> <code class=\"file-tag svelte-q9tvsh\"> </code></div></td><td class=\"svelte-q9tvsh\"><strong> </strong> <span class=\"muted svelte-q9tvsh\"> </span></td><td class=\"svelte-q9tvsh\"> </td><td class=\"svelte-q9tvsh\"><!></td><td class=\"svelte-q9tvsh\"><!></td><td class=\"svelte-q9tvsh\"><div class=\"row-actions svelte-q9tvsh\"><button type=\"button\" class=\"btn sm svelte-q9tvsh\">Base</button> <button type=\"button\" class=\"btn sm svelte-q9tvsh\">Tuned</button> <!></div></td></tr>"), my = /* @__PURE__ */ n("<div class=\"table-wrap svelte-q9tvsh\"><table class=\"svelte-q9tvsh\"><thead><tr><th class=\"svelte-q9tvsh\">#</th><th class=\"svelte-q9tvsh\">Model &amp; File</th><th class=\"svelte-q9tvsh\">Eval Strict</th><th class=\"svelte-q9tvsh\">Reasoning</th><th class=\"svelte-q9tvsh\">Control</th><th class=\"svelte-q9tvsh\">Digest</th><th class=\"svelte-q9tvsh\">Actions</th></tr></thead><tbody></tbody></table></div>"), hy = /* @__PURE__ */ n("<section class=\"panel svelte-q9tvsh\" aria-label=\"Evaluation report leaderboard\"><div class=\"panel-hdr svelte-q9tvsh\"><div><h3 class=\"svelte-q9tvsh\"> </h3> <p class=\"muted svelte-q9tvsh\">Discovered evaluation JSON reports ranked by eval strict-pass % and reasoning score.</p></div> <!></div> <!></section>"), gy = {
+var cy = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-q9tvsh\">Refresh Reports</button>"), ly = /* @__PURE__ */ n("<p class=\"muted svelte-q9tvsh\">No evaluation JSON reports found yet. Run <strong>Live Endpoint Grader</strong> above to save\n      base and tuned reports for side-by-side comparison.</p>"), uy = /* @__PURE__ */ n("<span class=\"muted svelte-q9tvsh\">—</span>"), dy = /* @__PURE__ */ n("<span class=\"pill bad svelte-q9tvsh\">Invalid</span>"), fy = /* @__PURE__ */ n("<span class=\"pill good svelte-q9tvsh\"> </span>"), py = /* @__PURE__ */ n("<span class=\"pill svelte-q9tvsh\">Unbound</span>"), my = /* @__PURE__ */ n("<button type=\"button\" class=\"btn sm primary svelte-q9tvsh\">vs #1</button>"), hy = /* @__PURE__ */ n("<tr><td class=\"rank svelte-q9tvsh\"> </td><td class=\"svelte-q9tvsh\"><div class=\"model-cell svelte-q9tvsh\"><strong> </strong> <code class=\"file-tag svelte-q9tvsh\"> </code></div></td><td class=\"svelte-q9tvsh\"><strong> </strong> <span class=\"muted svelte-q9tvsh\"> </span></td><td class=\"svelte-q9tvsh\"> </td><td class=\"svelte-q9tvsh\"><!></td><td class=\"svelte-q9tvsh\"><!></td><td class=\"svelte-q9tvsh\"><div class=\"row-actions svelte-q9tvsh\"><button type=\"button\" class=\"btn sm svelte-q9tvsh\">Base</button> <button type=\"button\" class=\"btn sm svelte-q9tvsh\">Tuned</button> <!></div></td></tr>"), gy = /* @__PURE__ */ n("<div class=\"table-wrap svelte-q9tvsh\"><table class=\"svelte-q9tvsh\"><thead><tr><th class=\"svelte-q9tvsh\">#</th><th class=\"svelte-q9tvsh\">Model &amp; File</th><th class=\"svelte-q9tvsh\">Eval Strict</th><th class=\"svelte-q9tvsh\">Reasoning</th><th class=\"svelte-q9tvsh\">Control</th><th class=\"svelte-q9tvsh\">Digest</th><th class=\"svelte-q9tvsh\">Actions</th></tr></thead><tbody></tbody></table></div>"), _y = /* @__PURE__ */ n("<section class=\"panel svelte-q9tvsh\" aria-label=\"Evaluation report leaderboard\"><div class=\"panel-hdr svelte-q9tvsh\"><div><h3 class=\"svelte-q9tvsh\"> </h3> <p class=\"muted svelte-q9tvsh\">Discovered evaluation JSON reports ranked by eval strict-pass % and reasoning score.</p></div> <!></div> <!></section>"), e2 = {
 	hash: "svelte-q9tvsh",
 	code: ".panel.svelte-q9tvsh {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-q9tvsh {align-items:flex-start;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.panel.svelte-q9tvsh h3:where(.svelte-q9tvsh) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-q9tvsh {color:var(--md-muted);font-size:0.85rem;margin:0;}.table-wrap.svelte-q9tvsh {overflow-x:auto;}table.svelte-q9tvsh {border-collapse:collapse;font-size:0.85rem;width:100%;}th.svelte-q9tvsh,\n  td.svelte-q9tvsh {border-bottom:1px solid var(--md-border-soft);padding:8px 10px;text-align:left;vertical-align:middle;}th.svelte-q9tvsh {color:var(--md-muted);font-size:0.78rem;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;}.rank.svelte-q9tvsh {color:var(--md-muted);font-variant-numeric:tabular-nums;width:28px;}.model-cell.svelte-q9tvsh {display:grid;gap:2px;}.file-tag.svelte-q9tvsh {color:var(--md-muted);font-size:0.78rem;}.row-actions.svelte-q9tvsh {display:flex;flex-wrap:wrap;gap:6px;}.btn.svelte-q9tvsh {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.sm.svelte-q9tvsh {font-size:0.78rem;padding:3px 8px;}.btn.primary.svelte-q9tvsh {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-q9tvsh:disabled {cursor:not-allowed;opacity:0.55;}.btn.svelte-q9tvsh:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.pill.svelte-q9tvsh {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-muted);display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 8px;}.pill.good.svelte-q9tvsh {border-color:var(--md-good);color:var(--md-good);}.pill.bad.svelte-q9tvsh {border-color:var(--md-bad);color:var(--md-bad);}"
 };
 ac(["click"]);
 // src/components/EvaluateGateTab.svelte
-var _y = /* @__PURE__ */ n("<span class=\"chip-pair svelte-91ll7b\"><code> </code> <button type=\"button\" class=\"chip svelte-91ll7b\">Base</button> <button type=\"button\" class=\"chip svelte-91ll7b\">Tuned</button></span>"), e2 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-91ll7b\" aria-label=\"Detected evaluation reports\"><span class=\"chip-label svelte-91ll7b\">Detected reports:</span> <!></div>"), t2 = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-91ll7b\"> </button>"), n2 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-91ll7b\" aria-label=\"Detected benchmark task suites\"><span class=\"chip-label svelte-91ll7b\">Detected suites:</span> <!></div>"), r2 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-91ll7b\">Use as Base</button> <button type=\"button\" class=\"btn svelte-91ll7b\">Use as Tuned</button>", 1), i2 = /* @__PURE__ */ n("<span class=\"muted svelte-91ll7b\"> </span>"), a2 = /* @__PURE__ */ n("<div class=\"seg win svelte-91ll7b\"></div>"), o2 = /* @__PURE__ */ n("<div class=\"seg tie svelte-91ll7b\"></div>"), s2 = /* @__PURE__ */ n("<div class=\"seg loss svelte-91ll7b\"></div>"), c2 = /* @__PURE__ */ n("<div class=\"wlt-box svelte-91ll7b\"><div class=\"panel-hdr svelte-91ll7b\"><span class=\"k svelte-91ll7b\">Paired Eval Win / Loss / Tie</span> <span class=\"muted svelte-91ll7b\"> </span></div> <div class=\"wlt-bar svelte-91ll7b\"><!> <!> <!></div></div>"), l2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><span> </span></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"><!></td></tr>"), u2 = /* @__PURE__ */ n("<div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Slice</th><th class=\"svelte-91ll7b\">Status</th><th class=\"svelte-91ll7b\">Count</th><th class=\"svelte-91ll7b\">Strict Pass Δ</th><th class=\"svelte-91ll7b\">Reasoning Δ</th><th class=\"svelte-91ll7b\">Grounding Δ</th><th class=\"svelte-91ll7b\">W / L / T</th></tr></thead><tbody></tbody></table></div>"), d2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><span> </span></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"muted svelte-91ll7b\"><!></td></tr>"), f2 = /* @__PURE__ */ n("<div class=\"diff-section svelte-91ll7b\" aria-label=\"Task-by-task Base vs Tuned diff\"><div class=\"panel-hdr svelte-91ll7b\"><span class=\"k svelte-91ll7b\">Task-by-Task Base vs. Tuned Diff</span> <div class=\"chip-bar svelte-91ll7b\" role=\"group\" aria-label=\"Filter task diffs\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div></div> <div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Task</th><th class=\"svelte-91ll7b\">Slice</th><th class=\"svelte-91ll7b\">Outcome</th><th class=\"svelte-91ll7b\">Score (Base → Tuned)</th><th class=\"svelte-91ll7b\">Reasoning (/60)</th><th class=\"svelte-91ll7b\">Notes</th></tr></thead><tbody></tbody></table></div></div>"), p2 = /* @__PURE__ */ n("<section class=\"panel svelte-91ll7b\" aria-label=\"Comparison verdict\"><div class=\"panel-hdr svelte-91ll7b\"><div class=\"title-row svelte-91ll7b\"><h3 class=\"svelte-91ll7b\">Gate Verdict</h3> <span> </span></div> <!></div> <div class=\"gate-pills svelte-91ll7b\" aria-label=\"Individual gate checks\"><span> </span> <span> </span> <span> </span> <span> </span> <span> </span></div> <dl class=\"delta-grid svelte-91ll7b\"><div><dt class=\"svelte-91ll7b\">Eval Strict Pass Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Eval Reasoning Δ (/60)</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Eval Style Δ (/40)</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Control Strict Pass Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Grounding Violation Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Router Escalation Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div></dl> <!> <!> <!></section>"), m2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td></tr>"), h2 = /* @__PURE__ */ n("<section class=\"panel svelte-91ll7b\" aria-label=\"Live grading summary\"><h3 class=\"svelte-91ll7b\">Live Grade Summary</h3> <div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Split</th><th class=\"svelte-91ll7b\">Tasks</th><th class=\"svelte-91ll7b\">Strict Pass</th><th class=\"svelte-91ll7b\">Mean Score</th><th class=\"svelte-91ll7b\">Reasoning /60</th><th class=\"svelte-91ll7b\">Style /40</th><th class=\"svelte-91ll7b\">Grounding</th><th class=\"svelte-91ll7b\">Latency p50 / p95</th></tr></thead><tbody></tbody></table></div></section>"), g2 = /* @__PURE__ */ n("<div class=\"stack svelte-91ll7b\"><div class=\"two-col svelte-91ll7b\"><section class=\"panel svelte-91ll7b\" aria-label=\"Go/No-Go report comparison\"><h3 class=\"svelte-91ll7b\">Go/No-Go Gate Comparison</h3> <p class=\"muted svelte-91ll7b\">Compare Base vs. Tuned evaluation JSON reports against pre-registered reasoning, strict\n        pass, control non-regression, grounding, and per-slice gates.</p> <div class=\"form svelte-91ll7b\"><label class=\"svelte-91ll7b\">Base report JSON path <input placeholder=\"staging/eval-base.json\" class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Tuned report JSON path <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-91ll7b\"/></label> <!> <label class=\"svelte-91ll7b\">Min slice count (optional, default 6) <input type=\"number\" min=\"1\" placeholder=\"6\" class=\"svelte-91ll7b\"/></label> <div class=\"row-actions svelte-91ll7b\"><button type=\"button\" class=\"btn primary svelte-91ll7b\">Compare Reports</button></div></div></section> <section class=\"panel svelte-91ll7b\" aria-label=\"Live endpoint grader\"><h3 class=\"svelte-91ll7b\">Live Endpoint Grader</h3> <p class=\"muted svelte-91ll7b\">Grade any local OpenAI-compatible <code>/v1</code> endpoint on benchmark splits and save a\n        reproducible evaluation report.</p> <div class=\"form svelte-91ll7b\"><div class=\"field-row svelte-91ll7b\"><label class=\"svelte-91ll7b\">Endpoint base URL <input type=\"url\" placeholder=\"http://127.0.0.1:9337/v1\" class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Model ID <input placeholder=\"Qwen3-4B-Q4_K_M\" class=\"svelte-91ll7b\"/></label></div> <label class=\"svelte-91ll7b\">Benchmark tasks JSONL path <input class=\"svelte-91ll7b\"/></label> <!> <div class=\"field-row svelte-91ll7b\"><label class=\"svelte-91ll7b\">Output report JSON path <input class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Splits <input placeholder=\"eval,control\" class=\"svelte-91ll7b\"/></label></div> <label class=\"svelte-91ll7b\">Local GGUF path (optional, binds model SHA-256) <input placeholder=\"staging/export/model-Q4_K_M.gguf\" class=\"svelte-91ll7b\"/></label> <div class=\"row-actions svelte-91ll7b\"><button type=\"button\" class=\"btn primary svelte-91ll7b\">Run Live Grade</button> <!></div></div></section></div> <!> <!> <!></div>"), _2 = {
+var t2 = /* @__PURE__ */ n("<span class=\"chip-pair svelte-91ll7b\"><code> </code> <button type=\"button\" class=\"chip svelte-91ll7b\">Base</button> <button type=\"button\" class=\"chip svelte-91ll7b\">Tuned</button></span>"), n2 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-91ll7b\" aria-label=\"Detected evaluation reports\"><span class=\"chip-label svelte-91ll7b\">Detected reports:</span> <!></div>"), r2 = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-91ll7b\"> </button>"), i2 = /* @__PURE__ */ n("<div class=\"chip-bar svelte-91ll7b\" aria-label=\"Detected benchmark task suites\"><span class=\"chip-label svelte-91ll7b\">Detected suites:</span> <!></div>"), a2 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-91ll7b\">Use as Base</button> <button type=\"button\" class=\"btn svelte-91ll7b\">Use as Tuned</button>", 1), o2 = /* @__PURE__ */ n("<span class=\"muted svelte-91ll7b\"> </span>"), s2 = /* @__PURE__ */ n("<div class=\"seg win svelte-91ll7b\"></div>"), c2 = /* @__PURE__ */ n("<div class=\"seg tie svelte-91ll7b\"></div>"), l2 = /* @__PURE__ */ n("<div class=\"seg loss svelte-91ll7b\"></div>"), u2 = /* @__PURE__ */ n("<div class=\"wlt-box svelte-91ll7b\"><div class=\"panel-hdr svelte-91ll7b\"><span class=\"k svelte-91ll7b\">Paired Eval Win / Loss / Tie</span> <span class=\"muted svelte-91ll7b\"> </span></div> <div class=\"wlt-bar svelte-91ll7b\"><!> <!> <!></div></div>"), d2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><span> </span></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"><!></td></tr>"), f2 = /* @__PURE__ */ n("<div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Slice</th><th class=\"svelte-91ll7b\">Status</th><th class=\"svelte-91ll7b\">Count</th><th class=\"svelte-91ll7b\">Strict Pass Δ</th><th class=\"svelte-91ll7b\">Reasoning Δ</th><th class=\"svelte-91ll7b\">Grounding Δ</th><th class=\"svelte-91ll7b\">W / L / T</th></tr></thead><tbody></tbody></table></div>"), p2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"><span> </span></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"muted svelte-91ll7b\"><!></td></tr>"), m2 = /* @__PURE__ */ n("<div class=\"diff-section svelte-91ll7b\" aria-label=\"Task-by-task Base vs Tuned diff\"><div class=\"panel-hdr svelte-91ll7b\"><span class=\"k svelte-91ll7b\">Task-by-Task Base vs. Tuned Diff</span> <div class=\"chip-bar svelte-91ll7b\" role=\"group\" aria-label=\"Filter task diffs\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div></div> <div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Task</th><th class=\"svelte-91ll7b\">Slice</th><th class=\"svelte-91ll7b\">Outcome</th><th class=\"svelte-91ll7b\">Score (Base → Tuned)</th><th class=\"svelte-91ll7b\">Reasoning (/60)</th><th class=\"svelte-91ll7b\">Notes</th></tr></thead><tbody></tbody></table></div></div>"), h2 = /* @__PURE__ */ n("<section class=\"panel svelte-91ll7b\" aria-label=\"Comparison verdict\"><div class=\"panel-hdr svelte-91ll7b\"><div class=\"title-row svelte-91ll7b\"><h3 class=\"svelte-91ll7b\">Gate Verdict</h3> <span> </span></div> <!></div> <div class=\"gate-pills svelte-91ll7b\" aria-label=\"Individual gate checks\"><span> </span> <span> </span> <span> </span> <span> </span> <span> </span></div> <dl class=\"delta-grid svelte-91ll7b\"><div><dt class=\"svelte-91ll7b\">Eval Strict Pass Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Eval Reasoning Δ (/60)</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Eval Style Δ (/40)</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Control Strict Pass Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Grounding Violation Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div> <div><dt class=\"svelte-91ll7b\">Router Escalation Δ</dt> <dd class=\"svelte-91ll7b\"> </dd></div></dl> <!> <!> <!></section>"), g2 = /* @__PURE__ */ n("<tr><td class=\"svelte-91ll7b\"><code> </code></td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td><td class=\"svelte-91ll7b\"> </td></tr>"), _2 = /* @__PURE__ */ n("<section class=\"panel svelte-91ll7b\" aria-label=\"Live grading summary\"><h3 class=\"svelte-91ll7b\">Live Grade Summary</h3> <div class=\"table-wrap svelte-91ll7b\"><table class=\"svelte-91ll7b\"><thead><tr><th class=\"svelte-91ll7b\">Split</th><th class=\"svelte-91ll7b\">Tasks</th><th class=\"svelte-91ll7b\">Strict Pass</th><th class=\"svelte-91ll7b\">Mean Score</th><th class=\"svelte-91ll7b\">Reasoning /60</th><th class=\"svelte-91ll7b\">Style /40</th><th class=\"svelte-91ll7b\">Grounding</th><th class=\"svelte-91ll7b\">Latency p50 / p95</th></tr></thead><tbody></tbody></table></div></section>"), e4 = /* @__PURE__ */ n("<div class=\"stack svelte-91ll7b\"><div class=\"two-col svelte-91ll7b\"><section class=\"panel svelte-91ll7b\" aria-label=\"Go/No-Go report comparison\"><h3 class=\"svelte-91ll7b\">Go/No-Go Gate Comparison</h3> <p class=\"muted svelte-91ll7b\">Compare Base vs. Tuned evaluation JSON reports against pre-registered reasoning, strict\n        pass, control non-regression, grounding, and per-slice gates.</p> <div class=\"form svelte-91ll7b\"><label class=\"svelte-91ll7b\">Base report JSON path <input placeholder=\"staging/eval-base.json\" class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Tuned report JSON path <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-91ll7b\"/></label> <!> <label class=\"svelte-91ll7b\">Min slice count (optional, default 6) <input type=\"number\" min=\"1\" placeholder=\"6\" class=\"svelte-91ll7b\"/></label> <div class=\"row-actions svelte-91ll7b\"><button type=\"button\" class=\"btn primary svelte-91ll7b\">Compare Reports</button></div></div></section> <section class=\"panel svelte-91ll7b\" aria-label=\"Live endpoint grader\"><h3 class=\"svelte-91ll7b\">Live Endpoint Grader</h3> <p class=\"muted svelte-91ll7b\">Grade any local OpenAI-compatible <code>/v1</code> endpoint on benchmark splits and save a\n        reproducible evaluation report.</p> <div class=\"form svelte-91ll7b\"><div class=\"field-row svelte-91ll7b\"><label class=\"svelte-91ll7b\">Endpoint base URL <input type=\"url\" placeholder=\"http://127.0.0.1:9337/v1\" class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Model ID <input placeholder=\"Qwen3-4B-Q4_K_M\" class=\"svelte-91ll7b\"/></label></div> <label class=\"svelte-91ll7b\">Benchmark tasks JSONL path <input class=\"svelte-91ll7b\"/></label> <!> <div class=\"field-row svelte-91ll7b\"><label class=\"svelte-91ll7b\">Output report JSON path <input class=\"svelte-91ll7b\"/></label> <label class=\"svelte-91ll7b\">Splits <input placeholder=\"eval,control\" class=\"svelte-91ll7b\"/></label></div> <label class=\"svelte-91ll7b\">Local GGUF path (optional, binds model SHA-256) <input placeholder=\"staging/export/model-Q4_K_M.gguf\" class=\"svelte-91ll7b\"/></label> <div class=\"row-actions svelte-91ll7b\"><button type=\"button\" class=\"btn primary svelte-91ll7b\">Run Live Grade</button> <!></div></div></section></div> <!> <!> <!></div>"), t4 = {
 	hash: "svelte-91ll7b",
 	code: ".stack.svelte-91ll7b {display:grid;gap:14px;}.two-col.svelte-91ll7b {display:grid;gap:14px;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));}.panel.svelte-91ll7b {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-91ll7b {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.title-row.svelte-91ll7b {align-items:center;display:flex;gap:10px;}.panel.svelte-91ll7b h3:where(.svelte-91ll7b) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-91ll7b {color:var(--md-muted);font-size:0.85rem;margin:0;}.k.svelte-91ll7b {color:var(--md-muted);font-size:0.78rem;letter-spacing:0.03em;text-transform:uppercase;}.form.svelte-91ll7b {display:grid;gap:10px;}.field-row.svelte-91ll7b {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));}label.svelte-91ll7b {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}input.svelte-91ll7b {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-91ll7b:focus-visible,\n  .btn.svelte-91ll7b:focus-visible,\n  .chip.svelte-91ll7b:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.chip-bar.svelte-91ll7b {align-items:center;display:flex;flex-wrap:wrap;gap:6px;}.chip-label.svelte-91ll7b {color:var(--md-muted);font-size:0.78rem;}.chip-pair.svelte-91ll7b {align-items:center;background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:999px;display:inline-flex;font-size:0.78rem;gap:6px;padding:2px 6px 2px 10px;}.chip.svelte-91ll7b {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;padding:2px 9px;}.chip.active.svelte-91ll7b {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);font-weight:600;}.diff-section.svelte-91ll7b {display:grid;gap:8px;}.row-actions.svelte-91ll7b,\n  .gate-pills.svelte-91ll7b {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-91ll7b {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-91ll7b {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-91ll7b:disabled {cursor:not-allowed;opacity:0.5;}.pill.svelte-91ll7b {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;white-space:nowrap;}.pill.good.svelte-91ll7b {border-color:var(--md-good);color:var(--md-good);}.pill.bad.svelte-91ll7b {border-color:var(--md-bad);color:var(--md-bad);}.delta-grid.svelte-91ll7b {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:10px 14px;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));margin:0;padding:12px;}.delta-grid.svelte-91ll7b dt:where(.svelte-91ll7b) {color:var(--md-muted);font-size:0.78rem;}.delta-grid.svelte-91ll7b dd:where(.svelte-91ll7b) {font-size:1rem;font-weight:600;margin:2px 0 0;}.wlt-box.svelte-91ll7b {display:grid;gap:6px;}.wlt-bar.svelte-91ll7b {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:999px;display:flex;height:10px;overflow:hidden;}.seg.win.svelte-91ll7b {background:var(--md-good);}.seg.tie.svelte-91ll7b {background:var(--md-border);}.seg.loss.svelte-91ll7b {background:var(--md-bad);}.table-wrap.svelte-91ll7b {overflow-x:auto;}table.svelte-91ll7b {border-collapse:collapse;font-size:0.9rem;width:100%;}th.svelte-91ll7b,\n  td.svelte-91ll7b {border-bottom:1px solid var(--md-border-soft);padding:10px;text-align:left;}th.svelte-91ll7b {color:var(--md-muted);font-size:0.78rem;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;}"
 };
 ac(["click"]);
 // src/components/LossSparkline.svelte
-var e4 = /* @__PURE__ */ n("<div class=\"spark-wrap svelte-1p7ogni\"><div class=\"spark-meta svelte-1p7ogni\"><span class=\"k svelte-1p7ogni\"> </span> <span class=\"nums svelte-1p7ogni\"> <strong class=\"svelte-1p7ogni\"> </strong> </span></div> <svg class=\"spark svelte-1p7ogni\" preserveAspectRatio=\"none\" role=\"img\"><polyline fill=\"none\" stroke=\"var(--md-accent)\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"></polyline></svg></div>"), t4 = {
+var n4 = /* @__PURE__ */ n("<div class=\"spark-wrap svelte-1p7ogni\"><div class=\"spark-meta svelte-1p7ogni\"><span class=\"k svelte-1p7ogni\"> </span> <span class=\"nums svelte-1p7ogni\"> <strong class=\"svelte-1p7ogni\"> </strong> </span></div> <svg class=\"spark svelte-1p7ogni\" preserveAspectRatio=\"none\" role=\"img\"><polyline fill=\"none\" stroke=\"var(--md-accent)\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"></polyline></svg></div>"), r4 = {
 	hash: "svelte-1p7ogni",
 	code: ".spark-wrap.svelte-1p7ogni {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:6px;padding:10px 12px;}.spark-meta.svelte-1p7ogni {align-items:baseline;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;}.k.svelte-1p7ogni {color:var(--md-muted);font-size:0.78rem;letter-spacing:0.03em;text-transform:uppercase;}.nums.svelte-1p7ogni {color:var(--md-muted);font-size:0.85rem;}.nums.svelte-1p7ogni strong:where(.svelte-1p7ogni) {color:var(--md-fg);font-weight:600;}.spark.svelte-1p7ogni {display:block;height:56px;width:100%;}"
 }, 
 // src/components/JobInspector.svelte
-n4 = /* @__PURE__ */ n("· GGUF: <code> </code>", 1), r4 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\">Evaluate in Gate</button>"), i4 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\"> </button>"), a4 = /* @__PURE__ */ n("<li> </li>"), o4 = /* @__PURE__ */ n("<li class=\"step current svelte-7itlk8\"> </li>"), s4 = /* @__PURE__ */ n("<span class=\"muted svelte-7itlk8\">@ <code> </code></span>"), c4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\"> </dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), l4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">Acceleration &amp; Fallback</dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), u4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">DPO Dataset</dt> <dd class=\"svelte-7itlk8\"><code> </code></dd>", 1), d4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">Last Detail</dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), f4 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\" aria-label=\"Job configuration and hyperparameters\"><h4 class=\"svelte-7itlk8\">Job Configuration</h4> <dl class=\"kv svelte-7itlk8\"><dt class=\"svelte-7itlk8\">Base Model</dt> <dd class=\"svelte-7itlk8\"><code> </code> <!></dd> <dt class=\"svelte-7itlk8\">Recipe &amp; Quant</dt> <dd class=\"svelte-7itlk8\"><code> </code> · <code> </code></dd> <dt class=\"svelte-7itlk8\">LoRA / Context</dt> <dd class=\"svelte-7itlk8\"> </dd> <!> <!> <dt class=\"svelte-7itlk8\">Guardrails &amp; Runs</dt> <dd class=\"svelte-7itlk8\"> <!> <!></dd> <dt class=\"svelte-7itlk8\">Timestamps</dt> <dd class=\"svelte-7itlk8\"> </dd> <dt class=\"svelte-7itlk8\">SFT Dataset</dt> <dd class=\"svelte-7itlk8\"><code> </code></dd> <!> <!></dl></div>"), p4 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\"><h4 class=\"svelte-7itlk8\">Promote Job with Go/No-Go Reports</h4> <p class=\"muted svelte-7itlk8\">Provide Base and Tuned evaluation report JSON paths to run Go/No-Go verification and\n        atomically promote this job's exported GGUF into the active slot.</p> <div class=\"inline-form svelte-7itlk8\"><label class=\"svelte-7itlk8\">Base report JSON (optional) <input placeholder=\"staging/eval-base.json\" class=\"svelte-7itlk8\"/></label> <label class=\"svelte-7itlk8\">Tuned report JSON (optional) <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-7itlk8\"/></label> <label class=\"svelte-7itlk8\">Target slot dir (optional) <input placeholder=\"/var/lib/mesh-distill/slot\" class=\"svelte-7itlk8\"/></label></div> <div class=\"row-actions svelte-7itlk8\"><button type=\"button\" class=\"btn primary svelte-7itlk8\">Verify &amp; Promote Job</button></div></div>"), m4 = /* @__PURE__ */ n("· Gate: <strong> </strong>", 1), h4 = /* @__PURE__ */ n("<li class=\"svelte-7itlk8\"><span> </span> <strong> </strong> <span class=\"muted svelte-7itlk8\"> </span></li>"), g4 = /* @__PURE__ */ n("<p class=\"err-line svelte-7itlk8\"> </p>"), _4 = /* @__PURE__ */ n("<div class=\"err-list svelte-7itlk8\"></div>"), e3 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\" aria-label=\"Bundle verification result\"><div class=\"panel-hdr svelte-7itlk8\"><h4 class=\"svelte-7itlk8\">Bundle Integrity</h4> <span> </span></div> <p class=\"muted svelte-7itlk8\">Manifest: <code> </code> <!></p> <ul class=\"checks svelte-7itlk8\"></ul> <!></div>"), t3 = /* @__PURE__ */ n("<button type=\"button\"> </button>"), n3 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\">Copy Logs</button>"), r3 = /* @__PURE__ */ n("<pre class=\"logs svelte-7itlk8\"> </pre>"), i3 = /* @__PURE__ */ n("<p class=\"muted svelte-7itlk8\"> </p>"), a3 = /* @__PURE__ */ n("<p class=\"muted svelte-7itlk8\">No worker log lines recorded yet.</p>"), o3 = /* @__PURE__ */ n("<h4 class=\"svelte-7itlk8\">Eval Server Log</h4> <pre class=\"logs svelte-7itlk8\"> </pre>", 1), s3 = /* @__PURE__ */ n("<section class=\"panel svelte-7itlk8\"><div class=\"panel-hdr svelte-7itlk8\"><div><h3 class=\"svelte-7itlk8\"> </h3> <p class=\"muted svelte-7itlk8\">Output: <code> </code> <!></p></div> <div class=\"row-actions svelte-7itlk8\"><button type=\"button\" class=\"btn svelte-7itlk8\"> </button> <button type=\"button\" class=\"btn svelte-7itlk8\">Verify Bundle</button> <!> <!> <button type=\"button\" class=\"btn svelte-7itlk8\">Close</button></div></div> <ol class=\"stepper svelte-7itlk8\" aria-label=\"Job lifecycle stages\"><!> <!></ol> <!> <!> <!> <!> <div class=\"log-controls svelte-7itlk8\"><label class=\"filter-label svelte-7itlk8\">Filter logs <input type=\"search\" placeholder=\"Search worker or eval logs…\" class=\"svelte-7itlk8\"/></label> <label class=\"tail-label svelte-7itlk8\">Tail lines <select class=\"svelte-7itlk8\"><option>80 lines</option><option>200 lines</option><option>500 lines</option></select></label> <!> <button type=\"button\" class=\"btn svelte-7itlk8\"> </button> <!></div> <!> <!></section>"), c3 = {
+i4 = /* @__PURE__ */ n("· GGUF: <code> </code>", 1), a4 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\">Evaluate in Gate</button>"), o4 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\"> </button>"), s4 = /* @__PURE__ */ n("<li> </li>"), c4 = /* @__PURE__ */ n("<li class=\"step current svelte-7itlk8\"> </li>"), l4 = /* @__PURE__ */ n("<span class=\"muted svelte-7itlk8\">@ <code> </code></span>"), u4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\"> </dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), d4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">Acceleration &amp; Fallback</dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), f4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">DPO Dataset</dt> <dd class=\"svelte-7itlk8\"><code> </code></dd>", 1), p4 = /* @__PURE__ */ n("<dt class=\"svelte-7itlk8\">Last Detail</dt> <dd class=\"svelte-7itlk8\"> </dd>", 1), m4 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\" aria-label=\"Job configuration and hyperparameters\"><h4 class=\"svelte-7itlk8\">Job Configuration</h4> <dl class=\"kv svelte-7itlk8\"><dt class=\"svelte-7itlk8\">Base Model</dt> <dd class=\"svelte-7itlk8\"><code> </code> <!></dd> <dt class=\"svelte-7itlk8\">Recipe &amp; Quant</dt> <dd class=\"svelte-7itlk8\"><code> </code> · <code> </code></dd> <dt class=\"svelte-7itlk8\">LoRA / Context</dt> <dd class=\"svelte-7itlk8\"> </dd> <!> <!> <dt class=\"svelte-7itlk8\">Guardrails &amp; Runs</dt> <dd class=\"svelte-7itlk8\"> <!> <!></dd> <dt class=\"svelte-7itlk8\">Timestamps</dt> <dd class=\"svelte-7itlk8\"> </dd> <dt class=\"svelte-7itlk8\">SFT Dataset</dt> <dd class=\"svelte-7itlk8\"><code> </code></dd> <!> <!></dl></div>"), h4 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\"><h4 class=\"svelte-7itlk8\">Promote Job with Go/No-Go Reports</h4> <p class=\"muted svelte-7itlk8\">Provide Base and Tuned evaluation report JSON paths to run Go/No-Go verification and\n        atomically promote this job's exported GGUF into the active slot.</p> <div class=\"inline-form svelte-7itlk8\"><label class=\"svelte-7itlk8\">Base report JSON (optional) <input placeholder=\"staging/eval-base.json\" class=\"svelte-7itlk8\"/></label> <label class=\"svelte-7itlk8\">Tuned report JSON (optional) <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-7itlk8\"/></label> <label class=\"svelte-7itlk8\">Target slot dir (optional) <input placeholder=\"/var/lib/mesh-distill/slot\" class=\"svelte-7itlk8\"/></label></div> <div class=\"row-actions svelte-7itlk8\"><button type=\"button\" class=\"btn primary svelte-7itlk8\">Verify &amp; Promote Job</button></div></div>"), g4 = /* @__PURE__ */ n("· Gate: <strong> </strong>", 1), _4 = /* @__PURE__ */ n("<li class=\"svelte-7itlk8\"><span> </span> <strong> </strong> <span class=\"muted svelte-7itlk8\"> </span></li>"), e3 = /* @__PURE__ */ n("<p class=\"err-line svelte-7itlk8\"> </p>"), t3 = /* @__PURE__ */ n("<div class=\"err-list svelte-7itlk8\"></div>"), n3 = /* @__PURE__ */ n("<div class=\"subcard svelte-7itlk8\" aria-label=\"Bundle verification result\"><div class=\"panel-hdr svelte-7itlk8\"><h4 class=\"svelte-7itlk8\">Bundle Integrity</h4> <span> </span></div> <p class=\"muted svelte-7itlk8\">Manifest: <code> </code> <!></p> <ul class=\"checks svelte-7itlk8\"></ul> <!></div>"), r3 = /* @__PURE__ */ n("<button type=\"button\"> </button>"), i3 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-7itlk8\">Copy Logs</button>"), a3 = /* @__PURE__ */ n("<pre class=\"logs svelte-7itlk8\"> </pre>"), o3 = /* @__PURE__ */ n("<p class=\"muted svelte-7itlk8\"> </p>"), s3 = /* @__PURE__ */ n("<p class=\"muted svelte-7itlk8\">No worker log lines recorded yet.</p>"), c3 = /* @__PURE__ */ n("<h4 class=\"svelte-7itlk8\">Eval Server Log</h4> <pre class=\"logs svelte-7itlk8\"> </pre>", 1), l3 = /* @__PURE__ */ n("<section class=\"panel svelte-7itlk8\"><div class=\"panel-hdr svelte-7itlk8\"><div><h3 class=\"svelte-7itlk8\"> </h3> <p class=\"muted svelte-7itlk8\">Output: <code> </code> <!></p></div> <div class=\"row-actions svelte-7itlk8\"><button type=\"button\" class=\"btn svelte-7itlk8\"> </button> <button type=\"button\" class=\"btn svelte-7itlk8\">Verify Bundle</button> <!> <!> <button type=\"button\" class=\"btn svelte-7itlk8\">Close</button></div></div> <ol class=\"stepper svelte-7itlk8\" aria-label=\"Job lifecycle stages\"><!> <!></ol> <!> <!> <!> <!> <div class=\"log-controls svelte-7itlk8\"><label class=\"filter-label svelte-7itlk8\">Filter logs <input type=\"search\" placeholder=\"Search worker or eval logs…\" class=\"svelte-7itlk8\"/></label> <label class=\"tail-label svelte-7itlk8\">Tail lines <select class=\"svelte-7itlk8\"><option>80 lines</option><option>200 lines</option><option>500 lines</option></select></label> <!> <button type=\"button\" class=\"btn svelte-7itlk8\"> </button> <!></div> <!> <!></section>"), u3 = {
 	hash: "svelte-7itlk8",
 	code: ".panel.svelte-7itlk8 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-7itlk8 {align-items:flex-start;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;}.panel-hdr.svelte-7itlk8 h3:where(.svelte-7itlk8),\n  .panel.svelte-7itlk8 h4:where(.svelte-7itlk8) {font-size:1rem;font-weight:600;margin:0;}.muted.svelte-7itlk8 {color:var(--md-muted);font-size:0.85rem;margin:0;}.row-actions.svelte-7itlk8 {display:flex;flex-wrap:wrap;gap:6px;}.btn.svelte-7itlk8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-7itlk8 {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-7itlk8:disabled {cursor:not-allowed;opacity:0.5;}.btn.svelte-7itlk8:focus-visible,\n  input.svelte-7itlk8:focus-visible,\n  select.svelte-7itlk8:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.pill.svelte-7itlk8 {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;white-space:nowrap;}.pill.good.svelte-7itlk8 {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-7itlk8 {border-color:var(--md-warn);color:var(--md-warn);}.pill.bad.svelte-7itlk8 {border-color:var(--md-bad);color:var(--md-bad);}.stepper.svelte-7itlk8 {display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0;}.step.svelte-7itlk8 {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:999px;color:var(--md-muted);font-size:0.78rem;padding:2px 9px;}.step.done.svelte-7itlk8 {border-color:var(--md-good);color:var(--md-good);}.step.current.svelte-7itlk8 {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);font-weight:600;}.subcard.svelte-7itlk8 {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:10px;padding:12px;}.inline-form.svelte-7itlk8 {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));}.log-controls.svelte-7itlk8 {display:flex;flex-wrap:wrap;gap:10px;}.filter-label.svelte-7itlk8 {flex:1;min-width:220px;}.tail-label.svelte-7itlk8 {min-width:130px;}label.svelte-7itlk8 {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}input.svelte-7itlk8,\n  select.svelte-7itlk8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}.checks.svelte-7itlk8 {display:grid;gap:6px;list-style:none;margin:0;padding:0;}.checks.svelte-7itlk8 li:where(.svelte-7itlk8) {align-items:center;display:flex;flex-wrap:wrap;font-size:0.85rem;gap:8px;}.err-list.svelte-7itlk8 {display:grid;gap:4px;}.err-line.svelte-7itlk8 {color:var(--md-bad);font-size:0.85rem;margin:0;}.kv.svelte-7itlk8 {display:grid;gap:6px 12px;grid-template-columns:minmax(120px, auto) 1fr;margin:0;}.kv.svelte-7itlk8 dt:where(.svelte-7itlk8) {color:var(--md-muted);font-size:0.85rem;font-weight:600;}.kv.svelte-7itlk8 dd:where(.svelte-7itlk8) {font-size:0.85rem;margin:0;word-break:break-word;}.logs.svelte-7itlk8 {background:var(--md-bg);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);font-size:0.85rem;margin:0;max-height:280px;overflow:auto;padding:10px 12px;white-space:pre-wrap;}"
 };
 ac(["click", "change"]);
 // src/components/LossCompareChart.svelte
-var l3 = /* @__PURE__ */ n("<span class=\"muted svelte-2vyu8m\"> </span>"), u3 = /* @__PURE__ */ n("<span class=\"muted svelte-2vyu8m\">No numeric loss points loaded for the selected job(s).</span>"), d3 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-2vyu8m\">Clear Comparison</button>"), f3 = /* @__PURE__ */ r("<circle r=\"3.5\"></circle>"), p3 = /* @__PURE__ */ r("<polyline fill=\"none\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"></polyline>"), m3 = /* @__PURE__ */ n("<li class=\"svelte-2vyu8m\"><span class=\"swatch svelte-2vyu8m\"></span> <code> </code> <span class=\"muted svelte-2vyu8m\"> </span> <span class=\"nums svelte-2vyu8m\"> <strong class=\"svelte-2vyu8m\"> </strong> </span></li>"), h3 = /* @__PURE__ */ n("<svg class=\"compare-svg svelte-2vyu8m\" preserveAspectRatio=\"none\" role=\"img\"></svg> <ul class=\"legend svelte-2vyu8m\"></ul>", 1), g3 = /* @__PURE__ */ n("<li class=\"svelte-2vyu8m\"><code> </code> <span class=\"muted svelte-2vyu8m\"> </span> <span> </span></li>"), _3 = /* @__PURE__ */ n("<ul class=\"legend svelte-2vyu8m\"></ul>"), e6 = /* @__PURE__ */ n("<section class=\"compare-card svelte-2vyu8m\" aria-label=\"Multi-run loss comparison\"><div class=\"compare-head svelte-2vyu8m\"><div><h4 class=\"svelte-2vyu8m\"> </h4> <!></div> <!></div> <!> <!></section>"), t6 = {
+var d3 = /* @__PURE__ */ n("<span class=\"muted svelte-2vyu8m\"> </span>"), f3 = /* @__PURE__ */ n("<span class=\"muted svelte-2vyu8m\">No numeric loss points loaded for the selected job(s).</span>"), p3 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-2vyu8m\">Clear Comparison</button>"), m3 = /* @__PURE__ */ r("<circle r=\"3.5\"></circle>"), h3 = /* @__PURE__ */ r("<polyline fill=\"none\" stroke-width=\"2\" vector-effect=\"non-scaling-stroke\"></polyline>"), g3 = /* @__PURE__ */ n("<li class=\"svelte-2vyu8m\"><span class=\"swatch svelte-2vyu8m\"></span> <code> </code> <span class=\"muted svelte-2vyu8m\"> </span> <span class=\"nums svelte-2vyu8m\"> <strong class=\"svelte-2vyu8m\"> </strong> </span></li>"), _3 = /* @__PURE__ */ n("<svg class=\"compare-svg svelte-2vyu8m\" preserveAspectRatio=\"none\" role=\"img\"></svg> <ul class=\"legend svelte-2vyu8m\"></ul>", 1), e6 = /* @__PURE__ */ n("<li class=\"svelte-2vyu8m\"><code> </code> <span class=\"muted svelte-2vyu8m\"> </span> <span> </span></li>"), t6 = /* @__PURE__ */ n("<ul class=\"legend svelte-2vyu8m\"></ul>"), n6 = /* @__PURE__ */ n("<section class=\"compare-card svelte-2vyu8m\" aria-label=\"Multi-run loss comparison\"><div class=\"compare-head svelte-2vyu8m\"><div><h4 class=\"svelte-2vyu8m\"> </h4> <!></div> <!></div> <!> <!></section>"), r6 = {
 	hash: "svelte-2vyu8m",
 	code: ".compare-card.svelte-2vyu8m {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:10px;padding:14px 16px;}.compare-head.svelte-2vyu8m {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.compare-head.svelte-2vyu8m h4:where(.svelte-2vyu8m) {font-size:1rem;margin:0 0 2px;}.muted.svelte-2vyu8m {color:var(--md-muted);font-size:0.85rem;}.err.svelte-2vyu8m {color:var(--md-bad);font-size:0.85rem;}.compare-svg.svelte-2vyu8m {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:block;height:104px;width:100%;}.legend.svelte-2vyu8m {display:grid;gap:6px;list-style:none;margin:0;padding:0;}.legend.svelte-2vyu8m li:where(.svelte-2vyu8m) {align-items:center;display:flex;flex-wrap:wrap;font-size:0.85rem;gap:8px;}.swatch.svelte-2vyu8m {border-radius:999px;display:inline-block;height:8px;width:18px;}.nums.svelte-2vyu8m {color:var(--md-muted);margin-left:auto;}.nums.svelte-2vyu8m strong:where(.svelte-2vyu8m) {color:var(--md-fg);}.btn.svelte-2vyu8m {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:5px 10px;}"
 };
 ac(["click"]);
 // src/components/JobsTab.svelte
-var n6 = (e, t = f, n = f) => {
-	var r = s6(), i = B(r), a = (e) => {
-		var r = r6(), i = z(r);
+var i6 = (e, t = f, n = f) => {
+	var r = l6(), i = B(r), a = (e) => {
+		var r = a6(), i = z(r);
 		Q(i, "aria-valuemin", 0), Q(i, "aria-valuemax", 100);
 		var a = V(i), o = H(i, 2), s = z(o), c = H(s), l = (e) => {
 			var n = hf();
@@ -3147,16 +3171,16 @@ var n6 = (e, t = f, n = f) => {
 			Q(i, "aria-label", `${t().id ?? ""} progress`), Q(i, "aria-valuenow", n()), sm(a, `width: ${n() ?? ""}%`), q(s, `${t().progress?.stage ?? ""} ${n() ?? ""}% `);
 		}), K(e, r);
 	}, o = (e) => {
-		var n = i6(), r = V(n, !0);
+		var n = o6(), r = V(n, !0);
 		U(() => q(r, t().progress.stage)), K(e, n);
 	}, s = (e) => {
-		K(e, a6());
+		K(e, s6());
 	};
 	J(i, (e) => {
 		n() === null ? t().progress?.stage ? e(o, 1) : e(s, -1) : e(a);
 	});
 	var c = H(i, 2), l = (e) => {
-		var n = o6(), r = z(n), i = (e) => {
+		var n = c6(), r = z(n), i = (e) => {
 			var n = hf();
 			U((e) => q(n, `loss ${e ?? ""}`), [() => t().progress.loss.toFixed(4)]), K(e, n);
 		};
@@ -3180,24 +3204,24 @@ var n6 = (e, t = f, n = f) => {
 	J(c, (e) => {
 		(t().progress?.loss != null || t().progress?.message) && e(l);
 	}), K(e, r);
-}, r6 = /* @__PURE__ */ n("<div class=\"prog svelte-66ywof\"><div class=\"bar svelte-66ywof\" role=\"progressbar\"><div class=\"fill svelte-66ywof\"></div></div> <span> <!></span></div>"), i6 = /* @__PURE__ */ n("<span class=\"muted svelte-66ywof\"> </span>"), a6 = /* @__PURE__ */ n("<span class=\"muted svelte-66ywof\">—</span>"), o6 = /* @__PURE__ */ n("<div class=\"muted svelte-66ywof\"><!> <!> <!></div>"), s6 = /* @__PURE__ */ n("<!> <!>", 1), c6 = /* @__PURE__ */ n("<p class=\"muted svelte-66ywof\">Loading distillation jobs…</p>"), l6 = /* @__PURE__ */ n("<p class=\"muted svelte-66ywof\">No distillation jobs yet. Use <strong>Distill &amp; Data</strong> or run <code>mesh-distill distill</code>.</p>"), u6 = /* @__PURE__ */ n("<div class=\"toolbar svelte-66ywof\"><div class=\"chip-bar svelte-66ywof\" role=\"group\" aria-label=\"Filter jobs by status\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div> <input type=\"search\" class=\"job-search svelte-66ywof\" aria-label=\"Search jobs\" placeholder=\"Filter by ID, model, or detail…\"/></div>"), d6 = /* @__PURE__ */ n("<div class=\"empty-filter svelte-66ywof\"><p class=\"muted svelte-66ywof\">No jobs match the current filter.</p> <button type=\"button\" class=\"btn svelte-66ywof\">Reset filters</button></div>"), f6 = /* @__PURE__ */ n("<div class=\"detail svelte-66ywof\"> </div>"), p6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn primary svelte-66ywof\"> </button>"), m6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-66ywof\"> </button>"), h6 = /* @__PURE__ */ n("<button type=\"button\"> </button>"), g6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn danger svelte-66ywof\"> </button> <button type=\"button\" class=\"btn svelte-66ywof\">Keep</button>", 1), _6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-66ywof\">Delete</button>"), eb = /* @__PURE__ */ n("<tr><td class=\"svelte-66ywof\"><button type=\"button\" class=\"link svelte-66ywof\"> </button> <!> <!></td><td class=\"svelte-66ywof\"><div> </div> <div class=\"muted svelte-66ywof\"> </div></td><td class=\"svelte-66ywof\"><span> </span></td><td class=\"svelte-66ywof\"><!></td><td class=\"row-actions svelte-66ywof\"><!> <!> <!> <button type=\"button\" class=\"btn svelte-66ywof\"> </button> <!> <!></td></tr>"), tb = /* @__PURE__ */ n("<div class=\"table-wrap svelte-66ywof\"><table class=\"svelte-66ywof\"><thead><tr><th class=\"svelte-66ywof\">Job</th><th class=\"svelte-66ywof\">Model &amp; Recipe</th><th class=\"svelte-66ywof\">Phase</th><th class=\"svelte-66ywof\">Progress</th><th class=\"svelte-66ywof\">Actions</th></tr></thead><tbody></tbody></table></div>"), nb = /* @__PURE__ */ n("<section class=\"panel svelte-66ywof\" aria-label=\"Distillation jobs\"><!></section> <!> <!>", 1), rb = {
+}, a6 = /* @__PURE__ */ n("<div class=\"prog svelte-66ywof\"><div class=\"bar svelte-66ywof\" role=\"progressbar\"><div class=\"fill svelte-66ywof\"></div></div> <span> <!></span></div>"), o6 = /* @__PURE__ */ n("<span class=\"muted svelte-66ywof\"> </span>"), s6 = /* @__PURE__ */ n("<span class=\"muted svelte-66ywof\">—</span>"), c6 = /* @__PURE__ */ n("<div class=\"muted svelte-66ywof\"><!> <!> <!></div>"), l6 = /* @__PURE__ */ n("<!> <!>", 1), u6 = /* @__PURE__ */ n("<p class=\"muted svelte-66ywof\">Loading distillation jobs…</p>"), d6 = /* @__PURE__ */ n("<p class=\"muted svelte-66ywof\">No distillation jobs yet. Use <strong>Distill &amp; Data</strong> or run <code>mesh-distill distill</code>.</p>"), f6 = /* @__PURE__ */ n("<div class=\"toolbar svelte-66ywof\"><div class=\"chip-bar svelte-66ywof\" role=\"group\" aria-label=\"Filter jobs by status\"><button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button> <button type=\"button\"> </button></div> <input type=\"search\" class=\"job-search svelte-66ywof\" aria-label=\"Search jobs\" placeholder=\"Filter by ID, model, or detail…\"/></div>"), p6 = /* @__PURE__ */ n("<div class=\"empty-filter svelte-66ywof\"><p class=\"muted svelte-66ywof\">No jobs match the current filter.</p> <button type=\"button\" class=\"btn svelte-66ywof\">Reset filters</button></div>"), m6 = /* @__PURE__ */ n("<div class=\"detail svelte-66ywof\"> </div>"), h6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn primary svelte-66ywof\"> </button>"), g6 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-66ywof\"> </button>"), _6 = /* @__PURE__ */ n("<button type=\"button\"> </button>"), eb = /* @__PURE__ */ n("<button type=\"button\" class=\"btn danger svelte-66ywof\"> </button> <button type=\"button\" class=\"btn svelte-66ywof\">Keep</button>", 1), tb = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-66ywof\">Delete</button>"), nb = /* @__PURE__ */ n("<tr><td class=\"svelte-66ywof\"><button type=\"button\" class=\"link svelte-66ywof\"> </button> <!> <!></td><td class=\"svelte-66ywof\"><div> </div> <div class=\"muted svelte-66ywof\"> </div></td><td class=\"svelte-66ywof\"><span> </span></td><td class=\"svelte-66ywof\"><!></td><td class=\"row-actions svelte-66ywof\"><!> <!> <!> <button type=\"button\" class=\"btn svelte-66ywof\"> </button> <!> <!></td></tr>"), rb = /* @__PURE__ */ n("<div class=\"table-wrap svelte-66ywof\"><table class=\"svelte-66ywof\"><thead><tr><th class=\"svelte-66ywof\">Job</th><th class=\"svelte-66ywof\">Model &amp; Recipe</th><th class=\"svelte-66ywof\">Phase</th><th class=\"svelte-66ywof\">Progress</th><th class=\"svelte-66ywof\">Actions</th></tr></thead><tbody></tbody></table></div>"), ib = /* @__PURE__ */ n("<section class=\"panel svelte-66ywof\" aria-label=\"Distillation jobs\"><!></section> <!> <!>", 1), ab = {
 	hash: "svelte-66ywof",
 	code: ".panel.svelte-66ywof {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.toolbar.svelte-66ywof {align-items:center;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.chip-bar.svelte-66ywof {display:flex;flex-wrap:wrap;gap:6px;}.chip.svelte-66ywof {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;padding:3px 10px;}.chip.active.svelte-66ywof {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);font-weight:600;}.job-search.svelte-66ywof {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;font-size:0.85rem;min-width:210px;padding:5px 10px;}.muted.svelte-66ywof,\n  .detail.svelte-66ywof {color:var(--md-muted);font-size:0.85rem;margin:0;}.detail.svelte-66ywof {font-size:0.78rem;margin-top:2px;}.table-wrap.svelte-66ywof {overflow-x:auto;}table.svelte-66ywof {border-collapse:collapse;font-size:0.9rem;width:100%;}th.svelte-66ywof,\n  td.svelte-66ywof {border-bottom:1px solid var(--md-border-soft);padding:10px;text-align:left;vertical-align:top;}th.svelte-66ywof {color:var(--md-muted);font-size:0.78rem;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;}tr.selected.svelte-66ywof {background:var(--md-panel);}.link.svelte-66ywof {background:none;border:none;border-radius:var(--md-radius);color:var(--md-accent);cursor:pointer;font:inherit;font-weight:600;padding:0;}.link.svelte-66ywof:focus-visible,\n  .btn.svelte-66ywof:focus-visible,\n  .chip.svelte-66ywof:focus-visible,\n  .job-search.svelte-66ywof:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.btn.svelte-66ywof {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-66ywof {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.danger.svelte-66ywof {border-color:var(--md-bad);color:var(--md-bad);}.btn.svelte-66ywof:disabled {cursor:not-allowed;opacity:0.5;}.pill.svelte-66ywof {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;white-space:nowrap;}.pill.good.svelte-66ywof {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-66ywof {border-color:var(--md-warn);color:var(--md-warn);}.pill.bad.svelte-66ywof {border-color:var(--md-bad);color:var(--md-bad);}.prog.svelte-66ywof {display:grid;font-size:0.78rem;gap:4px;min-width:140px;}.bar.svelte-66ywof {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:999px;height:6px;overflow:hidden;}.fill.svelte-66ywof {background:var(--md-accent);height:100%;}.row-actions.svelte-66ywof,\n  .empty-filter.svelte-66ywof {align-items:center;display:flex;flex-wrap:wrap;gap:8px;}.btn.active-cmp.svelte-66ywof {border-color:var(--md-accent);color:var(--md-accent);}"
 };
 ac(["click"]);
 // src/components/DirectPromoteCard.svelte
-var ib = /* @__PURE__ */ n("<div class=\"field-row svelte-16bedfl\"><label class=\"svelte-16bedfl\">Candidate GGUF path <input placeholder=\"staging/export/model-Q4_K_M.gguf\" class=\"svelte-16bedfl\"/></label> <label class=\"svelte-16bedfl\">Base eval report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-16bedfl\"/></label> <label class=\"svelte-16bedfl\">Tuned eval report JSON <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-16bedfl\"/></label></div> <div class=\"field-row svelte-16bedfl\"><label class=\"svelte-16bedfl\">Target slot directory (optional) <input placeholder=\"Default promoted slot\" class=\"svelte-16bedfl\"/></label> <label class=\"checkbox-row svelte-16bedfl\"><input type=\"checkbox\" class=\"svelte-16bedfl\"/> <span>Allow promotion when tuned report omits model_sha256</span></label></div> <div class=\"row-actions svelte-16bedfl\"><button type=\"button\" class=\"btn primary svelte-16bedfl\"> </button></div>", 1), ab = /* @__PURE__ */ n("<section class=\"panel svelte-16bedfl\" aria-label=\"Promote standalone GGUF candidate\"><div class=\"panel-hdr svelte-16bedfl\"><div><h3 class=\"svelte-16bedfl\">Promote Standalone GGUF</h3> <p class=\"muted svelte-16bedfl\">Atomically promote any local GGUF file into the active slot after verifying Base vs. Tuned\n        Go/No-Go evaluation reports, even without a tracked distillation job.</p></div> <button type=\"button\" class=\"btn svelte-16bedfl\"> </button></div> <!></section>"), ob = {
+var ob = /* @__PURE__ */ n("<div class=\"field-row svelte-16bedfl\"><label class=\"svelte-16bedfl\">Candidate GGUF path <input placeholder=\"staging/export/model-Q4_K_M.gguf\" class=\"svelte-16bedfl\"/></label> <label class=\"svelte-16bedfl\">Base eval report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-16bedfl\"/></label> <label class=\"svelte-16bedfl\">Tuned eval report JSON <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-16bedfl\"/></label></div> <div class=\"field-row svelte-16bedfl\"><label class=\"svelte-16bedfl\">Target slot directory (optional) <input placeholder=\"Default promoted slot\" class=\"svelte-16bedfl\"/></label> <label class=\"checkbox-row svelte-16bedfl\"><input type=\"checkbox\" class=\"svelte-16bedfl\"/> <span>Allow promotion when tuned report omits model_sha256</span></label></div> <div class=\"row-actions svelte-16bedfl\"><button type=\"button\" class=\"btn primary svelte-16bedfl\"> </button></div>", 1), sb = /* @__PURE__ */ n("<section class=\"panel svelte-16bedfl\" aria-label=\"Promote standalone GGUF candidate\"><div class=\"panel-hdr svelte-16bedfl\"><div><h3 class=\"svelte-16bedfl\">Promote Standalone GGUF</h3> <p class=\"muted svelte-16bedfl\">Atomically promote any local GGUF file into the active slot after verifying Base vs. Tuned\n        Go/No-Go evaluation reports, even without a tracked distillation job.</p></div> <button type=\"button\" class=\"btn svelte-16bedfl\"> </button></div> <!></section>"), cb = {
 	hash: "svelte-16bedfl",
 	code: ".panel.svelte-16bedfl {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-16bedfl {align-items:flex-start;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.panel.svelte-16bedfl h3:where(.svelte-16bedfl) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-16bedfl {color:var(--md-muted);font-size:0.85rem;margin:0;}.field-row.svelte-16bedfl {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));}label.svelte-16bedfl {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}.checkbox-row.svelte-16bedfl {align-items:center;display:flex;gap:8px;}input.svelte-16bedfl:not([type=\"checkbox\"]) {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-16bedfl:focus-visible,\n  .btn.svelte-16bedfl:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-16bedfl {display:flex;gap:8px;}.btn.svelte-16bedfl {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-16bedfl {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-16bedfl:disabled {cursor:not-allowed;opacity:0.55;}"
 };
 ac(["click", "input"]);
 // src/components/ModelTestPlayground.svelte
-var sb = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-oprjg8\"> </button>"), cb = /* @__PURE__ */ n("<span class=\"pill svelte-oprjg8\"> </span>"), lb = /* @__PURE__ */ n("<div class=\"reply-box svelte-oprjg8\" aria-label=\"Model test response\"><div class=\"reply-meta svelte-oprjg8\"><strong> </strong> <span class=\"pill svelte-oprjg8\"> </span> <!></div> <pre class=\"reply-text svelte-oprjg8\"> </pre></div>"), ub = /* @__PURE__ */ n("<section class=\"panel svelte-oprjg8\" aria-label=\"Test promoted model playground\"><h3 class=\"svelte-oprjg8\">Quick Smoke-Test Playground</h3> <p class=\"muted svelte-oprjg8\">Send a single bounded prompt to your local OpenAI-compatible <code>/v1</code> endpoint to\n    sanity-check the active promoted model without leaving the console.</p> <div class=\"chip-bar svelte-oprjg8\" aria-label=\"Preset smoke-test prompts\"><span class=\"chip-label svelte-oprjg8\">Presets:</span> <!></div> <div class=\"field-row svelte-oprjg8\"><label class=\"svelte-oprjg8\">Endpoint base URL <input type=\"url\" placeholder=\"http://127.0.0.1:9337/v1\" class=\"svelte-oprjg8\"/></label> <label class=\"svelte-oprjg8\">Model to test <input placeholder=\"Qwen3-4B-Q4_K_M\" class=\"svelte-oprjg8\"/></label> <label class=\"svelte-oprjg8\">Max tokens (1–1024) <input type=\"number\" min=\"1\" max=\"1024\" class=\"svelte-oprjg8\"/></label></div> <label class=\"svelte-oprjg8\">Test prompt <textarea rows=\"3\" placeholder=\"Enter a prompt to test the model…\" class=\"svelte-oprjg8\"></textarea></label> <div class=\"row-actions svelte-oprjg8\"><button type=\"button\" class=\"btn primary svelte-oprjg8\"> </button></div> <!></section>"), db = {
+var lb = /* @__PURE__ */ n("<button type=\"button\" class=\"chip svelte-oprjg8\"> </button>"), ub = /* @__PURE__ */ n("<span class=\"pill svelte-oprjg8\"> </span>"), db = /* @__PURE__ */ n("<div class=\"reply-box svelte-oprjg8\" aria-label=\"Model test response\"><div class=\"reply-meta svelte-oprjg8\"><strong> </strong> <span class=\"pill svelte-oprjg8\"> </span> <!></div> <pre class=\"reply-text svelte-oprjg8\"> </pre></div>"), fb = /* @__PURE__ */ n("<section class=\"panel svelte-oprjg8\" aria-label=\"Test promoted model playground\"><h3 class=\"svelte-oprjg8\">Quick Smoke-Test Playground</h3> <p class=\"muted svelte-oprjg8\">Send a single bounded prompt to your local OpenAI-compatible <code>/v1</code> endpoint to\n    sanity-check the active promoted model without leaving the console.</p> <div class=\"chip-bar svelte-oprjg8\" aria-label=\"Preset smoke-test prompts\"><span class=\"chip-label svelte-oprjg8\">Presets:</span> <!></div> <div class=\"field-row svelte-oprjg8\"><label class=\"svelte-oprjg8\">Endpoint base URL <input type=\"url\" placeholder=\"http://127.0.0.1:9337/v1\" class=\"svelte-oprjg8\"/></label> <label class=\"svelte-oprjg8\">Model to test <input placeholder=\"Qwen3-4B-Q4_K_M\" class=\"svelte-oprjg8\"/></label> <label class=\"svelte-oprjg8\">Max tokens (1–1024) <input type=\"number\" min=\"1\" max=\"1024\" class=\"svelte-oprjg8\"/></label></div> <label class=\"svelte-oprjg8\">Test prompt <textarea rows=\"3\" placeholder=\"Enter a prompt to test the model…\" class=\"svelte-oprjg8\"></textarea></label> <div class=\"row-actions svelte-oprjg8\"><button type=\"button\" class=\"btn primary svelte-oprjg8\"> </button></div> <!></section>"), pb = {
 	hash: "svelte-oprjg8",
 	code: ".panel.svelte-oprjg8 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel.svelte-oprjg8 h3:where(.svelte-oprjg8) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-oprjg8 {color:var(--md-muted);font-size:0.85rem;margin:0;}.field-row.svelte-oprjg8 {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));}label.svelte-oprjg8 {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}input.svelte-oprjg8,\n  textarea.svelte-oprjg8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-oprjg8:focus-visible,\n  textarea.svelte-oprjg8:focus-visible,\n  .btn.svelte-oprjg8:focus-visible,\n  .chip.svelte-oprjg8:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.chip-bar.svelte-oprjg8 {align-items:center;display:flex;flex-wrap:wrap;gap:6px;}.chip-label.svelte-oprjg8 {color:var(--md-muted);font-size:0.78rem;}.chip.svelte-oprjg8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;padding:3px 10px;}.row-actions.svelte-oprjg8 {display:flex;gap:8px;}.btn.svelte-oprjg8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-oprjg8 {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-oprjg8:disabled {cursor:not-allowed;opacity:0.55;}.reply-box.svelte-oprjg8 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);display:grid;gap:8px;padding:10px 12px;}.reply-meta.svelte-oprjg8 {align-items:center;display:flex;flex-wrap:wrap;gap:8px;font-size:0.85rem;}.pill.svelte-oprjg8 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:999px;color:var(--md-muted);font-size:0.78rem;padding:2px 8px;}.reply-text.svelte-oprjg8 {font-size:0.85rem;margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;}"
 };
-function fb(e, t) {
-	dt(t, !0), am(e, db);
+function mb(e, t) {
+	dt(t, !0), am(e, pb);
 	let n = [
 		{
 			label: "JSON Check",
@@ -3213,15 +3237,15 @@ function fb(e, t) {
 		}
 	], r = /* @__PURE__ */ F(() => {
 		let e = t.slot?.active_gguf;
-		return e ? c_(e).replace(/\.gguf$/i, "") || "promoted" : "Qwen3-4B-Q4_K_M";
+		return e ? u_(e).replace(/\.gguf$/i, "") || "promoted" : "Qwen3-4B-Q4_K_M";
 	}), i = /* @__PURE__ */ I("http://127.0.0.1:9337/v1"), a = /* @__PURE__ */ F(() => W(r)), o = /* @__PURE__ */ I(R(n[0]?.prompt ?? "")), s = /* @__PURE__ */ I(256), c = /* @__PURE__ */ F(() => String(W(s) ?? "").trim()), l = /* @__PURE__ */ F(() => {
 		if (W(c).length === 0) return !0;
 		let e = Number(W(c));
 		return Number.isInteger(e) && e >= 1 && e <= 1024;
 	}), u = /* @__PURE__ */ F(() => t.busyOp === null && W(i).trim().length > 0 && W(a).trim().length > 0 && W(o).trim().length > 0 && W(l));
-	var d = ub(), f = H(z(d), 4);
+	var d = fb(), f = H(z(d), 4);
 	em(H(z(f), 2), 17, () => n, (e) => e.label, (e, t) => {
-		var n = sb(), r = V(n, !0);
+		var n = lb(), r = V(n, !0);
 		U(() => q(r, W(t).label)), G("click", n, () => L(o, R(W(t).prompt))), K(e, n);
 	}), P(f);
 	var p = H(f, 2), m = z(p), h = H(z(m));
@@ -3235,8 +3259,8 @@ function fb(e, t) {
 	var S = H(b, 2), C = z(S), w = V(C, !0);
 	P(S);
 	var T = H(S, 2), E = (e) => {
-		var n = lb(), r = z(n), i = z(r), a = V(i, !0), o = H(i, 2), s = V(o), c = H(o, 2), l = (e) => {
-			var n = cb(), r = V(n);
+		var n = db(), r = z(n), i = z(r), a = V(i, !0), o = H(i, 2), s = V(o), c = H(o, 2), l = (e) => {
+			var n = ub(), r = V(n);
 			U(() => q(r, `${t.probeResult.prompt_tokens ?? ""}→${t.probeResult.completion_tokens ?? "?"} tok`)), K(e, n);
 		};
 		J(c, (e) => {
@@ -3257,7 +3281,7 @@ function fb(e, t) {
 			if (!t) throw Error("Endpoint base URL is required.");
 			if (!n) throw Error("Model identifier is required.");
 			if (!r) throw Error("Test prompt is required.");
-			let i = e.systemPrompt?.trim(), a = uh(e.maxTokens, "Max tokens", 1024);
+			let i = e.systemPrompt?.trim(), a = fh(e.maxTokens, "Max tokens", 1024);
 			return {
 				base_url: t,
 				model: n,
@@ -3275,47 +3299,47 @@ function fb(e, t) {
 }
 ac(["click"]);
 // src/components/StageHfCard.svelte
-var pb = /* @__PURE__ */ n("<div class=\"kind-switch svelte-ybmjne\" role=\"group\" aria-label=\"Hugging Face repository type\"><button type=\"button\">Model Repo</button> <button type=\"button\">Dataset Repo</button></div>"), mb = /* @__PURE__ */ n("<option></option>"), hb = /* @__PURE__ */ n("<div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Base eval report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Tuned eval report JSON <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Output staging directory <input class=\"svelte-ybmjne\"/></label></div> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Target HF model repo ID <input placeholder=\"org/Qwen3-4B-MoA-Distill-GGUF\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Base model ID <input list=\"md-stage-hf-models\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Linked HF dataset repo ID <input placeholder=\"org/moa-distill-dataset\" class=\"svelte-ybmjne\"/></label></div> <datalist id=\"md-stage-hf-models\"></datalist> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Quantized GGUF filename <input class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Adapter directory (optional) <input placeholder=\"staging/job-run/adapter\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Quantized by (optional) <input placeholder=\"your-hf-handle\" class=\"svelte-ybmjne\"/></label></div> <div class=\"row-actions svelte-ybmjne\"><button type=\"button\" class=\"btn primary svelte-ybmjne\"> </button></div>", 1), gb = /* @__PURE__ */ n("<div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Prepared dataset directory <input placeholder=\"staging/prepared\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Benchmark tasks JSONL <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Output staging directory <input class=\"svelte-ybmjne\"/></label></div> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Target HF dataset repo ID <input placeholder=\"org/moa-distill-dataset\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Linked HF model repo ID (optional) <input placeholder=\"org/Qwen3-4B-MoA-Distill-GGUF\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Domain summary (optional) <input placeholder=\"SQLite, jq, and CLI tasks\" class=\"svelte-ybmjne\"/></label></div> <div class=\"row-actions svelte-ybmjne\"><button type=\"button\" class=\"btn primary svelte-ybmjne\"> </button></div>", 1), _b = /* @__PURE__ */ n("<!> <!>", 1), e8 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-ybmjne\">Copy Command</button>"), t8 = /* @__PURE__ */ n("<div class=\"result-box svelte-ybmjne\" aria-label=\"Staged Hugging Face bundle summary\"><div class=\"panel-hdr svelte-ybmjne\"><p class=\"muted svelte-ybmjne\">Staged to <code> </code>. Upload manually when ready:</p> <!></div> <pre class=\"cmd svelte-ybmjne\"> </pre></div>"), n8 = /* @__PURE__ */ n("<section class=\"panel svelte-ybmjne\" aria-label=\"Stage sanitized Hugging Face repository\"><div class=\"panel-hdr svelte-ybmjne\"><div><h3 class=\"svelte-ybmjne\">Stage for Hugging Face Hub</h3> <p class=\"muted svelte-ybmjne\">Generate sanitized, host-path-free Model or Dataset repo directories locally without\n        uploading or sending credentials.</p></div> <button type=\"button\" class=\"btn svelte-ybmjne\"> </button></div> <!> <!></section>"), r8 = {
+var hb = /* @__PURE__ */ n("<div class=\"kind-switch svelte-ybmjne\" role=\"group\" aria-label=\"Hugging Face repository type\"><button type=\"button\">Model Repo</button> <button type=\"button\">Dataset Repo</button></div>"), gb = /* @__PURE__ */ n("<option></option>"), _b = /* @__PURE__ */ n("<div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Base eval report JSON <input placeholder=\"staging/eval-base.json\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Tuned eval report JSON <input placeholder=\"staging/eval-tuned.json\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Output staging directory <input class=\"svelte-ybmjne\"/></label></div> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Target HF model repo ID <input placeholder=\"org/Qwen3-4B-MoA-Distill-GGUF\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Base model ID <input list=\"md-stage-hf-models\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Linked HF dataset repo ID <input placeholder=\"org/moa-distill-dataset\" class=\"svelte-ybmjne\"/></label></div> <datalist id=\"md-stage-hf-models\"></datalist> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Quantized GGUF filename <input class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Adapter directory (optional) <input placeholder=\"staging/job-run/adapter\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Quantized by (optional) <input placeholder=\"your-hf-handle\" class=\"svelte-ybmjne\"/></label></div> <div class=\"row-actions svelte-ybmjne\"><button type=\"button\" class=\"btn primary svelte-ybmjne\"> </button></div>", 1), e8 = /* @__PURE__ */ n("<div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Prepared dataset directory <input placeholder=\"staging/prepared\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Benchmark tasks JSONL <input placeholder=\"benchmarks/gate0/prompts/exec_tasks.jsonl\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Output staging directory <input class=\"svelte-ybmjne\"/></label></div> <div class=\"field-row svelte-ybmjne\"><label class=\"svelte-ybmjne\">Target HF dataset repo ID <input placeholder=\"org/moa-distill-dataset\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Linked HF model repo ID (optional) <input placeholder=\"org/Qwen3-4B-MoA-Distill-GGUF\" class=\"svelte-ybmjne\"/></label> <label class=\"svelte-ybmjne\">Domain summary (optional) <input placeholder=\"SQLite, jq, and CLI tasks\" class=\"svelte-ybmjne\"/></label></div> <div class=\"row-actions svelte-ybmjne\"><button type=\"button\" class=\"btn primary svelte-ybmjne\"> </button></div>", 1), t8 = /* @__PURE__ */ n("<!> <!>", 1), n8 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-ybmjne\">Copy Command</button>"), r8 = /* @__PURE__ */ n("<div class=\"result-box svelte-ybmjne\" aria-label=\"Staged Hugging Face bundle summary\"><div class=\"panel-hdr svelte-ybmjne\"><p class=\"muted svelte-ybmjne\">Staged to <code> </code>. Upload manually when ready:</p> <!></div> <pre class=\"cmd svelte-ybmjne\"> </pre></div>"), i8 = /* @__PURE__ */ n("<section class=\"panel svelte-ybmjne\" aria-label=\"Stage sanitized Hugging Face repository\"><div class=\"panel-hdr svelte-ybmjne\"><div><h3 class=\"svelte-ybmjne\">Stage for Hugging Face Hub</h3> <p class=\"muted svelte-ybmjne\">Generate sanitized, host-path-free Model or Dataset repo directories locally without\n        uploading or sending credentials.</p></div> <button type=\"button\" class=\"btn svelte-ybmjne\"> </button></div> <!> <!></section>"), a8 = {
 	hash: "svelte-ybmjne",
 	code: ".panel.svelte-ybmjne {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-ybmjne {align-items:flex-start;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.panel.svelte-ybmjne h3:where(.svelte-ybmjne) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-ybmjne {color:var(--md-muted);font-size:0.85rem;margin:0;}.kind-switch.svelte-ybmjne {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);display:inline-flex;justify-self:start;padding:2px;}.kind-btn.svelte-ybmjne {background:transparent;border:1px solid transparent;border-radius:var(--md-radius);color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.85rem;padding:4px 10px;}.kind-btn.active.svelte-ybmjne {background:var(--md-panel-strong);border-color:var(--md-border);color:var(--md-fg);font-weight:600;}.field-row.svelte-ybmjne {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));}label.svelte-ybmjne {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}input.svelte-ybmjne {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-ybmjne:focus-visible,\n  .btn.svelte-ybmjne:focus-visible,\n  .kind-btn.svelte-ybmjne:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.row-actions.svelte-ybmjne {display:flex;gap:8px;}.btn.svelte-ybmjne {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-ybmjne {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-ybmjne:disabled {cursor:not-allowed;opacity:0.55;}.result-box.svelte-ybmjne {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);display:grid;gap:6px;padding:10px 12px;}.cmd.svelte-ybmjne {font-size:0.85rem;margin:0;overflow-x:auto;white-space:pre-wrap;word-break:break-all;}"
 };
 ac(["click", "input"]);
 // src/components/ModelSlotTab.svelte
-var i8 = /* @__PURE__ */ n("<p class=\"muted svelte-1hqtlak\"><code> </code></p>"), a8 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hqtlak\">Rollback to Previous</button>"), o8 = /* @__PURE__ */ n("<span class=\"pill good svelte-1hqtlak\">Present</span>"), s8 = /* @__PURE__ */ n("<span class=\"pill bad svelte-1hqtlak\">Missing on Disk</span>"), c8 = /* @__PURE__ */ n("<span class=\"pill good svelte-1hqtlak\">Verified</span>"), l8 = /* @__PURE__ */ n("<span class=\"pill bad svelte-1hqtlak\">Digest Mismatch</span>"), u8 = /* @__PURE__ */ n("<span class=\"pill svelte-1hqtlak\">Unchecked</span>"), d8 = /* @__PURE__ */ n("<span class=\"muted svelte-1hqtlak\">(file not on disk)</span>"), f8 = /* @__PURE__ */ n("<code> </code> <!>", 1), p8 = /* @__PURE__ */ n("<span class=\"muted svelte-1hqtlak\">None recorded</span>"), m8 = /* @__PURE__ */ n("<dl class=\"kv svelte-1hqtlak\"><dt class=\"svelte-1hqtlak\">Active GGUF</dt> <dd class=\"inline-meta svelte-1hqtlak\"><code> </code> <!></dd> <dt class=\"svelte-1hqtlak\">Size</dt> <dd class=\"svelte-1hqtlak\"> </dd> <dt class=\"svelte-1hqtlak\">SHA-256</dt> <dd class=\"inline-meta svelte-1hqtlak\"><code> </code> <!></dd> <dt class=\"svelte-1hqtlak\">Rollback Target</dt> <dd class=\"svelte-1hqtlak\"><!></dd></dl>"), h8 = /* @__PURE__ */ n("<p class=\"muted svelte-1hqtlak\">No promoted model in <code> </code> yet. Promote a verified\n        job that passes the Go/No-Go gate to activate it here.</p>"), g8 = /* @__PURE__ */ n("<option></option>"), _8 = /* @__PURE__ */ n("<dl class=\"kv svelte-1hqtlak\"><dt class=\"svelte-1hqtlak\">Fused SafeTensors</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd> <dt class=\"svelte-1hqtlak\">BF16 GGUF</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd> <dt class=\"svelte-1hqtlak\">Quantized GGUF</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd></dl> <pre class=\"cmd svelte-1hqtlak\"> </pre>", 1), ex = /* @__PURE__ */ n("<div class=\"stack svelte-1hqtlak\"><section class=\"panel svelte-1hqtlak\" aria-label=\"Promoted model slot\"><div class=\"panel-hdr svelte-1hqtlak\"><div><h3 class=\"svelte-1hqtlak\">Promoted Model Slot</h3> <!></div> <!></div> <!></section> <!> <!> <!> <section class=\"panel svelte-1hqtlak\" aria-label=\"GGUF export plan preview\"><h3 class=\"svelte-1hqtlak\">GGUF Export Plan Preview</h3> <p class=\"muted svelte-1hqtlak\">Inspect the exact SafeTensors → BF16 GGUF → quantized GGUF paths and commands without\n      modifying disk.</p> <div class=\"field-row svelte-1hqtlak\"><label class=\"svelte-1hqtlak\">Base model <input list=\"md-slot-models\" class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Adapter directory <input class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Work directory <input class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Quant type <input list=\"md-quant-types\" placeholder=\"Q4_K_M\" class=\"svelte-1hqtlak\"/></label></div> <datalist id=\"md-slot-models\"></datalist> <datalist id=\"md-quant-types\"></datalist> <div class=\"row-actions svelte-1hqtlak\"><button type=\"button\" class=\"btn primary svelte-1hqtlak\">Preview Export Plan</button></div> <!></section></div>"), tx = {
+var o8 = /* @__PURE__ */ n("<p class=\"muted svelte-1hqtlak\"><code> </code></p>"), s8 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1hqtlak\">Rollback to Previous</button>"), c8 = /* @__PURE__ */ n("<span class=\"pill good svelte-1hqtlak\">Present</span>"), l8 = /* @__PURE__ */ n("<span class=\"pill bad svelte-1hqtlak\">Missing on Disk</span>"), u8 = /* @__PURE__ */ n("<span class=\"pill good svelte-1hqtlak\">Verified</span>"), d8 = /* @__PURE__ */ n("<span class=\"pill bad svelte-1hqtlak\">Digest Mismatch</span>"), f8 = /* @__PURE__ */ n("<span class=\"pill svelte-1hqtlak\">Unchecked</span>"), p8 = /* @__PURE__ */ n("<span class=\"muted svelte-1hqtlak\">(file not on disk)</span>"), m8 = /* @__PURE__ */ n("<code> </code> <!>", 1), h8 = /* @__PURE__ */ n("<span class=\"muted svelte-1hqtlak\">None recorded</span>"), g8 = /* @__PURE__ */ n("<dl class=\"kv svelte-1hqtlak\"><dt class=\"svelte-1hqtlak\">Active GGUF</dt> <dd class=\"inline-meta svelte-1hqtlak\"><code> </code> <!></dd> <dt class=\"svelte-1hqtlak\">Size</dt> <dd class=\"svelte-1hqtlak\"> </dd> <dt class=\"svelte-1hqtlak\">SHA-256</dt> <dd class=\"inline-meta svelte-1hqtlak\"><code> </code> <!></dd> <dt class=\"svelte-1hqtlak\">Rollback Target</dt> <dd class=\"svelte-1hqtlak\"><!></dd></dl>"), _8 = /* @__PURE__ */ n("<p class=\"muted svelte-1hqtlak\">No promoted model in <code> </code> yet. Promote a verified\n        job that passes the Go/No-Go gate to activate it here.</p>"), ex = /* @__PURE__ */ n("<option></option>"), tx = /* @__PURE__ */ n("<dl class=\"kv svelte-1hqtlak\"><dt class=\"svelte-1hqtlak\">Fused SafeTensors</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd> <dt class=\"svelte-1hqtlak\">BF16 GGUF</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd> <dt class=\"svelte-1hqtlak\">Quantized GGUF</dt> <dd class=\"svelte-1hqtlak\"><code> </code></dd></dl> <pre class=\"cmd svelte-1hqtlak\"> </pre>", 1), nx = /* @__PURE__ */ n("<div class=\"stack svelte-1hqtlak\"><section class=\"panel svelte-1hqtlak\" aria-label=\"Promoted model slot\"><div class=\"panel-hdr svelte-1hqtlak\"><div><h3 class=\"svelte-1hqtlak\">Promoted Model Slot</h3> <!></div> <!></div> <!></section> <!> <!> <!> <section class=\"panel svelte-1hqtlak\" aria-label=\"GGUF export plan preview\"><h3 class=\"svelte-1hqtlak\">GGUF Export Plan Preview</h3> <p class=\"muted svelte-1hqtlak\">Inspect the exact SafeTensors → BF16 GGUF → quantized GGUF paths and commands without\n      modifying disk.</p> <div class=\"field-row svelte-1hqtlak\"><label class=\"svelte-1hqtlak\">Base model <input list=\"md-slot-models\" class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Adapter directory <input class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Work directory <input class=\"svelte-1hqtlak\"/></label> <label class=\"svelte-1hqtlak\">Quant type <input list=\"md-quant-types\" placeholder=\"Q4_K_M\" class=\"svelte-1hqtlak\"/></label></div> <datalist id=\"md-slot-models\"></datalist> <datalist id=\"md-quant-types\"></datalist> <div class=\"row-actions svelte-1hqtlak\"><button type=\"button\" class=\"btn primary svelte-1hqtlak\">Preview Export Plan</button></div> <!></section></div>"), rx = {
 	hash: "svelte-1hqtlak",
 	code: ".stack.svelte-1hqtlak {display:grid;gap:14px;}.panel.svelte-1hqtlak {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-1hqtlak {align-items:flex-start;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;}.panel.svelte-1hqtlak h3:where(.svelte-1hqtlak) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-1hqtlak {color:var(--md-muted);font-size:0.85rem;margin:0;}.kv.svelte-1hqtlak {display:grid;gap:10px 16px;grid-template-columns:minmax(130px, auto) 1fr;margin:0;}.kv.svelte-1hqtlak dt:where(.svelte-1hqtlak) {color:var(--md-muted);font-size:0.85rem;font-weight:600;}.kv.svelte-1hqtlak dd:where(.svelte-1hqtlak) {font-size:0.9rem;margin:0;word-break:break-all;}.inline-meta.svelte-1hqtlak,\n  .row-actions.svelte-1hqtlak {align-items:center;display:flex;flex-wrap:wrap;gap:8px;}.field-row.svelte-1hqtlak {display:grid;gap:10px;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));}label.svelte-1hqtlak {color:var(--md-fg);display:grid;font-size:0.85rem;gap:4px;}input.svelte-1hqtlak {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);font:inherit;min-width:0;padding:6px 10px;}input.svelte-1hqtlak:focus-visible,\n  .btn.svelte-1hqtlak:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.btn.svelte-1hqtlak {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-1hqtlak {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-1hqtlak:disabled {cursor:not-allowed;opacity:0.5;}.pill.svelte-1hqtlak {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-1hqtlak {border-color:var(--md-good);color:var(--md-good);}.pill.bad.svelte-1hqtlak {border-color:var(--md-bad);color:var(--md-bad);}.cmd.svelte-1hqtlak {background:var(--md-bg);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);font-size:0.85rem;margin:0;overflow-x:auto;padding:10px 12px;white-space:pre-wrap;}"
 };
 ac(["click"]);
 // src/components/SetupChecklist.svelte
-var nx = /* @__PURE__ */ n("<div class=\"item svelte-jm17rt\"><div class=\"item-body svelte-jm17rt\"><strong class=\"svelte-jm17rt\">Enable idle-GPU inference observation</strong> <p class=\"svelte-jm17rt\">In <code>~/.mesh-llm/config.toml</code>, add or update <code></code> under your existing <code>[[plugin]]</code> entry for <code> </code> (or add the full stanza below if none exists), then restart:</p> <pre class=\"snippet svelte-jm17rt\"> </pre></div> <div class=\"btn-group svelte-jm17rt\"><button type=\"button\" class=\"btn svelte-jm17rt\">Copy Line</button> <button type=\"button\" class=\"btn svelte-jm17rt\">Copy Stanza</button></div></div>"), rx = /* @__PURE__ */ n(" <code> </code>)", 1), ix = /* @__PURE__ */ n("Capture inspection/pruning, dataset verification, live endpoint grading, Go/No-Go\n                comparison, and slot promotion all work on CPU. Local LoRA/DPO training requires an\n                NVIDIA CUDA or Apple Silicon GPU<!>.", 1), ax = /* @__PURE__ */ n("Missing packages: <code> </code>.\n                Bootstrap the managed worker venv with:", 1), ox = /* @__PURE__ */ n("<pre class=\"snippet svelte-jm17rt\"></pre>"), sx = /* @__PURE__ */ n("<button type=\"button\" class=\"btn primary svelte-jm17rt\"> </button>"), cx = /* @__PURE__ */ n("<div class=\"btn-group svelte-jm17rt\"><!> <button type=\"button\" class=\"btn svelte-jm17rt\">Copy Command</button></div>"), lx = /* @__PURE__ */ n("<div class=\"item svelte-jm17rt\"><div class=\"item-body svelte-jm17rt\"><strong class=\"svelte-jm17rt\"> </strong> <p class=\"svelte-jm17rt\"><!></p> <!></div> <!></div>"), ux = /* @__PURE__ */ n("<section class=\"checklist svelte-jm17rt\" aria-label=\"Setup checklist\"><div class=\"checklist-hdr svelte-jm17rt\"><h3 class=\"svelte-jm17rt\">Setup Checklist</h3> <span class=\"sub svelte-jm17rt\">Complete these items before starting local GPU training.</span></div> <div class=\"items svelte-jm17rt\"><!> <!></div></section>"), dx = {
+var ix = /* @__PURE__ */ n("<div class=\"item svelte-jm17rt\"><div class=\"item-body svelte-jm17rt\"><strong class=\"svelte-jm17rt\">Enable idle-GPU inference observation</strong> <p class=\"svelte-jm17rt\">In <code>~/.mesh-llm/config.toml</code>, add or update <code></code> under your existing <code>[[plugin]]</code> entry for <code> </code> (or add the full stanza below if none exists), then restart:</p> <pre class=\"snippet svelte-jm17rt\"> </pre></div> <div class=\"btn-group svelte-jm17rt\"><button type=\"button\" class=\"btn svelte-jm17rt\">Copy Line</button> <button type=\"button\" class=\"btn svelte-jm17rt\">Copy Stanza</button></div></div>"), ax = /* @__PURE__ */ n(" <code> </code>)", 1), ox = /* @__PURE__ */ n("Capture inspection/pruning, dataset verification, live endpoint grading, Go/No-Go\n                comparison, and slot promotion all work on CPU. Local LoRA/DPO training requires an\n                NVIDIA CUDA or Apple Silicon GPU<!>.", 1), sx = /* @__PURE__ */ n("Missing packages: <code> </code>.\n                Bootstrap the managed worker venv with:", 1), cx = /* @__PURE__ */ n("<pre class=\"snippet svelte-jm17rt\"></pre>"), lx = /* @__PURE__ */ n("<button type=\"button\" class=\"btn primary svelte-jm17rt\"> </button>"), ux = /* @__PURE__ */ n("<div class=\"btn-group svelte-jm17rt\"><!> <button type=\"button\" class=\"btn svelte-jm17rt\">Copy Command</button></div>"), dx = /* @__PURE__ */ n("<div class=\"item svelte-jm17rt\"><div class=\"item-body svelte-jm17rt\"><strong class=\"svelte-jm17rt\"> </strong> <p class=\"svelte-jm17rt\"><!></p> <!></div> <!></div>"), fx = /* @__PURE__ */ n("<section class=\"checklist svelte-jm17rt\" aria-label=\"Setup checklist\"><div class=\"checklist-hdr svelte-jm17rt\"><h3 class=\"svelte-jm17rt\">Setup Checklist</h3> <span class=\"sub svelte-jm17rt\">Complete these items before starting local GPU training.</span></div> <div class=\"items svelte-jm17rt\"><!> <!></div></section>"), px = {
 	hash: "svelte-jm17rt",
 	code: ".checklist.svelte-jm17rt {background:var(--md-panel-strong);border:1px solid var(--md-warn);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.checklist-hdr.svelte-jm17rt {align-items:baseline;display:flex;flex-wrap:wrap;gap:8px 12px;}.checklist-hdr.svelte-jm17rt h3:where(.svelte-jm17rt) {color:var(--md-warn);font-size:1rem;font-weight:600;margin:0;}.sub.svelte-jm17rt {color:var(--md-muted);font-size:0.85rem;}.items.svelte-jm17rt {display:grid;gap:12px;}.item.svelte-jm17rt {align-items:flex-start;border-top:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;padding-top:12px;}.item-body.svelte-jm17rt {display:grid;flex:1;gap:6px;min-width:240px;}.item-body.svelte-jm17rt strong:where(.svelte-jm17rt) {font-size:0.9rem;}.item-body.svelte-jm17rt p:where(.svelte-jm17rt) {color:var(--md-muted);font-size:0.85rem;margin:0;}.snippet.svelte-jm17rt {background:var(--md-bg);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);font-size:0.85rem;margin:0;overflow-x:auto;padding:10px 12px;}.btn-group.svelte-jm17rt {display:flex;flex-wrap:wrap;gap:8px;}.btn.svelte-jm17rt {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-jm17rt {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-jm17rt:disabled {cursor:not-allowed;opacity:0.5;}.btn.svelte-jm17rt:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}"
 };
 ac(["click"]);
 // src/components/StatusCards.svelte
-var fx = /* @__PURE__ */ n("<span> </span>"), px = /* @__PURE__ */ n("· Job: <code class=\"svelte-197eovd\"> </code>", 1), mx = /* @__PURE__ */ n("· Auto-Distill on <!>", 1), hx = /* @__PURE__ */ n(" <!> <!>", 1), gx = /* @__PURE__ */ n("<span class=\"pill svelte-197eovd\">Unified</span>"), _x = /* @__PURE__ */ n(" <!>", 1), e5 = /* @__PURE__ */ n("<!> <!> <!> <!>", 1), t5 = /* @__PURE__ */ n("<span class=\"pill svelte-197eovd\"> </span>"), n5 = /* @__PURE__ */ n("<span class=\"pill good svelte-197eovd\">Liger</span>"), r5 = /* @__PURE__ */ n("<span> </span> <!> <!>", 1), i5 = /* @__PURE__ */ n("<!> <!>", 1), a5 = /* @__PURE__ */ n("<section class=\"stats svelte-197eovd\" aria-label=\"System overview\"><div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Supervisor</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div> <div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Compute &amp; Storage</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div> <div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Toolchain &amp; Worker</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div></section>"), o5 = {
+var mx = /* @__PURE__ */ n("<span> </span>"), hx = /* @__PURE__ */ n("· Job: <code class=\"svelte-197eovd\"> </code>", 1), gx = /* @__PURE__ */ n("· Auto-Distill on <!>", 1), _x = /* @__PURE__ */ n(" <!> <!>", 1), e5 = /* @__PURE__ */ n("<span class=\"pill svelte-197eovd\">Unified</span>"), t5 = /* @__PURE__ */ n(" <!>", 1), n5 = /* @__PURE__ */ n("<!> <!> <!> <!>", 1), r5 = /* @__PURE__ */ n("<span class=\"pill svelte-197eovd\"> </span>"), i5 = /* @__PURE__ */ n("<span class=\"pill good svelte-197eovd\">Liger</span>"), a5 = /* @__PURE__ */ n("<span> </span> <!> <!>", 1), o5 = /* @__PURE__ */ n("<!> <!>", 1), s5 = /* @__PURE__ */ n("<section class=\"stats svelte-197eovd\" aria-label=\"System overview\"><div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Supervisor</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div> <div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Compute &amp; Storage</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div> <div class=\"stat svelte-197eovd\"><span class=\"k svelte-197eovd\">Toolchain &amp; Worker</span> <span class=\"v svelte-197eovd\"><!></span> <span class=\"hint svelte-197eovd\"><!></span></div></section>"), c5 = {
 	hash: "svelte-197eovd",
 	code: ".stats.svelte-197eovd {display:grid;gap:12px;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));}.stat.svelte-197eovd {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:8px;padding:14px 16px;}.k.svelte-197eovd {color:var(--md-muted);font-size:0.78rem;letter-spacing:0.03em;text-transform:uppercase;}.v.svelte-197eovd {font-size:1rem;font-weight:600;}.hint.svelte-197eovd {color:var(--md-muted);font-size:0.85rem;line-height:1.4;}code.svelte-197eovd {color:var(--md-fg);font-size:0.85rem;}.pill.svelte-197eovd {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-197eovd {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-197eovd {border-color:var(--md-warn);color:var(--md-warn);}.pill.bad.svelte-197eovd {border-color:var(--md-bad);color:var(--md-bad);}"
 }, 
 // src/components/SystemDiagnosticsCard.svelte
-s5 = /* @__PURE__ */ n("<span class=\"muted svelte-1o18m09\"> </span>"), c5 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Inference Preemption</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Auto-Resume Cooldown</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max GPU / SoC Temp</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max Board / GPU Power</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Min Free Disk</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max Wall Time</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Auto-Distill</dt> <dd class=\"svelte-1o18m09\"><span> </span> <!></dd> <dt class=\"svelte-1o18m09\">Jobs Directory</dt> <dd class=\"svelte-1o18m09\"><code> </code></dd></dl>"), l5 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Waiting for supervisor status…</p>"), u5 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">Jetson Tegra</span>"), d5 = /* @__PURE__ */ n("<span class=\"pill svelte-1o18m09\">Unified</span>"), f5 = /* @__PURE__ */ n("<div class=\"gpu-line svelte-1o18m09\"><strong> </strong> <!></div>"), p5 = /* @__PURE__ */ n("<span class=\"muted svelte-1o18m09\">No CUDA/Metal GPU detected (CPU-only host)</span>"), m5 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Platform</dt> <dd class=\"svelte-1o18m09\"> <!></dd> <dt class=\"svelte-1o18m09\">GPUs</dt> <dd class=\"svelte-1o18m09\"><!></dd> <dt class=\"svelte-1o18m09\">RAM</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Swap Free</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Free Disk</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Temperature</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Board / GPU Power</dt> <dd class=\"svelte-1o18m09\"> </dd></dl>"), h5 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Probing host hardware…</p>"), g5 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">CUDA Ready</span>"), _5 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">Apple Silicon MLX</span>"), e7 = /* @__PURE__ */ n("<span class=\"pill warn svelte-1o18m09\">CPU / Not Ready</span>"), t7 = /* @__PURE__ */ n("<span> </span>"), n7 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Worker Python</dt> <dd class=\"svelte-1o18m09\"><code> </code> <!></dd> <dt class=\"svelte-1o18m09\">Backend</dt> <dd class=\"svelte-1o18m09\"><!></dd> <dt class=\"svelte-1o18m09\">Quantizers</dt> <dd class=\"pill-list svelte-1o18m09\"><span> </span> <span> </span></dd> <dt class=\"svelte-1o18m09\">Host Binaries</dt> <dd class=\"svelte-1o18m09\"><code> </code> <!> <!></dd></dl> <div class=\"pill-list svelte-1o18m09\" aria-label=\"Python worker package availability\"></div>", 1), r7 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Checking Python worker packages…</p>"), i7 = /* @__PURE__ */ n("<section class=\"panel svelte-1o18m09\" aria-label=\"System diagnostics and active guardrails\"><div class=\"panel-hdr svelte-1o18m09\"><div><h3 class=\"svelte-1o18m09\">System Diagnostics &amp; Active Guardrails</h3> <p class=\"muted svelte-1o18m09\">Live hardware telemetry, Python worker toolchain, and admission limits. Edit guardrails or\n        Auto-Distill under Mesh-LLM Settings → Integrations → Distillation Guardrails.</p></div> <button type=\"button\" class=\"btn svelte-1o18m09\">Close</button></div> <div class=\"diag-grid svelte-1o18m09\"><div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Guardrails &amp; Auto-Distill</h4> <!></div> <div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Compute, Memory &amp; Sensors</h4> <!></div> <div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Worker &amp; Export Toolchain</h4> <!></div></div></section>"), a7 = {
+l5 = /* @__PURE__ */ n("<span class=\"muted svelte-1o18m09\"> </span>"), u5 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Inference Preemption</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Auto-Resume Cooldown</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max GPU / SoC Temp</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max Board / GPU Power</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Min Free Disk</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Max Wall Time</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Auto-Distill</dt> <dd class=\"svelte-1o18m09\"><span> </span> <!></dd> <dt class=\"svelte-1o18m09\">Jobs Directory</dt> <dd class=\"svelte-1o18m09\"><code> </code></dd></dl>"), d5 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Waiting for supervisor status…</p>"), f5 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">Jetson Tegra</span>"), p5 = /* @__PURE__ */ n("<span class=\"pill svelte-1o18m09\">Unified</span>"), m5 = /* @__PURE__ */ n("<div class=\"gpu-line svelte-1o18m09\"><strong> </strong> <!></div>"), h5 = /* @__PURE__ */ n("<span class=\"muted svelte-1o18m09\">No CUDA/Metal GPU detected (CPU-only host)</span>"), g5 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Platform</dt> <dd class=\"svelte-1o18m09\"> <!></dd> <dt class=\"svelte-1o18m09\">GPUs</dt> <dd class=\"svelte-1o18m09\"><!></dd> <dt class=\"svelte-1o18m09\">RAM</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Swap Free</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Free Disk</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Temperature</dt> <dd class=\"svelte-1o18m09\"> </dd> <dt class=\"svelte-1o18m09\">Board / GPU Power</dt> <dd class=\"svelte-1o18m09\"> </dd></dl>"), _5 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Probing host hardware…</p>"), e7 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">CUDA Ready</span>"), t7 = /* @__PURE__ */ n("<span class=\"pill good svelte-1o18m09\">Apple Silicon MLX</span>"), n7 = /* @__PURE__ */ n("<span class=\"pill warn svelte-1o18m09\">CPU / Not Ready</span>"), r7 = /* @__PURE__ */ n("<span> </span>"), i7 = /* @__PURE__ */ n("<dl class=\"kv svelte-1o18m09\"><dt class=\"svelte-1o18m09\">Worker Python</dt> <dd class=\"svelte-1o18m09\"><code> </code> <!></dd> <dt class=\"svelte-1o18m09\">Backend</dt> <dd class=\"svelte-1o18m09\"><!></dd> <dt class=\"svelte-1o18m09\">Quantizers</dt> <dd class=\"pill-list svelte-1o18m09\"><span> </span> <span> </span></dd> <dt class=\"svelte-1o18m09\">Host Binaries</dt> <dd class=\"svelte-1o18m09\"><code> </code> <!> <!></dd></dl> <div class=\"pill-list svelte-1o18m09\" aria-label=\"Python worker package availability\"></div>", 1), a7 = /* @__PURE__ */ n("<p class=\"muted svelte-1o18m09\">Checking Python worker packages…</p>"), o7 = /* @__PURE__ */ n("<section class=\"panel svelte-1o18m09\" aria-label=\"System diagnostics and active guardrails\"><div class=\"panel-hdr svelte-1o18m09\"><div><h3 class=\"svelte-1o18m09\">System Diagnostics &amp; Active Guardrails</h3> <p class=\"muted svelte-1o18m09\">Live hardware telemetry, Python worker toolchain, and admission limits. Edit guardrails or\n        Auto-Distill under Mesh-LLM Settings → Integrations → Distillation Guardrails.</p></div> <button type=\"button\" class=\"btn svelte-1o18m09\">Close</button></div> <div class=\"diag-grid svelte-1o18m09\"><div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Guardrails &amp; Auto-Distill</h4> <!></div> <div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Compute, Memory &amp; Sensors</h4> <!></div> <div class=\"subcard svelte-1o18m09\"><h4 class=\"svelte-1o18m09\">Worker &amp; Export Toolchain</h4> <!></div></div></section>"), s7 = {
 	hash: "svelte-1o18m09",
 	code: ".panel.svelte-1o18m09 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:12px;padding:14px 16px;}.panel-hdr.svelte-1o18m09 {align-items:flex-start;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;}.panel.svelte-1o18m09 h3:where(.svelte-1o18m09),\n  .panel.svelte-1o18m09 h4:where(.svelte-1o18m09) {font-size:1rem;font-weight:600;margin:0 0 2px;}.muted.svelte-1o18m09 {color:var(--md-muted);font-size:0.85rem;margin:0;}.diag-grid.svelte-1o18m09 {display:grid;gap:12px;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));}.subcard.svelte-1o18m09 {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);display:grid;gap:10px;padding:12px;}.kv.svelte-1o18m09 {display:grid;gap:6px 12px;grid-template-columns:minmax(110px, auto) 1fr;margin:0;}.kv.svelte-1o18m09 dt:where(.svelte-1o18m09) {color:var(--md-muted);font-size:0.85rem;font-weight:600;}.kv.svelte-1o18m09 dd:where(.svelte-1o18m09) {font-size:0.85rem;margin:0;word-break:break-word;}.gpu-line.svelte-1o18m09 {align-items:center;display:flex;flex-wrap:wrap;gap:6px;}.pill-list.svelte-1o18m09 {display:flex;flex-wrap:wrap;gap:6px;}.pill.svelte-1o18m09 {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-1o18m09 {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-1o18m09 {border-color:var(--md-warn);color:var(--md-warn);}.pill.neutral.svelte-1o18m09 {border-color:var(--md-border);color:var(--md-muted);}.btn.svelte-1o18m09 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.svelte-1o18m09:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}"
 };
 ac(["click"]);
 // src/components/WorkflowGuideBanner.svelte
-var o7 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-23jk41\"> </button>"), s7 = /* @__PURE__ */ n("<li class=\"svelte-23jk41\"><div class=\"extra-copy svelte-23jk41\"><strong> </strong> <code class=\"tool-tag svelte-23jk41\"> </code> <span class=\"muted svelte-23jk41\"> </span></div> <button type=\"button\" class=\"btn svelte-23jk41\"> </button></li>"), c7 = /* @__PURE__ */ n("<ol class=\"extra-steps svelte-23jk41\"></ol>"), l7 = /* @__PURE__ */ n("<section class=\"guide-banner svelte-23jk41\" aria-label=\"Recommended next step\"><div class=\"guide-main svelte-23jk41\"><div class=\"guide-head svelte-23jk41\"><span class=\"pill accent svelte-23jk41\">Next Step</span> <strong> </strong> <code class=\"tool-tag svelte-23jk41\"> </code></div> <p class=\"muted svelte-23jk41\"> </p></div> <div class=\"guide-actions svelte-23jk41\"><button type=\"button\" class=\"btn primary svelte-23jk41\"> </button> <!> <button type=\"button\" class=\"btn svelte-23jk41\">Hide</button></div> <!></section>"), u7 = {
+var c7 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-23jk41\"> </button>"), l7 = /* @__PURE__ */ n("<li class=\"svelte-23jk41\"><div class=\"extra-copy svelte-23jk41\"><strong> </strong> <code class=\"tool-tag svelte-23jk41\"> </code> <span class=\"muted svelte-23jk41\"> </span></div> <button type=\"button\" class=\"btn svelte-23jk41\"> </button></li>"), u7 = /* @__PURE__ */ n("<ol class=\"extra-steps svelte-23jk41\"></ol>"), d7 = /* @__PURE__ */ n("<section class=\"guide-banner svelte-23jk41\" aria-label=\"Recommended next step\"><div class=\"guide-main svelte-23jk41\"><div class=\"guide-head svelte-23jk41\"><span class=\"pill accent svelte-23jk41\">Next Step</span> <strong> </strong> <code class=\"tool-tag svelte-23jk41\"> </code></div> <p class=\"muted svelte-23jk41\"> </p></div> <div class=\"guide-actions svelte-23jk41\"><button type=\"button\" class=\"btn primary svelte-23jk41\"> </button> <!> <button type=\"button\" class=\"btn svelte-23jk41\">Hide</button></div> <!></section>"), f7 = {
 	hash: "svelte-23jk41",
 	code: ".guide-banner.svelte-23jk41 {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:grid;gap:10px;padding:12px 16px;}.guide-main.svelte-23jk41 {display:grid;gap:4px;}.guide-head.svelte-23jk41 {align-items:center;display:flex;flex-wrap:wrap;font-size:0.9rem;gap:8px;}.guide-actions.svelte-23jk41 {align-items:center;display:flex;flex-wrap:wrap;gap:8px;}.muted.svelte-23jk41 {color:var(--md-muted);font-size:0.85rem;margin:0;}.pill.svelte-23jk41 {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.accent.svelte-23jk41 {border-color:var(--md-accent);color:var(--md-accent);}.tool-tag.svelte-23jk41 {background:var(--md-panel);border:1px solid var(--md-border-soft);border-radius:var(--md-radius);color:var(--md-muted);font-size:0.78rem;padding:2px 6px;}.extra-steps.svelte-23jk41 {border-top:1px solid var(--md-border-soft);display:grid;gap:8px;list-style:none;margin:0;padding:10px 0 0;}.extra-steps.svelte-23jk41 li:where(.svelte-23jk41) {align-items:center;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;}.extra-copy.svelte-23jk41 {align-items:center;display:flex;flex-wrap:wrap;font-size:0.85rem;gap:6px;}.btn.svelte-23jk41 {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.primary.svelte-23jk41 {background:var(--md-accent);border-color:var(--md-accent);color:var(--md-accent-ink);}.btn.svelte-23jk41:disabled {cursor:not-allowed;opacity:0.55;}.btn.svelte-23jk41:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}"
 };
 ac(["click"]);
 // src/DistillPage.svelte
-var d7 = /* @__PURE__ */ n("<span class=\"ver svelte-1qah6rb\"> </span>"), f7 = /* @__PURE__ */ n("<button type=\"button\">Evaluate &amp; Gate</button>"), p7 = /* @__PURE__ */ n("<button type=\"button\">Model Slot</button>"), m7 = /* @__PURE__ */ n("<span> </span>"), h7 = /* @__PURE__ */ n("<div><div class=\"alert-body svelte-1qah6rb\"><strong> </strong> <!></div> <button type=\"button\" class=\"btn svelte-1qah6rb\">Dismiss</button></div>"), g7 = /* @__PURE__ */ n("<code class=\"slot-strip-name svelte-1qah6rb\"> </code> <span> </span>", 1), _7 = /* @__PURE__ */ n("<span class=\"slot-strip-empty svelte-1qah6rb\">No promoted model yet</span>"), e9 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1qah6rb\">Rollback</button>"), t9 = /* @__PURE__ */ n("<section class=\"slot-strip svelte-1qah6rb\" aria-label=\"Promoted model slot summary\"><div class=\"slot-strip-info svelte-1qah6rb\"><span class=\"slot-strip-label svelte-1qah6rb\">Promoted Slot</span> <!></div> <div class=\"slot-strip-actions svelte-1qah6rb\"><button type=\"button\" class=\"btn svelte-1qah6rb\"> </button> <!> <button type=\"button\" class=\"btn svelte-1qah6rb\">Slot Details</button></div></section> <!>", 1), n9 = /* @__PURE__ */ n("<!> <!>", 1), r9 = /* @__PURE__ */ n("<div class=\"shell svelte-1qah6rb\"><header class=\"page-hdr svelte-1qah6rb\"><div><div class=\"title-row svelte-1qah6rb\"><h2 class=\"svelte-1qah6rb\"> </h2> <!></div> <p class=\"sub svelte-1qah6rb\">Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.</p></div> <div class=\"hdr-actions svelte-1qah6rb\"><div class=\"mode-switch svelte-1qah6rb\" role=\"group\" aria-label=\"View mode\"><button type=\"button\">Simple</button> <button type=\"button\">Advanced</button></div> <button type=\"button\">Diagnostics</button> <button type=\"button\" class=\"btn svelte-1qah6rb\">Refresh</button></div></header> <!> <!> <!> <!> <nav class=\"tabs svelte-1qah6rb\" aria-label=\"Distillation views\"><button type=\"button\"> </button> <!> <button type=\"button\"> </button> <!></nav> <!> <!> <div><!></div> <div><!></div> <div><!></div></div>"), i9 = {
+var p7 = /* @__PURE__ */ n("<span class=\"ver svelte-1qah6rb\"> </span>"), m7 = /* @__PURE__ */ n("<button type=\"button\">Evaluate &amp; Gate</button>"), h7 = /* @__PURE__ */ n("<button type=\"button\">Model Slot</button>"), g7 = /* @__PURE__ */ n("<span> </span>"), _7 = /* @__PURE__ */ n("<div><div class=\"alert-body svelte-1qah6rb\"><strong> </strong> <!></div> <button type=\"button\" class=\"btn svelte-1qah6rb\">Dismiss</button></div>"), e9 = /* @__PURE__ */ n("<code class=\"slot-strip-name svelte-1qah6rb\"> </code> <span> </span>", 1), t9 = /* @__PURE__ */ n("<span class=\"slot-strip-empty svelte-1qah6rb\">No promoted model yet</span>"), n9 = /* @__PURE__ */ n("<button type=\"button\" class=\"btn svelte-1qah6rb\">Rollback</button>"), r9 = /* @__PURE__ */ n("<section class=\"slot-strip svelte-1qah6rb\" aria-label=\"Promoted model slot summary\"><div class=\"slot-strip-info svelte-1qah6rb\"><span class=\"slot-strip-label svelte-1qah6rb\">Promoted Slot</span> <!></div> <div class=\"slot-strip-actions svelte-1qah6rb\"><button type=\"button\" class=\"btn svelte-1qah6rb\"> </button> <!> <button type=\"button\" class=\"btn svelte-1qah6rb\">Slot Details</button></div></section> <!>", 1), i9 = /* @__PURE__ */ n("<!> <!>", 1), a9 = /* @__PURE__ */ n("<div class=\"shell svelte-1qah6rb\"><header class=\"page-hdr svelte-1qah6rb\"><div><div class=\"title-row svelte-1qah6rb\"><h2 class=\"svelte-1qah6rb\"> </h2> <!></div> <p class=\"sub svelte-1qah6rb\">Idle-GPU MoA distillation, deterministic verification, and Go/No-Go model promotion.</p></div> <div class=\"hdr-actions svelte-1qah6rb\"><div class=\"mode-switch svelte-1qah6rb\" role=\"group\" aria-label=\"View mode\"><button type=\"button\">Simple</button> <button type=\"button\">Advanced</button></div> <button type=\"button\">Diagnostics</button> <button type=\"button\" class=\"btn svelte-1qah6rb\">Refresh</button></div></header> <!> <!> <!> <!> <nav class=\"tabs svelte-1qah6rb\" aria-label=\"Distillation views\"><button type=\"button\"> </button> <!> <button type=\"button\"> </button> <!></nav> <!> <!> <div><!></div> <div><!></div> <div><!></div></div>"), o9 = {
 	hash: "svelte-1qah6rb",
 	code: ".shell.svelte-1qah6rb {color:var(--md-fg);display:grid;gap:16px;width:100%;}.page-hdr.svelte-1qah6rb {align-items:flex-start;border-bottom:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;padding-bottom:12px;}.title-row.svelte-1qah6rb {align-items:center;display:flex;gap:8px;}.page-hdr.svelte-1qah6rb h2:where(.svelte-1qah6rb) {font-size:1.25rem;font-weight:600;margin:0;}.ver.svelte-1qah6rb {border:1px solid var(--md-border);border-radius:999px;color:var(--md-muted);font-size:0.78rem;padding:2px 9px;}.sub.svelte-1qah6rb {color:var(--md-muted);font-size:0.85rem;margin:4px 0 0;}.tabs.svelte-1qah6rb {border-bottom:1px solid var(--md-border-soft);display:flex;flex-wrap:wrap;gap:8px;padding-bottom:8px;}.tab.svelte-1qah6rb {background:transparent;border:1px solid transparent;border-radius:var(--md-radius);color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.9rem;padding:6px 12px;}.tab.active.svelte-1qah6rb {background:var(--md-panel-strong);border-color:var(--md-border);color:var(--md-fg);font-weight:600;}.hdr-actions.svelte-1qah6rb {align-items:center;display:flex;flex-wrap:wrap;gap:8px;}.mode-switch.svelte-1qah6rb {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);display:inline-flex;padding:2px;}.mode-btn.svelte-1qah6rb {background:transparent;border:1px solid transparent;border-radius:var(--md-radius);color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.85rem;padding:4px 10px;}.mode-btn.active.svelte-1qah6rb {background:var(--md-panel-strong);border-color:var(--md-border);color:var(--md-fg);font-weight:600;}.mode-btn.svelte-1qah6rb:focus-visible,\n  .tab.svelte-1qah6rb:focus-visible,\n  .btn.svelte-1qah6rb:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}.slot-strip.svelte-1qah6rb {align-items:center;background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:10px 14px;}.slot-strip-info.svelte-1qah6rb {align-items:center;display:flex;flex-wrap:wrap;gap:8px;min-width:0;}.slot-strip-label.svelte-1qah6rb {color:var(--md-muted);font-size:0.78rem;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;}.slot-strip-name.svelte-1qah6rb {font-size:0.85rem;font-weight:600;}.slot-strip-empty.svelte-1qah6rb {color:var(--md-muted);font-size:0.85rem;}.slot-strip-actions.svelte-1qah6rb {display:flex;flex-wrap:wrap;gap:8px;}.pill.svelte-1qah6rb {border:1px solid var(--md-border);border-radius:999px;display:inline-block;font-size:0.78rem;font-weight:600;padding:2px 9px;}.pill.good.svelte-1qah6rb {border-color:var(--md-good);color:var(--md-good);}.pill.warn.svelte-1qah6rb {border-color:var(--md-warn);color:var(--md-warn);}.btn.svelte-1qah6rb {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.85rem;padding:6px 12px;}.btn.active-btn.svelte-1qah6rb {background:var(--md-panel-strong);border-color:var(--md-accent);color:var(--md-fg);font-weight:600;}.btn.svelte-1qah6rb:disabled {cursor:not-allowed;opacity:0.5;}.alert.svelte-1qah6rb {align-items:flex-start;background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius);display:flex;flex-wrap:wrap;font-size:0.85rem;gap:10px;justify-content:space-between;padding:10px 12px;}.alert-body.svelte-1qah6rb {display:grid;gap:2px;min-width:0;}.alert.good.svelte-1qah6rb {border-color:var(--md-good);color:var(--md-good);}.alert.warn.svelte-1qah6rb {border-color:var(--md-warn);color:var(--md-warn);}.alert.bad.svelte-1qah6rb {border-color:var(--md-bad);color:var(--md-bad);}"
 };
-function a9(e, t) {
-	dt(t, !0), am(e, i9);
+function s9(e, t) {
+	dt(t, !0), am(e, o9);
 	let n = /* @__PURE__ */ I(R(function() {
 		try {
 			return window.localStorage.getItem("mesh-distill.ui-mode") === "advanced" ? "advanced" : "simple";
@@ -3326,11 +3350,11 @@ function a9(e, t) {
 	function s(e) {
 		L(n, R(e)), function(e) {
 			try {
-				window.localStorage.setItem(s_, e);
+				window.localStorage.setItem(l_, e);
 			} catch {}
 		}(e), e === "simple" && (W(r) === "evaluate" || W(r) === "slot") && L(r, "jobs");
 	}
-	let c = /* @__PURE__ */ I(null), l = /* @__PURE__ */ I(null), u = /* @__PURE__ */ I(null), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ I(null), m = /* @__PURE__ */ I(pg), h = /* @__PURE__ */ I(null), g = /* @__PURE__ */ I([]), _ = /* @__PURE__ */ I(null), v = /* @__PURE__ */ I(null), y = /* @__PURE__ */ I(null), b = /* @__PURE__ */ I(80), x = /* @__PURE__ */ I(null), S = /* @__PURE__ */ I(null), C = /* @__PURE__ */ I(null), w = /* @__PURE__ */ I(null), T = /* @__PURE__ */ I(null), E = /* @__PURE__ */ I(null), D = /* @__PURE__ */ I(null), O = /* @__PURE__ */ I([]), k = /* @__PURE__ */ I(R([])), ee = /* @__PURE__ */ I(null), A = /* @__PURE__ */ I(null), te = /* @__PURE__ */ I(null), ne = /* @__PURE__ */ I([]), re = /* @__PURE__ */ I(null), ie = /* @__PURE__ */ I(null), ae = 0, oe = !0, j = null, se = 0, ce = 0;
+	let c = /* @__PURE__ */ I(null), l = /* @__PURE__ */ I(null), u = /* @__PURE__ */ I(null), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ I(null), m = /* @__PURE__ */ I(hg), h = /* @__PURE__ */ I(null), g = /* @__PURE__ */ I([]), _ = /* @__PURE__ */ I(null), v = /* @__PURE__ */ I(null), y = /* @__PURE__ */ I(null), b = /* @__PURE__ */ I(80), x = /* @__PURE__ */ I(null), S = /* @__PURE__ */ I(null), C = /* @__PURE__ */ I(null), w = /* @__PURE__ */ I(null), T = /* @__PURE__ */ I(null), E = /* @__PURE__ */ I(null), D = /* @__PURE__ */ I(null), O = /* @__PURE__ */ I([]), k = /* @__PURE__ */ I(R([])), ee = /* @__PURE__ */ I(null), A = /* @__PURE__ */ I(null), te = /* @__PURE__ */ I(null), ne = /* @__PURE__ */ I([]), re = /* @__PURE__ */ I(null), ie = /* @__PURE__ */ I(null), ae = 0, oe = !0, j = null, se = 0, ce = 0;
 	async function le(e = !1, n = !1) {
 		if (n && (j !== null || document.hidden)) return;
 		j?.abort();
@@ -3338,11 +3362,11 @@ function a9(e, t) {
 		j = r;
 		try {
 			let n = [
-				fh(t.host, "status", {}, r.signal),
-				fh(t.host, "list_jobs", {}, r.signal),
-				fh(t.host, "slot_status", {}, r.signal)
+				mh(t.host, "status", {}, r.signal),
+				mh(t.host, "list_jobs", {}, r.signal),
+				mh(t.host, "slot_status", {}, r.signal)
 			];
-			e && (n.push(fh(t.host, "check", {}, r.signal)), n.push(fh(t.host, "list_profiles", {}, r.signal).catch(() => null)), n.push(fh(t.host, "discover_paths", {}, r.signal).catch(() => null)), n.push(fh(t.host, "list_reports", W(k).length > 0 ? { extra_paths: W(k) } : {}, r.signal).catch(() => null)), n.push(fh(t.host, "workflow_guide", { include_guide_markdown: !1 }, r.signal).catch(() => null)));
+			e && (n.push(mh(t.host, "check", {}, r.signal)), n.push(mh(t.host, "list_profiles", {}, r.signal).catch(() => null)), n.push(mh(t.host, "discover_paths", {}, r.signal).catch(() => null)), n.push(mh(t.host, "list_reports", W(k).length > 0 ? { extra_paths: W(k) } : {}, r.signal).catch(() => null)), n.push(mh(t.host, "workflow_guide", { include_guide_markdown: !1 }, r.signal).catch(() => null)));
 			let [i, a, o, s, l, u, p, x] = await Promise.all(n);
 			if (!oe || r.signal.aborted) return;
 			L(d, i), L(g, (a.jobs ?? []).slice()), L(_, o), s && L(f, s);
@@ -3352,7 +3376,7 @@ function a9(e, t) {
 			C && L(O, C.slice()), x && L(te, x);
 			let w = W(v);
 			if (w) {
-				let e = ++ce, n = await fh(t.host, "job_logs", {
+				let e = ++ce, n = await mh(t.host, "job_logs", {
 					job_id: w,
 					lines: W(b)
 				}, r.signal);
@@ -3365,11 +3389,11 @@ function a9(e, t) {
 			n ? (se += 1) >= 2 && L(c, {
 				tone: "warn",
 				title: "Connection interrupted",
-				detail: `Retrying automatically… (${ug(e)})`
+				detail: `Retrying automatically… (${fg(e)})`
 			}) : (se = 0, L(c, {
 				tone: "bad",
 				title: "Refresh failed",
-				detail: ug(e)
+				detail: fg(e)
 			}));
 		} finally {
 			j === r && (j = null), oe && !r.signal.aborted && L(i, !1);
@@ -3391,7 +3415,7 @@ function a9(e, t) {
 		try {
 			return await t(), await le(r, !1), !0;
 		} catch (t) {
-			let n = ug(t);
+			let n = fg(t);
 			return ue("bad", `${e} failed`, n), !1;
 		} finally {
 			L(l, null), L(u, null);
@@ -3399,7 +3423,7 @@ function a9(e, t) {
 	}
 	function de() {
 		N("Setup worker", async () => {
-			let e = await fh(t.host, "setup_worker", {
+			let e = await mh(t.host, "setup_worker", {
 				backend: "auto",
 				dry_run: !1
 			});
@@ -3409,7 +3433,7 @@ function a9(e, t) {
 	async function me(e, n) {
 		let r = ++ce;
 		try {
-			let i = await fh(t.host, "job_logs", {
+			let i = await mh(t.host, "job_logs", {
 				job_id: e,
 				lines: n
 			});
@@ -3420,7 +3444,7 @@ function a9(e, t) {
 			L(y, null), L(c, {
 				tone: "bad",
 				title: "Failed loading logs",
-				detail: ug(t)
+				detail: fg(t)
 			});
 		}
 	}
@@ -3434,7 +3458,7 @@ function a9(e, t) {
 		let e = W(v);
 		if (!e) return;
 		let n = ++ce;
-		fh(t.host, "job_logs", {
+		mh(t.host, "job_logs", {
 			job_id: e,
 			lines: W(b)
 		}).then((t) => {
@@ -3443,7 +3467,7 @@ function a9(e, t) {
 	}
 	async function et(e) {
 		try {
-			return await fh(t.host, "job_logs", {
+			return await mh(t.host, "job_logs", {
 				job_id: e,
 				lines: 200
 			});
@@ -3453,27 +3477,27 @@ function a9(e, t) {
 	}
 	function tt(e) {
 		N("Run job", async () => {
-			await fh(t.host, "run_job", { job_id: e }), ue("good", "Training started", e);
+			await mh(t.host, "run_job", { job_id: e }), ue("good", "Training started", e);
 		}, e);
 	}
 	function nt(e) {
 		N("Cancel job", async () => {
-			await fh(t.host, "cancel_job", { job_id: e }), ue("warn", "Job cancelled", e);
+			await mh(t.host, "cancel_job", { job_id: e }), ue("warn", "Job cancelled", e);
 		}, e);
 	}
 	function rt(e) {
 		N("Promote job", async () => {
-			await fh(t.host, "promote_job", e), ue("good", "Model promoted", e.job_id);
+			await mh(t.host, "promote_job", e), ue("good", "Model promoted", e.job_id);
 		}, e.job_id);
 	}
 	function it(e) {
 		N("Delete job", async () => {
-			await fh(t.host, "delete_job", { job_id: e }), W(v) === e && (L(v, null), L(y, null)), ue("good", "Job deleted", `${e} removed from job list (artifacts on disk kept)`);
+			await mh(t.host, "delete_job", { job_id: e }), W(v) === e && (L(v, null), L(y, null)), ue("good", "Job deleted", `${e} removed from job list (artifacts on disk kept)`);
 		}, e);
 	}
 	function at(e) {
 		N("Verify bundle", async () => {
-			let n = await fh(t.host, "verify_bundle", { path: e });
+			let n = await mh(t.host, "verify_bundle", { path: e });
 			L(x, n), t.host.notifications.show({
 				title: `Bundle ${n.status}`,
 				description: n.manifest_path,
@@ -3491,7 +3515,7 @@ function a9(e, t) {
 	}
 	function st() {
 		N("Rollback slot", async () => {
-			await fh(t.host, "rollback"), t.host.notifications.show({
+			await mh(t.host, "rollback"), t.host.notifications.show({
 				title: "Rolled back active model slot",
 				tone: "info"
 			});
@@ -3499,7 +3523,7 @@ function a9(e, t) {
 	}
 	function ct(e) {
 		N("Test endpoint", async () => {
-			L(ee, await fh(t.host, "test_endpoint", e)), ue("good", "Model responded", `${W(ee).model} · ${W(ee).latency_ms.toFixed(1)} ms`);
+			L(ee, await mh(t.host, "test_endpoint", e)), ue("good", "Model responded", `${W(ee).model} · ${W(ee).latency_ms.toFixed(1)} ms`);
 		});
 	}
 	async function lt(e, n) {
@@ -3516,7 +3540,7 @@ function a9(e, t) {
 			});
 		}
 	}
-	ch(() => {
+	uh(() => {
 		oe = !0, le(!0, !1);
 		let e = window.setInterval(() => {
 			le(!1, !0);
@@ -3525,7 +3549,7 @@ function a9(e, t) {
 			oe = !1, j?.abort(), j = null, window.clearInterval(e);
 		};
 	});
-	var ut = r9();
+	var ut = a9();
 	rf("storage", ta, function(e) {
 		if (e.key !== "mesh-distill.ui-mode") return;
 		let t = e.newValue === "advanced" ? "advanced" : "simple";
@@ -3534,7 +3558,7 @@ function a9(e, t) {
 		!document.hidden && oe && le(!1, !0);
 	});
 	var pt = z(ut), ht = z(pt), gt = z(ht), _t = z(gt), tn = V(_t, !0), nn = H(_t, 2), rn = (e) => {
-		var t = d7(), n = V(t);
+		var t = p7(), n = V(t);
 		U(() => q(n, `v${W(d).version ?? ""}`)), K(e, t);
 	};
 	J(nn, (e) => {
@@ -3546,10 +3570,10 @@ function a9(e, t) {
 	P(an), P(pt);
 	var dn = H(pt, 2);
 	(function(e, t) {
-		dt(t, !0), am(e, o5);
-		let n = /* @__PURE__ */ F(() => t.status ? ig(t.status.supervisor) : null), r = /* @__PURE__ */ F(() => t.preflight?.gpus?.[0] ?? null), i = /* @__PURE__ */ F(() => t.preflight ? t.preflight.skippy_quantize_found ? "skippy-quantize" : t.preflight.llama_quantize_found ? "llama-quantize" : "no quantizer" : null);
-		var a = a5(), o = z(a), s = H(z(o), 2), c = z(s), l = (e) => {
-			var t = fx(), r = V(t, !0);
+		dt(t, !0), am(e, c5);
+		let n = /* @__PURE__ */ F(() => t.status ? og(t.status.supervisor) : null), r = /* @__PURE__ */ F(() => t.preflight?.gpus?.[0] ?? null), i = /* @__PURE__ */ F(() => t.preflight ? t.preflight.skippy_quantize_found ? "skippy-quantize" : t.preflight.llama_quantize_found ? "llama-quantize" : "no quantizer" : null);
+		var a = s5(), o = z(a), s = H(z(o), 2), c = z(s), l = (e) => {
+			var t = mx(), r = V(t, !0);
 			U(() => {
 				Y(t, 1, `pill ${W(n).tone ?? ""}`, "svelte-197eovd"), q(r, W(n).pillLabel);
 			}), K(e, t);
@@ -3560,15 +3584,15 @@ function a9(e, t) {
 			W(n) ? e(l) : e(u, -1);
 		}), P(s);
 		var d = H(s, 2), f = z(d), p = (e) => {
-			var n = hx(), r = B(n), i = H(r), a = (e) => {
-				var n = px(), r = V(H(B(n)), !0);
+			var n = _x(), r = B(n), i = H(r), a = (e) => {
+				var n = hx(), r = V(H(B(n)), !0);
 				U(() => q(r, t.status.supervisor.active_job_id)), K(e, n);
 			};
 			J(i, (e) => {
 				t.status.supervisor.active_job_id && e(a);
 			});
 			var o = H(i, 2), s = (e) => {
-				var n = mx(), r = H(B(n)), i = (e) => {
+				var n = gx(), r = H(B(n)), i = (e) => {
 					var n = hf();
 					U(() => q(n, `(${t.status.supervisor.auto_distill_last_status ?? ""})`)), K(e, n);
 				};
@@ -3587,8 +3611,8 @@ function a9(e, t) {
 			t.status ? e(p) : e(m, -1);
 		}), P(d), P(o);
 		var h = H(o, 2), g = H(z(h), 2), _ = z(g), v = (e) => {
-			var t = _x(), n = B(t), i = H(n), a = (e) => {
-				K(e, gx());
+			var t = t5(), n = B(t), i = H(n), a = (e) => {
+				K(e, e5());
 			};
 			J(i, (e) => {
 				W(r).unified_memory && e(a);
@@ -3603,24 +3627,24 @@ function a9(e, t) {
 			W(r) ? e(v) : t.preflight ? e(y, 1) : e(b, -1);
 		}), P(g);
 		var x = H(g, 2), S = z(x), C = (e) => {
-			var n = e5(), i = B(n), a = (e) => {
+			var n = n5(), i = B(n), a = (e) => {
 				var n = hf();
-				U((e) => q(n, `Unified Mem: ${e ?? ""} free`), [() => og(t.preflight.mem_available_mib)]), K(e, n);
+				U((e) => q(n, `Unified Mem: ${e ?? ""} free`), [() => cg(t.preflight.mem_available_mib)]), K(e, n);
 			}, o = (e) => {
-				var n = _x(), i = B(n), a = H(i), o = (e) => {
+				var n = t5(), i = B(n), a = H(i), o = (e) => {
 					var t = hf();
-					U((e) => q(t, `· VRAM: ${e ?? ""} free`), [() => og(W(r).vram_free_mib)]), K(e, t);
+					U((e) => q(t, `· VRAM: ${e ?? ""} free`), [() => cg(W(r).vram_free_mib)]), K(e, t);
 				};
 				J(a, (e) => {
 					W(r)?.vram_free_mib != null && e(o);
-				}), U((e) => q(i, `RAM: ${e ?? ""} free `), [() => og(t.preflight.mem_available_mib)]), K(e, n);
+				}), U((e) => q(i, `RAM: ${e ?? ""} free `), [() => cg(t.preflight.mem_available_mib)]), K(e, n);
 			};
 			J(i, (e) => {
 				W(r)?.unified_memory ? e(a) : e(o, -1);
 			});
 			var s = H(i, 2), c = (e) => {
 				var n = hf();
-				U((e) => q(n, `· Disk: ${e ?? ""} free`), [() => og(t.preflight.free_disk_mib)]), K(e, n);
+				U((e) => q(n, `· Disk: ${e ?? ""} free`), [() => cg(t.preflight.free_disk_mib)]), K(e, n);
 			};
 			J(s, (e) => {
 				t.preflight.free_disk_mib != null && e(c);
@@ -3646,15 +3670,15 @@ function a9(e, t) {
 			t.preflight ? e(C) : e(w, -1);
 		}), P(x), P(h);
 		var T = H(h, 2), E = H(z(T), 2), D = z(E), O = (e) => {
-			var n = r5(), r = B(n), i = V(r, !0), a = H(r, 2), o = (e) => {
-				var n = t5(), r = V(n, !0);
+			var n = a5(), r = B(n), i = V(r, !0), a = H(r, 2), o = (e) => {
+				var n = r5(), r = V(n, !0);
 				U((e) => q(r, e), [() => t.preflight.worker_deps.accelerator_backend.toUpperCase()]), K(e, n);
 			};
 			J(a, (e) => {
 				t.preflight.worker_deps.accelerator_backend && e(o);
 			});
 			var s = H(a, 2), c = (e) => {
-				K(e, n5());
+				K(e, i5());
 			};
 			J(s, (e) => {
 				t.preflight.worker_deps.liger_kernel_found && e(c);
@@ -3668,7 +3692,7 @@ function a9(e, t) {
 			t.preflight ? e(O) : e(k, -1);
 		}), P(E);
 		var ee = H(E, 2), A = z(ee), te = (e) => {
-			var n = i5(), r = B(n), a = (e) => {
+			var n = o5(), r = B(n), a = (e) => {
 				var n = hf();
 				U(() => q(n, `Missing ${t.preflight.worker_deps.missing_deps.length ?? ""} Python packages`)), K(e, n);
 			}, o = (e) => {
@@ -3705,7 +3729,7 @@ function a9(e, t) {
 	});
 	var fn = H(dn, 2), pn = (e) => {
 		(function(e, t) {
-			dt(t, !0), am(e, a7);
+			dt(t, !0), am(e, s7);
 			let n = /* @__PURE__ */ F(() => t.status?.supervisor ?? null), r = /* @__PURE__ */ F(() => t.preflight?.worker_deps ?? null), i = /* @__PURE__ */ F(() => W(r) ? [
 				{
 					name: "torch",
@@ -3740,11 +3764,11 @@ function a9(e, t) {
 					ok: W(r).mlx_lm_found
 				}
 			] : []);
-			var a = i7(), o = z(a), s = H(z(o), 2);
+			var a = o7(), o = z(a), s = H(z(o), 2);
 			P(o);
 			var c = H(o, 2), l = z(c), u = H(z(l), 2), d = (e) => {
-				var r = c5(), i = H(z(r), 2), a = V(i, !0), o = H(i, 4), s = V(o, !0), c = H(o, 4), l = V(c, !0), u = H(c, 4), d = V(u, !0), f = H(u, 4), p = V(f, !0), m = H(f, 4), h = V(m, !0), g = H(m, 4), _ = z(g), v = V(_, !0), y = H(_, 2), b = (e) => {
-					var t = s5(), r = V(t, !0);
+				var r = u5(), i = H(z(r), 2), a = V(i, !0), o = H(i, 4), s = V(o, !0), c = H(o, 4), l = V(c, !0), u = H(c, 4), d = V(u, !0), f = H(u, 4), p = V(f, !0), m = H(f, 4), h = V(m, !0), g = H(m, 4), _ = z(g), v = V(_, !0), y = H(_, 2), b = (e) => {
+					var t = l5(), r = V(t, !0);
 					U(() => q(r, W(n).auto_distill_last_status)), K(e, t);
 				};
 				J(y, (e) => {
@@ -3755,14 +3779,14 @@ function a9(e, t) {
 					q(a, W(n).preempt_policy === "preempt_on_inference" ? "Enabled (yields immediately)" : "Allow concurrent"), q(s, W(n).auto_resume_idle_secs > 0 ? `${W(n).auto_resume_idle_secs} s` : "Disabled"), q(l, W(n).max_temp_celsius ? `${W(n).max_temp_celsius}°C` : "No ceiling"), q(d, e), q(p, W(n).min_free_disk_gib ? `${W(n).min_free_disk_gib} GiB` : "No ceiling"), q(h, W(n).max_wall_secs ? `${W(n).max_wall_secs} s` : "No ceiling"), Y(_, 1, sp(["pill", W(n).auto_distill_enabled ? "good" : "neutral"]), "svelte-1o18m09"), q(v, W(n).auto_distill_enabled ? "Enabled" : "Off"), q(S, t.status?.jobs_dir ?? "—");
 				}, [() => W(n).max_power_mw ? `${(W(n).max_power_mw / 1e3).toFixed(1)} W` : "No ceiling"]), K(e, r);
 			}, f = (e) => {
-				K(e, l5());
+				K(e, d5());
 			};
 			J(u, (e) => {
 				W(n) ? e(d) : e(f, -1);
 			}), P(l);
 			var p = H(l, 2), m = H(z(p), 2), h = (e) => {
-				var n = m5(), r = H(z(n), 2), i = z(r), a = H(i), o = (e) => {
-					K(e, u5());
+				var n = g5(), r = H(z(n), 2), i = z(r), a = H(i), o = (e) => {
+					K(e, f5());
 				};
 				J(a, (e) => {
 					t.preflight.jetson_tegra && e(o);
@@ -3770,18 +3794,18 @@ function a9(e, t) {
 				var s = H(r, 4), c = z(s), l = (e) => {
 					var n = gf();
 					em(B(n), 17, () => t.preflight.gpus, (e) => e.name, (e, t) => {
-						var n = f5(), r = z(n), i = V(r, !0), a = H(r, 2), o = (e) => {
-							K(e, d5());
+						var n = m5(), r = z(n), i = V(r, !0), a = H(r, 2), o = (e) => {
+							K(e, p5());
 						}, s = (e) => {
-							var n = s5(), r = V(n);
-							U((e, t) => q(r, `${e ?? ""} / ${t ?? ""} VRAM`), [() => og(W(t).vram_free_mib), () => og(W(t).vram_total_mib)]), K(e, n);
+							var n = l5(), r = V(n);
+							U((e, t) => q(r, `${e ?? ""} / ${t ?? ""} VRAM`), [() => cg(W(t).vram_free_mib), () => cg(W(t).vram_total_mib)]), K(e, n);
 						};
 						J(a, (e) => {
 							W(t).unified_memory ? e(o) : W(t).vram_total_mib != null && e(s, 1);
 						}), P(n), U(() => q(i, W(t).name)), K(e, n);
 					}), K(e, n);
 				}, u = (e) => {
-					K(e, p5());
+					K(e, h5());
 				};
 				J(c, (e) => {
 					t.preflight.gpus.length > 0 ? e(l) : e(u, -1);
@@ -3790,32 +3814,32 @@ function a9(e, t) {
 				P(n), U((e, n, r, a, o) => {
 					q(i, `${t.preflight.os ?? ""}/${t.preflight.arch ?? ""} `), q(f, `${e ?? ""} free / ${n ?? ""} total`), q(m, r), q(g, a), q(v, t.preflight.max_temp_celsius == null ? "—" : `${t.preflight.max_temp_celsius}°C`), q(y, o);
 				}, [
-					() => og(t.preflight.mem_available_mib),
-					() => og(t.preflight.mem_total_mib),
-					() => og(t.preflight.swap_free_mib),
-					() => og(t.preflight.free_disk_mib),
+					() => cg(t.preflight.mem_available_mib),
+					() => cg(t.preflight.mem_total_mib),
+					() => cg(t.preflight.swap_free_mib),
+					() => cg(t.preflight.free_disk_mib),
 					() => t.preflight.board_power_mw == null ? "—" : `${(t.preflight.board_power_mw / 1e3).toFixed(2)} W`
 				]), K(e, n);
 			}, g = (e) => {
-				K(e, h5());
+				K(e, _5());
 			};
 			J(m, (e) => {
 				t.preflight ? e(h) : e(g, -1);
 			}), P(p);
 			var _ = H(p, 2), v = H(z(_), 2), y = (e) => {
-				var n = n7(), a = B(n), o = H(z(a), 2), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
-					var n = s5(), r = V(n);
+				var n = i7(), a = B(n), o = H(z(a), 2), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
+					var n = l5(), r = V(n);
 					U(() => q(r, `(${t.preflight.worker_python_version ?? ""})`)), K(e, n);
 				};
 				J(l, (e) => {
 					t.preflight.worker_python_version && e(u);
 				}), P(o);
 				var d = H(o, 4), f = z(d), p = (e) => {
-					K(e, g5());
-				}, m = (e) => {
-					K(e, _5());
-				}, h = (e) => {
 					K(e, e7());
+				}, m = (e) => {
+					K(e, t7());
+				}, h = (e) => {
+					K(e, n7());
 				};
 				J(f, (e) => {
 					W(r).cuda_available ? e(p) : W(r).mlx_lm_found ? e(m, 1) : e(h, -1);
@@ -3823,14 +3847,14 @@ function a9(e, t) {
 				var g = H(d, 4), _ = z(g), v = V(_), y = H(_, 2), b = V(y);
 				P(g);
 				var x = H(g, 4), S = z(x), C = V(S, !0), w = H(S, 2), T = (e) => {
-					var n = s5(), r = V(n);
+					var n = l5(), r = V(n);
 					U(() => q(r, `(${t.preflight.mesh_llm_version ?? ""})`)), K(e, n);
 				};
 				J(w, (e) => {
 					t.preflight.mesh_llm_version && e(T);
 				});
 				var E = H(w, 2), D = (e) => {
-					var n = s5(), r = V(n);
+					var n = l5(), r = V(n);
 					U(() => q(r, `· ${t.preflight.jq_version ?? ""}`)), K(e, n);
 				};
 				J(E, (e) => {
@@ -3838,7 +3862,7 @@ function a9(e, t) {
 				}), P(x), P(a);
 				var O = H(a, 2);
 				em(O, 21, () => W(i), (e) => e.name, (e, t) => {
-					var n = t7(), r = V(n);
+					var n = r7(), r = V(n);
 					U(() => {
 						Y(n, 1, sp(["pill", W(t).ok ? "good" : "warn"]), "svelte-1o18m09"), q(r, `${W(t).name ?? ""}: ${W(t).ok ? "ok" : "missing"}`);
 					}), K(e, n);
@@ -3846,7 +3870,7 @@ function a9(e, t) {
 					q(c, W(r).resolved_python), Y(_, 1, sp(["pill", t.preflight.llama_quantize_found ? "good" : "neutral"]), "svelte-1o18m09"), q(v, `llama-quantize: ${t.preflight.llama_quantize_found ? "OK" : "missing"}`), Y(y, 1, sp(["pill", t.preflight.skippy_quantize_found ? "good" : "neutral"]), "svelte-1o18m09"), q(b, `skippy-quantize: ${t.preflight.skippy_quantize_found ? "OK" : "missing"}`), q(C, t.preflight.resolved_mesh_llm_bin);
 				}), K(e, n);
 			}, b = (e) => {
-				K(e, r7());
+				K(e, a7());
 			};
 			J(v, (e) => {
 				t.preflight && W(r) ? e(y) : e(b, -1);
@@ -3868,13 +3892,13 @@ function a9(e, t) {
 	});
 	var mn = H(fn, 2);
 	(function(e, t) {
-		dt(t, !0), am(e, dx);
-		let n = sh(t, "busyOp", 3, null), r = /* @__PURE__ */ F(() => t.status ? ig(t.status.supervisor).needsGrant : !1), i = /* @__PURE__ */ F(() => t.preflight?.worker_deps.missing_deps ?? []), a = /* @__PURE__ */ F(() => t.preflight !== null && !t.preflight.worker_deps.ready_to_train), o = /* @__PURE__ */ F(() => t.preflight !== null && t.preflight.gpus.length === 0), s = /* @__PURE__ */ F(() => t.status?.plugin_name ?? "mesh-distill"), c = "allow_inference_observation = true", l = /* @__PURE__ */ F(() => `[[plugin]]
+		dt(t, !0), am(e, px);
+		let n = lh(t, "busyOp", 3, null), r = /* @__PURE__ */ F(() => t.status ? og(t.status.supervisor).needsGrant : !1), i = /* @__PURE__ */ F(() => t.preflight?.worker_deps.missing_deps ?? []), a = /* @__PURE__ */ F(() => t.preflight !== null && !t.preflight.worker_deps.ready_to_train), o = /* @__PURE__ */ F(() => t.preflight !== null && t.preflight.gpus.length === 0), s = /* @__PURE__ */ F(() => t.status?.plugin_name ?? "mesh-distill"), c = "allow_inference_observation = true", l = /* @__PURE__ */ F(() => `[[plugin]]
 name = "${W(s)}"
 ${c}`);
 		var u = gf(), d = B(u), f = (e) => {
-			var u = ux(), d = H(z(u), 2), f = z(d), p = (e) => {
-				var n = nx(), r = z(n), i = H(z(r), 2), a = H(z(i), 3);
+			var u = fx(), d = H(z(u), 2), f = z(d), p = (e) => {
+				var n = ix(), r = z(n), i = H(z(r), 2), a = H(z(i), 3);
 				a.textContent = "allow_inference_observation = true";
 				var o = V(H(a, 4), !0);
 				pe(), P(i);
@@ -3889,9 +3913,9 @@ ${c}`);
 				W(r) && e(p);
 			});
 			var m = H(f, 2), h = (e) => {
-				var r = lx(), s = z(r), c = z(s), l = V(c, !0), u = H(c, 2), d = z(u), f = (e) => {
-					var t = ix(), n = H(B(t)), r = (e) => {
-						var t = rx(), n = B(t);
+				var r = dx(), s = z(r), c = z(s), l = V(c, !0), u = H(c, 2), d = z(u), f = (e) => {
+					var t = ox(), n = H(B(t)), r = (e) => {
+						var t = ax(), n = B(t);
 						n.nodeValue = " (missing packages: ";
 						var r = V(H(n), !0);
 						pe(), U((e) => q(r, e), [() => W(i).join(", ") || "training dependencies"]), K(e, t);
@@ -3900,22 +3924,22 @@ ${c}`);
 						W(a) && e(r);
 					}), pe(), K(e, t);
 				}, p = (e) => {
-					var t = ax(), n = V(H(B(t)), !0);
+					var t = sx(), n = V(H(B(t)), !0);
 					pe(), U((e) => q(n, e), [() => W(i).join(", ") || "training dependencies"]), K(e, t);
 				};
 				J(d, (e) => {
 					W(o) ? e(f) : e(p, -1);
 				}), P(u);
 				var m = H(u, 2), h = (e) => {
-					var t = ox();
+					var t = cx();
 					t.textContent = "mesh-distill setup-worker", K(e, t);
 				};
 				J(m, (e) => {
 					W(a) && e(h);
 				}), P(s);
 				var g = H(s, 2), _ = (e) => {
-					var r = cx(), i = z(r), a = (e) => {
-						var r = sx(), i = V(r, !0);
+					var r = ux(), i = z(r), a = (e) => {
+						var r = lx(), i = V(r, !0);
 						U(() => {
 							Z(r, "disabled", n() !== null), q(i, n() === "Setup worker" ? "Installing worker…" : "Run Setup Worker");
 						}), G("click", r, function(...e) {
@@ -3956,8 +3980,8 @@ ${c}`);
 	{
 		let e = /* @__PURE__ */ F(() => W(f) !== null && !W(f).worker_deps.ready_to_train);
 		(function(e, t) {
-			dt(t, !0), am(e, u7);
-			let n = sh(t, "hideSetupWorker", 3, !1), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(!1), a = /* @__PURE__ */ F(() => (t.guide?.recommended_next_steps ?? []).filter((e) => !(n() && e.tool === "setup_worker"))), o = /* @__PURE__ */ F(() => W(a)[0] ?? null), s = /* @__PURE__ */ F(() => W(a).slice(1));
+			dt(t, !0), am(e, f7);
+			let n = lh(t, "hideSetupWorker", 3, !1), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(!1), a = /* @__PURE__ */ F(() => (t.guide?.recommended_next_steps ?? []).filter((e) => !(n() && e.tool === "setup_worker"))), o = /* @__PURE__ */ F(() => W(a)[0] ?? null), s = /* @__PURE__ */ F(() => W(a).slice(1));
 			function c(e) {
 				switch (e) {
 					case "setup_worker": return "Run Worker Setup";
@@ -3980,12 +4004,12 @@ ${c}`);
 				}
 			}
 			var l = gf(), u = B(l), d = (e) => {
-				var n = l7(), a = z(n), l = z(a), u = H(z(l), 2), d = V(u, !0), f = V(H(u, 2), !0);
+				var n = d7(), a = z(n), l = z(a), u = H(z(l), 2), d = V(u, !0), f = V(H(u, 2), !0);
 				P(l);
 				var p = V(H(l, 2), !0);
 				P(a);
 				var m = H(a, 2), h = z(m), g = V(h, !0), _ = H(h, 2), v = (e) => {
-					var t = o7(), n = V(t, !0);
+					var t = c7(), n = V(t, !0);
 					U(() => {
 						Q(t, "aria-expanded", W(i)), q(n, W(i) ? "Fewer" : `+${W(s).length} More`);
 					}), G("click", t, () => L(i, !W(i))), K(e, t);
@@ -3996,9 +4020,9 @@ ${c}`);
 				var y = H(_, 2);
 				P(m);
 				var b = H(m, 2), x = (e) => {
-					var n = c7();
+					var n = u7();
 					em(n, 21, () => W(s), (e) => e.tool + ":" + e.action, (e, n) => {
-						var r = s7(), i = z(r), a = z(i), o = V(a, !0), s = H(a, 2), l = V(s, !0), u = V(H(s, 2), !0);
+						var r = l7(), i = z(r), a = z(i), o = V(a, !0), s = H(a, 2), l = V(s, !0), u = V(H(s, 2), !0);
 						P(i);
 						var d = H(i, 2), f = V(d, !0);
 						P(r), U((e) => {
@@ -4060,7 +4084,7 @@ ${c}`);
 		});
 	}
 	var gn = H(hn, 2), _n = z(gn), er = V(_n), tr = H(_n, 2), nr = (e) => {
-		var t = f7();
+		var t = m7();
 		U(() => {
 			Y(t, 1, sp(["tab", W(r) === "evaluate" && "active"]), "svelte-1qah6rb"), Q(t, "aria-current", W(r) === "evaluate" ? "page" : void 0);
 		}), G("click", t, () => L(r, "evaluate")), K(e, t);
@@ -4069,7 +4093,7 @@ ${c}`);
 		W(n) === "advanced" && e(nr);
 	});
 	var rr = H(tr, 2), ir = V(rr, !0), ar = H(rr, 2), or = (e) => {
-		var t = p7();
+		var t = h7();
 		U(() => {
 			Y(t, 1, sp(["tab", W(r) === "slot" && "active"]), "svelte-1qah6rb"), Q(t, "aria-current", W(r) === "slot" ? "page" : void 0);
 		}), G("click", t, () => L(r, "slot")), K(e, t);
@@ -4078,8 +4102,8 @@ ${c}`);
 		W(n) === "advanced" && e(or);
 	}), P(gn);
 	var sr = H(gn, 2), cr = (e) => {
-		var t = h7(), n = z(t), r = z(n), i = V(r, !0), a = H(r, 2), o = (e) => {
-			var t = m7(), n = V(t, !0);
+		var t = _7(), n = z(t), r = z(n), i = V(r, !0), a = H(r, 2), o = (e) => {
+			var t = g7(), n = V(t, !0);
 			U(() => q(n, W(c).detail)), K(e, t);
 		};
 		J(a, (e) => {
@@ -4094,20 +4118,20 @@ ${c}`);
 		W(c) && e(cr);
 	});
 	var lr = H(sr, 2), ur = (e) => {
-		var t = n9(), a = B(t), c = (e) => {
-			var t = t9(), n = B(t), i = z(n), a = H(z(i), 2), c = (e) => {
-				var t = g7(), n = B(t), r = V(n, !0), i = H(n, 2), a = V(i, !0);
+		var t = i9(), a = B(t), c = (e) => {
+			var t = r9(), n = B(t), i = z(n), a = H(z(i), 2), c = (e) => {
+				var t = e9(), n = B(t), r = V(n, !0), i = H(n, 2), a = V(i, !0);
 				U((e) => {
 					q(r, e), Y(i, 1, sp(["pill", W(_).active_sha256_verified ? "good" : "warn"]), "svelte-1qah6rb"), q(a, W(_).active_sha256_verified ? "Verified" : "Unverified");
-				}, [() => c_(W(_).active_gguf)]), K(e, t);
+				}, [() => u_(W(_).active_gguf)]), K(e, t);
 			}, u = (e) => {
-				K(e, _7());
+				K(e, t9());
 			};
 			J(a, (e) => {
 				W(_).has_active ? e(c) : e(u, -1);
 			}), P(i);
 			var d = H(i, 2), f = z(d), p = V(f, !0), m = H(f, 2), h = (e) => {
-				var t = e9();
+				var t = n9();
 				U(() => Z(t, "disabled", W(l) !== null)), G("click", t, st), K(e, t);
 			};
 			J(m, (e) => {
@@ -4116,7 +4140,7 @@ ${c}`);
 			var g = H(m, 2);
 			P(d), P(n);
 			var v = H(n, 2), y = (e) => {
-				fb(e, {
+				mb(e, {
 					get slot() {
 						return W(_);
 					},
@@ -4140,7 +4164,7 @@ ${c}`);
 		J(a, (e) => {
 			W(n) === "simple" && W(_) && e(c);
 		}), function(e, t) {
-			dt(t, !0), am(e, rb);
+			dt(t, !0), am(e, ab);
 			let n = /* @__PURE__ */ F(() => t.jobs.find((e) => e.id === t.selectedJobId) ?? null), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(null), a = /* @__PURE__ */ I("all"), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I(R([])), c = /* @__PURE__ */ I(R({})), l = /* @__PURE__ */ I(R({})), u = /* @__PURE__ */ new Map(), d = /* @__PURE__ */ F(() => W(s).filter((e) => t.jobs.some((t) => t.id === e)));
 			async function f(e) {
 				let n = W(d);
@@ -4160,7 +4184,7 @@ ${c}`);
 					if (u.get(e) !== r || !W(d).includes(e)) return;
 					n ? L(c, R({
 						...W(c),
-						[e]: lg(n.worker_log_tail)
+						[e]: dg(n.worker_log_tail)
 					})) : L(l, R({
 						...W(l),
 						[e]: "Failed to load worker logs for comparison."
@@ -4173,7 +4197,7 @@ ${c}`);
 					let r = t.jobs.find((e) => e.id === n);
 					r && e.push({
 						jobId: n,
-						recipe: ng(r.spec),
+						recipe: ig(r.spec),
 						points: W(c)[n] ?? [],
 						error: W(l)[n] ?? null
 					});
@@ -4193,18 +4217,18 @@ ${c}`);
 				attention: t.jobs.filter((e) => h(e.phase)).length
 			})), _ = /* @__PURE__ */ F(() => {
 				let e = W(o).trim().toLowerCase();
-				return t.jobs.filter((t) => W(a) === "active" && !m(t.phase) || W(a) === "succeeded" && t.phase !== "succeeded" || W(a) === "attention" && !h(t.phase) ? !1 : !e || t.id.toLowerCase().includes(e) || t.spec.base_model.toLowerCase().includes(e) || ng(t.spec).toLowerCase().includes(e) || (t.last_detail ?? "").toLowerCase().includes(e));
+				return t.jobs.filter((t) => W(a) === "active" && !m(t.phase) || W(a) === "succeeded" && t.phase !== "succeeded" || W(a) === "attention" && !h(t.phase) ? !1 : !e || t.id.toLowerCase().includes(e) || t.spec.base_model.toLowerCase().includes(e) || ig(t.spec).toLowerCase().includes(e) || (t.last_detail ?? "").toLowerCase().includes(e));
 			});
 			function v(e) {
 				e.spec.post_train?.promote ? t.onPromoteJob({ job_id: e.id }) : (t.selectedJobId !== e.id && t.onSelectJob(e.id), L(r, !0));
 			}
-			var y = nb(), b = B(y), x = z(b), S = (e) => {
-				K(e, c6());
+			var y = ib(), b = B(y), x = z(b), S = (e) => {
+				K(e, u6());
 			}, C = (e) => {
-				K(e, l6());
+				K(e, d6());
 			}, w = (e) => {
-				var n = s6(), s = B(n), c = (e) => {
-					var t = u6(), n = z(t), r = z(n), i = V(r), s = H(r, 2), c = V(s), l = H(s, 2), u = V(l), d = H(l, 2), f = V(d);
+				var n = l6(), s = B(n), c = (e) => {
+					var t = f6(), n = z(t), r = z(n), i = V(r), s = H(r, 2), c = V(s), l = H(s, 2), u = V(l), d = H(l, 2), f = V(d);
 					P(n);
 					var p = H(n, 2);
 					X(p), P(t), U(() => {
@@ -4215,22 +4239,22 @@ ${c}`);
 					W(l) && e(c);
 				});
 				var u = H(s, 2), p = (e) => {
-					var t = d6(), n = H(z(t), 2);
+					var t = p6(), n = H(z(t), 2);
 					P(t), G("click", n, () => {
 						L(a, "all"), L(o, "");
 					}), K(e, t);
 				}, m = (e) => {
-					var n = tb(), a = z(n), o = H(z(a));
+					var n = rb(), a = z(n), o = H(z(a));
 					em(o, 21, () => W(_), (e) => e.id, (e, n) => {
-						var a = eb(), o = z(a), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
-							var t = f6(), r = V(t, !0);
+						var a = nb(), o = z(a), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
+							var t = m6(), r = V(t, !0);
 							U(() => q(r, W(n).last_detail)), K(e, t);
 						};
 						J(l, (e) => {
 							W(n).last_detail && e(u);
 						});
 						var p = H(l, 2), m = (e) => {
-							var t = f6(), r = V(t);
+							var t = m6(), r = V(t);
 							U(() => q(r, `Preempted ${W(n).preempt_count ?? ""}×`)), K(e, t);
 						};
 						J(p, (e) => {
@@ -4242,39 +4266,39 @@ ${c}`);
 						P(b);
 						var C = H(b), w = z(C);
 						{
-							let e = /* @__PURE__ */ F(() => rg(W(n).progress));
-							n6(w, () => W(n), () => W(e));
+							let e = /* @__PURE__ */ F(() => ag(W(n).progress));
+							i6(w, () => W(n), () => W(e));
 						}
 						P(C);
 						var T = H(C), E = z(T), D = (e) => {
-							var r = p6(), i = V(r, !0);
+							var r = h6(), i = V(r, !0);
 							U(() => {
 								Z(r, "disabled", t.busyOp !== null), q(i, t.busyJobId === W(n).id && t.busyOp === "Run job" ? "Starting…" : W(n).phase === "preempted" ? "Resume" : "Run");
 							}), G("click", r, () => t.onRunJob(W(n).id)), K(e, r);
-						}, O = /* @__PURE__ */ F(() => gh(W(n).phase));
+						}, O = /* @__PURE__ */ F(() => eg(W(n).phase));
 						J(E, (e) => {
 							W(O) && e(D);
 						});
 						var k = H(E, 2), ee = (e) => {
-							var r = m6(), i = V(r, !0);
+							var r = g6(), i = V(r, !0);
 							U(() => {
 								Z(r, "disabled", t.busyOp !== null), q(i, t.busyJobId === W(n).id && t.busyOp === "Cancel job" ? "Cancelling…" : "Cancel");
 							}), G("click", r, () => t.onCancelJob(W(n).id)), K(e, r);
-						}, A = /* @__PURE__ */ F(() => _h(W(n).phase));
+						}, A = /* @__PURE__ */ F(() => tg(W(n).phase));
 						J(k, (e) => {
 							W(A) && e(ee);
 						});
 						var te = H(k, 2), ne = (e) => {
-							var r = p6(), i = V(r, !0);
+							var r = h6(), i = V(r, !0);
 							U(() => {
 								Z(r, "disabled", t.busyOp !== null), q(i, t.busyJobId === W(n).id && t.busyOp === "Promote job" ? "Promoting…" : "Promote");
 							}), G("click", r, () => v(W(n))), K(e, r);
-						}, re = /* @__PURE__ */ F(() => eg(W(n).phase));
+						}, re = /* @__PURE__ */ F(() => ng(W(n).phase));
 						J(te, (e) => {
 							W(re) && e(ne);
 						});
 						var ie = H(te, 2), ae = V(ie, !0), oe = H(ie, 2), j = (e) => {
-							var t = h6(), r = V(t, !0);
+							var t = _6(), r = V(t, !0);
 							U((e, n, i, a) => {
 								Y(t, 1, e, "svelte-66ywof"), Q(t, "aria-pressed", n), Z(t, "disabled", i), q(r, a);
 							}, [
@@ -4289,28 +4313,28 @@ ${c}`);
 						});
 						var se = H(oe, 2), M = (e) => {
 							var r = gf(), a = B(r), o = (e) => {
-								var r = g6(), a = B(r), o = V(a, !0), s = H(a, 2);
+								var r = eb(), a = B(r), o = V(a, !0), s = H(a, 2);
 								U(() => {
 									Z(a, "disabled", t.busyOp !== null), q(o, t.busyJobId === W(n).id && t.busyOp === "Delete job" ? "Deleting…" : "Confirm Delete"), Z(s, "disabled", t.busyOp !== null);
 								}), G("click", a, () => {
 									L(i, null), t.onDeleteJob(W(n).id);
 								}), G("click", s, () => L(i, null)), K(e, r);
 							}, s = (e) => {
-								var r = _6();
+								var r = tb();
 								U(() => Z(r, "disabled", t.busyOp !== null)), G("click", r, () => L(i, R(W(n).id))), K(e, r);
 							};
 							J(a, (e) => {
 								W(i) === W(n).id ? e(o) : e(s, -1);
 							}), K(e, r);
-						}, ce = /* @__PURE__ */ F(() => tg(W(n).phase));
+						}, ce = /* @__PURE__ */ F(() => rg(W(n).phase));
 						J(se, (e) => {
 							W(ce) && e(M);
 						}), P(T), P(a), U((e, r, i) => {
 							Y(a, 1, sp(t.selectedJobId === W(n).id ? "selected" : ""), "svelte-66ywof"), Q(s, "aria-expanded", t.selectedJobId === W(n).id), q(c, W(n).id), q(_, W(n).spec.base_model), q(y, `${e ?? ""} · ${W(n).spec.quant_type ?? ""}`), Y(x, 1, `pill ${r ?? ""}`, "svelte-66ywof"), q(S, i), q(ae, t.selectedJobId === W(n).id ? "Hide Inspector" : "Inspect");
 						}, [
-							() => ng(W(n).spec),
-							() => hh(W(n).phase),
-							() => mh(W(n).phase)
+							() => ig(W(n).spec),
+							() => _h(W(n).phase),
+							() => gh(W(n).phase)
 						]), G("click", s, () => {
 							L(r, !1), t.onSelectJob(W(n).id);
 						}), G("click", ie, () => {
@@ -4327,7 +4351,7 @@ ${c}`);
 			}), P(b);
 			var T = H(b, 2), E = (e) => {
 				(function(e, t) {
-					dt(t, !0), am(e, t6);
+					dt(t, !0), am(e, r6);
 					let n = [
 						{
 							stroke: "var(--md-accent)",
@@ -4377,17 +4401,17 @@ ${c}`);
 						};
 					}), i = /* @__PURE__ */ F(() => t.series.filter((e) => e.points.length === 0));
 					var a = gf(), o = B(a), s = (e) => {
-						var n = e6(), a = z(n), o = z(a), s = z(o), c = V(s), l = H(s, 2), u = (e) => {
-							var t = l3(), n = V(t);
+						var n = n6(), a = z(n), o = z(a), s = z(o), c = V(s), l = H(s, 2), u = (e) => {
+							var t = d3(), n = V(t);
 							U((e, t) => q(n, `Shared Y scale: ${e ?? ""} – ${t ?? ""} (normalized step progress)`), [() => W(r).min.toFixed(4), () => W(r).max.toFixed(4)]), K(e, t);
 						}, d = (e) => {
-							K(e, u3());
+							K(e, f3());
 						};
 						J(l, (e) => {
 							W(r) ? e(u) : e(d, -1);
 						}), P(o);
 						var f = H(o, 2), p = (e) => {
-							var n = d3();
+							var n = p3();
 							G("click", n, function(...e) {
 								t.onClear?.apply(this, e);
 							}), K(e, n);
@@ -4396,15 +4420,15 @@ ${c}`);
 							t.onClear && e(p);
 						}), P(a);
 						var m = H(a, 2), h = (e) => {
-							var t = h3(), n = B(t);
+							var t = _3(), n = B(t);
 							Q(n, "viewBox", "0 0 420 104"), em(n, 21, () => W(r).lines, (e) => e.jobId, (e, t) => {
 								var n = gf(), r = B(n), i = (e) => {
-									var n = f3();
+									var n = m3();
 									U((e, r) => {
 										Q(n, "cx", e), Q(n, "cy", r), Q(n, "fill", W(t).stroke);
 									}, [() => W(t).singlePoint.x.toFixed(1), () => W(t).singlePoint.y.toFixed(1)]), K(e, n);
 								}, a = (e) => {
-									var n = p3();
+									var n = h3();
 									U(() => {
 										Q(n, "points", W(t).polyline), Q(n, "stroke", W(t).stroke), Q(n, "stroke-dasharray", W(t).dash || void 0);
 									}), K(e, n);
@@ -4415,7 +4439,7 @@ ${c}`);
 							}), P(n);
 							var i = H(n, 2);
 							em(i, 21, () => W(r).lines, (e) => e.jobId, (e, t) => {
-								var n = m3(), r = z(n);
+								var n = g3(), r = z(n);
 								let i;
 								var a = H(r, 2), o = V(a, !0), s = H(a, 2), c = V(s), l = H(s, 2), u = z(l), d = H(u), f = V(d, !0), p = H(d);
 								P(l), P(n), U((e, n, a) => {
@@ -4432,9 +4456,9 @@ ${c}`);
 							W(r) && e(h);
 						});
 						var g = H(m, 2), _ = (e) => {
-							var t = _3();
+							var t = t6();
 							em(t, 21, () => W(i), (e) => e.jobId, (e, t) => {
-								var n = g3(), r = z(n), i = V(r, !0), a = H(r, 2), o = V(a), s = H(a, 2), c = V(s, !0);
+								var n = e6(), r = z(n), i = V(r, !0), a = H(r, 2), o = V(a), s = H(a, 2), c = V(s, !0);
 								P(n), U(() => {
 									q(i, W(t).jobId), q(o, `(${W(t).recipe ?? ""})`), Y(s, 1, sp(W(t).error ? "err" : "muted"), "svelte-2vyu8m"), q(c, W(t).error ?? "No logged loss points yet");
 								}), K(e, n);
@@ -4468,7 +4492,7 @@ ${c}`);
 					});
 				})(B(i), () => W(n).id, (e) => {
 					(function(e, t) {
-						dt(t, !0), am(e, c3);
+						dt(t, !0), am(e, u3);
 						let n = [
 							{
 								id: "planned",
@@ -4494,7 +4518,7 @@ ${c}`);
 								id: "succeeded",
 								label: "Succeeded"
 							}
-						], r = sh(t, "showPromoteForm", 15, !1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(!0), s = /* @__PURE__ */ I(!1), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I(""), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ F(() => {
+						], r = lh(t, "showPromoteForm", 15, !1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(!0), s = /* @__PURE__ */ I(!1), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I(""), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ F(() => {
 							var e;
 							return W(a)?.jobId === t.job.id ? W(a).enabled : (e = t.job.phase) === "running_sft" || e === "running_dpo" || e === "exporting_gguf" || e === "evaluating_gate";
 						});
@@ -4505,7 +4529,7 @@ ${c}`);
 							}, 1500);
 							return () => clearInterval(e);
 						});
-						let f = /* @__PURE__ */ F(() => n.findIndex((e) => e.id === t.job.phase)), p = /* @__PURE__ */ F(() => t.jobLogs ? lg(t.jobLogs.worker_log_tail) : []), m = /* @__PURE__ */ F(() => {
+						let f = /* @__PURE__ */ F(() => n.findIndex((e) => e.id === t.job.phase)), p = /* @__PURE__ */ F(() => t.jobLogs ? dg(t.jobLogs.worker_log_tail) : []), m = /* @__PURE__ */ F(() => {
 							let e = t.jobLogs?.worker_log_tail ?? [], n = W(i).trim().toLowerCase();
 							return n ? e.filter((e) => e.toLowerCase().includes(n)) : e;
 						});
@@ -4526,24 +4550,24 @@ ${c}`);
 								...r ? { slot_dir: r } : {}
 							});
 						}
-						var v = s3(), y = z(v), b = z(y), x = z(b), S = V(x), C = H(x, 2), w = H(z(C)), T = V(w, !0), E = H(w, 2), D = (e) => {
-							var n = n4(), r = V(H(B(n)), !0);
+						var v = l3(), y = z(v), b = z(y), x = z(b), S = V(x), C = H(x, 2), w = H(z(C)), T = V(w, !0), E = H(w, 2), D = (e) => {
+							var n = i4(), r = V(H(B(n)), !0);
 							U(() => q(r, t.job.promoted_gguf_path)), K(e, n);
 						};
 						J(E, (e) => {
 							t.job.promoted_gguf_path && e(D);
 						}), P(C), P(b);
 						var O = H(b, 2), k = z(O), ee = V(k, !0), A = H(k, 2), te = H(A, 2), ne = (e) => {
-							var n = r4();
+							var n = a4();
 							G("click", n, () => t.onOpenInGate(t.job)), K(e, n);
-						}, re = /* @__PURE__ */ F(() => t.onOpenInGate && eg(t.job.phase));
+						}, re = /* @__PURE__ */ F(() => t.onOpenInGate && ng(t.job.phase));
 						J(te, (e) => {
 							W(re) && e(ne);
 						});
 						var ie = H(te, 2), ae = (e) => {
-							var t = i4(), n = V(t, !0);
+							var t = o4(), n = V(t, !0);
 							U(() => q(n, r() ? "Hide Promote Options" : "Promote with Reports…")), G("click", t, () => r(!r())), K(e, t);
-						}, oe = /* @__PURE__ */ F(() => eg(t.job.phase));
+						}, oe = /* @__PURE__ */ F(() => ng(t.job.phase));
 						J(ie, (e) => {
 							W(oe) && e(ae);
 						});
@@ -4551,7 +4575,7 @@ ${c}`);
 						P(O), P(y);
 						var se = H(y, 2), M = z(se);
 						em(M, 19, () => n, (e) => e.id, (e, t, n) => {
-							var r = a4(), i = V(r, !0);
+							var r = s4(), i = V(r, !0);
 							U(() => {
 								Y(r, 1, sp([
 									"step",
@@ -4561,15 +4585,15 @@ ${c}`);
 							}), K(e, r);
 						});
 						var ce = H(M, 2), le = (e) => {
-							var n = o4(), r = V(n, !0);
-							U((e) => q(r, e), [() => mh(t.job.phase)]), K(e, n);
+							var n = c4(), r = V(n, !0);
+							U((e) => q(r, e), [() => gh(t.job.phase)]), K(e, n);
 						};
 						J(ce, (e) => {
 							W(f) === -1 && e(le);
 						}), P(se);
 						var ue = H(se, 2), N = (e) => {
-							var n = f4(), r = H(z(n), 2), i = H(z(r), 2), a = z(i), o = V(a, !0), s = H(a, 2), c = (e) => {
-								var n = s4(), r = V(H(z(n)), !0);
+							var n = m4(), r = H(z(n), 2), i = H(z(r), 2), a = z(i), o = V(a, !0), s = H(a, 2), c = (e) => {
+								var n = l4(), r = V(H(z(n)), !0);
 								P(n), U(() => q(r, t.job.spec.base_model_revision)), K(e, n);
 							};
 							J(s, (e) => {
@@ -4578,16 +4602,16 @@ ${c}`);
 							var l = H(i, 4), u = z(l), d = V(u, !0), f = V(H(u, 2), !0);
 							P(l);
 							var p = H(l, 4), m = V(p), h = H(p, 2), g = (e) => {
-								var n = c4(), r = B(n), i = V(r, !0), a = V(H(r, 2));
+								var n = u4(), r = B(n), i = V(r, !0), a = V(H(r, 2));
 								U((e, n) => {
 									q(i, e), q(a, `beta=${t.job.spec.dpo_beta ?? ""}, lr=${n ?? ""}, epochs=${t.job.spec.dpo_epochs ?? ""}`);
-								}, [() => ng(t.job.spec) === "orpo-lora" ? "ORPO Params" : "DPO Params", () => ng(t.job.spec) === "orpo-lora" ? t.job.spec.learning_rate : t.job.spec.dpo_learning_rate]), K(e, n);
-							}, _ = /* @__PURE__ */ F(() => ng(t.job.spec) === "sft-dpo-lora" || ng(t.job.spec) === "orpo-lora");
+								}, [() => ig(t.job.spec) === "orpo-lora" ? "ORPO Params" : "DPO Params", () => ig(t.job.spec) === "orpo-lora" ? t.job.spec.learning_rate : t.job.spec.dpo_learning_rate]), K(e, n);
+							}, _ = /* @__PURE__ */ F(() => ig(t.job.spec) === "sft-dpo-lora" || ig(t.job.spec) === "orpo-lora");
 							J(h, (e) => {
 								W(_) && e(g);
 							});
 							var v = H(h, 2), y = (e) => {
-								var n = l4(), r = V(H(B(n), 2), !0);
+								var n = d4(), r = V(H(B(n), 2), !0);
 								U((e) => q(r, e), [() => [
 									t.job.spec.packing ? "packing" : null,
 									t.job.spec.use_liger_kernel ? "liger-kernel" : null,
@@ -4614,14 +4638,14 @@ ${c}`);
 							var E = H(b, 4), D = V(E), O = H(E, 4), k = V(z(O), !0);
 							P(O);
 							var ee = H(O, 2), A = (e) => {
-								var n = u4(), r = H(B(n), 2), i = V(z(r), !0);
+								var n = f4(), r = H(B(n), 2), i = V(z(r), !0);
 								P(r), U(() => q(i, t.job.spec.train_dpo_path)), K(e, n);
 							};
 							J(ee, (e) => {
 								t.job.spec.train_dpo_path && e(A);
 							});
 							var te = H(ee, 2), ne = (e) => {
-								var n = d4(), r = V(H(B(n), 2), !0);
+								var n = p4(), r = V(H(B(n), 2), !0);
 								U(() => q(r, t.job.last_detail)), K(e, n);
 							};
 							J(te, (e) => {
@@ -4630,16 +4654,16 @@ ${c}`);
 								q(o, t.job.spec.base_model), q(d, e), q(f, t.job.spec.quant_type), q(m, `r=${t.job.spec.lora_r ?? ""}, alpha=${t.job.spec.lora_alpha ?? ""}, max_seq_len=${t.job.spec.max_seq_len ?? ""},
           lr=${t.job.spec.learning_rate ?? ""}, sft_epochs=${t.job.spec.sft_epochs ?? ""}`), q(x, `Preemptions: ${t.job.preempt_count ?? ""} `), q(D, `Created ${n ?? ""} · Updated ${r ?? ""}`), q(k, t.job.spec.train_sft_path);
 							}, [
-								() => ng(t.job.spec),
-								() => sg(t.job.created_at_unix_secs),
-								() => sg(t.job.updated_at_unix_secs)
+								() => ig(t.job.spec),
+								() => lg(t.job.created_at_unix_secs),
+								() => lg(t.job.updated_at_unix_secs)
 							]), K(e, n);
 						};
 						J(ue, (e) => {
 							W(s) && e(N);
 						});
 						var de = H(ue, 2), fe = (e) => {
-							var n = p4(), r = H(z(n), 4), i = z(r), a = H(z(i));
+							var n = h4(), r = H(z(n), 4), i = z(r), a = H(z(i));
 							X(a), P(i);
 							var o = H(i, 2), s = H(z(o));
 							X(s), P(o);
@@ -4647,15 +4671,15 @@ ${c}`);
 							X(f), P(d), P(r);
 							var p = V(H(r, 2));
 							P(n), U(() => Z(p, "disabled", t.busyOp !== null)), $(a, () => W(c), (e) => L(c, e)), $(s, () => W(l), (e) => L(l, e)), $(f, () => W(u), (e) => L(u, e)), G("click", p, _), K(e, n);
-						}, pe = /* @__PURE__ */ F(() => r() && eg(t.job.phase));
+						}, pe = /* @__PURE__ */ F(() => r() && ng(t.job.phase));
 						J(de, (e) => {
 							W(pe) && e(fe);
 						});
 						var me = H(de, 2), he = (e) => {
-							var n = e3(), r = z(n), i = H(z(r), 2), a = V(i, !0);
+							var n = n3(), r = z(n), i = H(z(r), 2), a = V(i, !0);
 							P(r);
 							var o = H(r, 2), s = H(z(o)), c = V(s, !0), l = H(s, 2), u = (e) => {
-								var n = m4(), r = V(H(B(n)), !0);
+								var n = g4(), r = V(H(B(n)), !0);
 								U(() => q(r, t.bundleReport.gate_decision)), K(e, n);
 							};
 							J(l, (e) => {
@@ -4663,15 +4687,15 @@ ${c}`);
 							}), P(o);
 							var d = H(o, 2);
 							em(d, 21, () => t.bundleReport.checks, (e) => e.name, (e, t) => {
-								var n = h4(), r = z(n), i = V(r, !0), a = H(r, 2), o = V(a, !0), s = V(H(a, 2), !0);
+								var n = _4(), r = z(n), i = V(r, !0), a = H(r, 2), o = V(a, !0), s = V(H(a, 2), !0);
 								P(n), U(() => {
 									Y(r, 1, sp(["pill", W(t).passed ? "good" : "bad"]), "svelte-7itlk8"), q(i, W(t).passed ? "PASS" : "FAIL"), q(o, W(t).name), q(s, W(t).detail);
 								}), K(e, n);
 							}), P(d);
 							var f = H(d, 2), p = (e) => {
-								var n = _4();
+								var n = t3();
 								em(n, 20, () => t.bundleReport.errors, (e) => e, (e, t) => {
-									var n = g4(), r = V(n, !0);
+									var n = e3(), r = V(n, !0);
 									U(() => q(r, t)), K(e, n);
 								}), P(n), K(e, n);
 							};
@@ -4686,7 +4710,7 @@ ${c}`);
 						});
 						var ge = H(me, 2), _e = (e) => {
 							(function(e, t) {
-								dt(t, !0), am(e, t4);
+								dt(t, !0), am(e, r4);
 								let n = /* @__PURE__ */ F(() => {
 									if (t.points.length === 0) return null;
 									let e = Math.min(...t.points), n = Math.max(...t.points), r = n - e || 1, i = t.points.map((n, i) => {
@@ -4702,7 +4726,7 @@ ${c}`);
 									};
 								});
 								var r = gf(), i = B(r), a = (e) => {
-									var r = e4(), i = z(r), a = z(i), o = V(a), s = H(a, 2), c = z(s), l = H(c), u = V(l, !0), d = H(l);
+									var r = n4(), i = z(r), a = z(i), o = V(a), s = H(a, 2), c = z(s), l = H(c), u = V(l, !0), d = H(l);
 									P(s), P(i);
 									var f = H(i, 2);
 									Q(f, "viewBox", "0 0 260 56");
@@ -4739,7 +4763,7 @@ ${c}`);
 						var ct;
 						um(it), P(rt);
 						var lt = H(rt, 2), ut = (e) => {
-							var n = t3(), r = V(n, !0);
+							var n = r3(), r = V(n, !0);
 							U(() => {
 								Y(n, 1, sp(["btn", W(d) && "primary"]), "svelte-7itlk8"), Q(n, "aria-pressed", W(d)), q(r, W(d) ? "Live Tail: On" : "Live Tail: Paused");
 							}), G("click", n, () => L(a, R({
@@ -4751,14 +4775,14 @@ ${c}`);
 							t.onRefreshLogs && e(ut);
 						});
 						var pt = H(lt, 2), mt = V(pt, !0), ht = H(pt, 2), gt = (e) => {
-							var n = n3();
+							var n = i3();
 							G("click", n, () => t.onCopy("Worker logs", W(m).join("\n"))), K(e, n);
 						};
 						J(ht, (e) => {
 							t.onCopy && W(m).length > 0 && e(gt);
 						}), P(et);
 						var _t = H(et, 2), en = (e) => {
-							var t = r3(), n = V(t, !0);
+							var t = a3(), n = V(t, !0);
 							(
 							// node_modules/svelte/src/internal/client/dom/elements/attachments.js
 							function(e, t) {
@@ -4770,16 +4794,16 @@ ${c}`);
 								});
 							})(t, () => h), U((e) => q(n, e), [() => W(m).join("\n")]), K(e, t);
 						}, tn = (e) => {
-							var t = i3(), n = V(t);
+							var t = o3(), n = V(t);
 							U(() => q(n, `No worker log lines match "${W(i) ?? ""}".`)), K(e, t);
 						}, nn = (e) => {
-							K(e, a3());
+							K(e, s3());
 						};
 						J(_t, (e) => {
 							W(m).length > 0 ? e(en) : t.jobLogs && t.jobLogs.worker_log_tail.length > 0 ? e(tn, 1) : e(nn, -1);
 						});
 						var rn = H(_t, 2), an = (e) => {
-							var t = o3(), n = V(H(B(t), 2), !0);
+							var t = c3(), n = V(H(B(t), 2), !0);
 							U((e) => q(n, e), [() => W(g).join("\n")]), K(e, t);
 						};
 						J(rn, (e) => {
@@ -4879,8 +4903,8 @@ ${c}`);
 	});
 	var dr = H(lr, 2);
 	(function(e, t) {
-		dt(t, !0), am(e, _2);
-		let n = sh(t, "discovered", 3, null), r = sh(t, "reports", 19, () => []), i = sh(t, "prefillRequest", 3, null), a = /* @__PURE__ */ I("all"), o = /* @__PURE__ */ F(() => i()?.basePath ?? ""), s = /* @__PURE__ */ F(() => i()?.tunedPath ?? ""), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I("http://127.0.0.1:9337/v1"), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I("benchmarks/gate0/prompts/exec_tasks.jsonl"), f = /* @__PURE__ */ I("staging/eval-report.json"), m = /* @__PURE__ */ I(""), h = /* @__PURE__ */ I("eval,control"), g = /* @__PURE__ */ I(null), _ = /* @__PURE__ */ F(() => String(W(c) ?? "").trim()), v = /* @__PURE__ */ F(() => {
+		dt(t, !0), am(e, t4);
+		let n = lh(t, "discovered", 3, null), r = lh(t, "reports", 19, () => []), i = lh(t, "prefillRequest", 3, null), a = /* @__PURE__ */ I("all"), o = /* @__PURE__ */ F(() => i()?.basePath ?? ""), s = /* @__PURE__ */ F(() => i()?.tunedPath ?? ""), c = /* @__PURE__ */ I(""), l = /* @__PURE__ */ I("http://127.0.0.1:9337/v1"), u = /* @__PURE__ */ I(""), d = /* @__PURE__ */ I("benchmarks/gate0/prompts/exec_tasks.jsonl"), f = /* @__PURE__ */ I("staging/eval-report.json"), m = /* @__PURE__ */ I(""), h = /* @__PURE__ */ I("eval,control"), g = /* @__PURE__ */ I(null), _ = /* @__PURE__ */ F(() => String(W(c) ?? "").trim()), v = /* @__PURE__ */ F(() => {
 			if (W(_).length === 0) return !0;
 			let e = Number(W(_));
 			return Number.isInteger(e) && e >= 1;
@@ -4890,20 +4914,20 @@ ${c}`);
 			loss: W(T).filter((e) => e.outcome === "loss").length,
 			tie: W(T).filter((e) => e.outcome === "tie").length
 		})), O = /* @__PURE__ */ F(() => t.gradeResult ? Object.entries(t.gradeResult) : []);
-		var k = g2(), ee = z(k), A = z(ee), te = H(z(A), 4), ne = z(te), re = H(z(ne));
+		var k = e4(), ee = z(k), A = z(ee), te = H(z(A), 4), ne = z(te), re = H(z(ne));
 		X(re), P(ne);
 		var ie = H(ne, 2), ae = H(z(ie));
 		X(ae), P(ie);
 		var oe = H(ie, 2), j = (e) => {
-			var t = e2();
+			var t = n2();
 			em(H(z(t), 2), 16, () => n().eval_report_paths.slice(0, 6), (e) => e, (e, t) => {
-				var n = _y(), r = z(n), i = V(r, !0), a = H(r, 2), c = H(a, 2);
+				var n = t2(), r = z(n), i = V(r, !0), a = H(r, 2), c = H(a, 2);
 				P(n), U((e, r, o) => {
 					Q(n, "title", t), q(i, e), Q(a, "aria-label", r), Q(c, "aria-label", o);
 				}, [
-					() => c_(t),
-					() => `Use ${c_(t)} as base report`,
-					() => `Use ${c_(t)} as tuned report`
+					() => u_(t),
+					() => `Use ${u_(t)} as base report`,
+					() => `Use ${u_(t)} as tuned report`
 				]), G("click", a, () => L(o, t)), G("click", c, () => L(s, t)), K(e, n);
 			}), P(t), K(e, t);
 		};
@@ -4921,12 +4945,12 @@ ${c}`);
 		var ge = H(N, 2), _e = H(z(ge));
 		X(_e), P(ge);
 		var et = H(ge, 2), tt = (e) => {
-			var t = n2();
+			var t = i2();
 			em(H(z(t), 2), 16, () => n().task_suite_paths.slice(0, 6), (e) => e, (e, t) => {
-				var n = t2(), r = V(n, !0);
+				var n = r2(), r = V(n, !0);
 				U((e) => {
 					Q(n, "title", t), q(r, e);
-				}, [() => c_(t)]), G("click", n, () => L(d, R(t))), K(e, n);
+				}, [() => u_(t)]), G("click", n, () => L(d, R(t))), K(e, n);
 			}), P(t), K(e, t);
 		};
 		J(et, (e) => {
@@ -4939,7 +4963,7 @@ ${c}`);
 		var st = H(nt, 2), ct = H(z(st));
 		X(ct), P(st);
 		var lt = H(st, 2), ut = z(lt), pt = H(ut, 2), mt = (e) => {
-			var t = r2(), n = B(t), r = H(n, 2);
+			var t = a2(), n = B(t), r = H(n, 2);
 			G("click", n, () => L(o, W(g) ?? "")), G("click", r, () => L(s, W(g) ?? "")), K(e, t);
 		};
 		J(pt, (e) => {
@@ -4947,12 +4971,12 @@ ${c}`);
 		}), P(lt), P(ue), P(le), P(ee);
 		var ht = H(ee, 2);
 		(function(e, t) {
-			dt(t, !0), am(e, gy);
+			dt(t, !0), am(e, e2);
 			let n = /* @__PURE__ */ F(() => t.reports[0] ?? null);
-			var r = hy(), i = z(r), a = z(i), o = V(z(a));
+			var r = _y(), i = z(r), a = z(i), o = V(z(a));
 			pe(2), P(a);
 			var s = H(a, 2), c = (e) => {
-				var n = oy();
+				var n = cy();
 				U(() => Z(n, "disabled", t.busyOp !== null)), G("click", n, function(...e) {
 					t.onRefresh?.apply(this, e);
 				}), K(e, n);
@@ -4961,11 +4985,11 @@ ${c}`);
 				t.onRefresh && e(c);
 			}), P(i);
 			var l = H(i, 2), u = (e) => {
-				K(e, sy());
+				K(e, ly());
 			}, d = (e) => {
-				var r = my(), i = z(r), a = H(z(i));
+				var r = gy(), i = z(r), a = H(z(i));
 				em(a, 23, () => t.reports, (e) => e.path, (e, r, i) => {
-					var a = py(), o = z(a), s = V(o, !0), c = H(o), l = z(c), u = z(l), d = V(u, !0), f = H(u, 2), p = V(f, !0);
+					var a = hy(), o = z(a), s = V(o, !0), c = H(o), l = z(c), u = z(l), d = V(u, !0), f = H(u, 2), p = V(f, !0);
 					P(l), P(c);
 					var m = H(c), h = z(m), g = V(h), _ = V(H(h, 2));
 					P(m);
@@ -4973,26 +4997,26 @@ ${c}`);
 						var t = hf();
 						U((e) => q(t, `${e ?? ""}%`), [() => W(r).control_strict_pass_pct.toFixed(1)]), K(e, t);
 					}, C = (e) => {
-						K(e, cy());
+						K(e, uy());
 					};
 					J(x, (e) => {
 						W(r).control_strict_pass_pct !== null && W(r).control_strict_pass_pct !== void 0 ? e(S) : e(C, -1);
 					}), P(b);
 					var w = H(b), T = z(w), E = (e) => {
-						K(e, ly());
+						K(e, dy());
 					}, D = (e) => {
-						var t = uy(), n = V(t, !0);
+						var t = fy(), n = V(t, !0);
 						U((e) => {
 							Q(t, "title", W(r).model_sha256), q(n, e);
 						}, [() => W(r).model_sha256.slice(0, 8)]), K(e, t);
 					}, O = (e) => {
-						K(e, dy());
+						K(e, py());
 					};
 					J(T, (e) => {
 						W(r).valid_summary ? W(r).model_sha256 ? e(D, 1) : e(O, -1) : e(E);
 					}), P(w);
 					var k = H(w), ee = z(k), A = z(ee), te = H(A, 2), ne = H(te, 2), re = (e) => {
-						var i = fy();
+						var i = my();
 						U(() => Z(i, "disabled", t.busyOp !== null)), G("click", i, () => t.onComparePair(W(r).path, W(n).path)), K(e, i);
 					};
 					J(ne, (e) => {
@@ -5015,7 +5039,7 @@ ${c}`);
 			onSelectBase: (e) => L(o, e),
 			onSelectTuned: (e) => L(s, e),
 			onComparePair: (e, n) => {
-				L(o, e), L(s, n), t.onCompare(dh({
+				L(o, e), L(s, n), t.onCompare(ph({
 					baseReportPath: e,
 					tunedReportPath: n,
 					minSliceCount: W(_)
@@ -5026,10 +5050,10 @@ ${c}`);
 			}
 		});
 		var gt = H(ht, 2), _t = (e) => {
-			var t = p2(), n = z(t), r = z(n), i = H(z(r), 2), o = V(i, !0);
+			var t = h2(), n = z(t), r = z(n), i = H(z(r), 2), o = V(i, !0);
 			P(r);
 			var s = H(r, 2), c = (e) => {
-				var t = i2(), n = V(t);
+				var t = o2(), n = V(t);
 				U(() => q(n, `Slices evaluated: ${W(x).slice_gate.evaluated_slices ?? ""} · skipped:
             ${W(x).slice_gate.skipped_slices ?? ""} (min n=${W(x).slice_gate.min_slice_count ?? ""})`)), K(e, t);
 			};
@@ -5051,24 +5075,24 @@ ${c}`);
 			var se = H(oe, 2), M = V(H(z(se), 2), !0);
 			P(se), P(O);
 			var ce = H(O, 2), le = (e) => {
-				var t = c2(), n = z(t), r = V(H(z(n), 2));
+				var t = u2(), n = z(t), r = V(H(z(n), 2));
 				P(n);
 				var i = H(n, 2), a = z(i), o = (e) => {
-					var t = a2();
+					var t = s2();
 					U(() => sm(t, `width: ${W(S).wins / W(C) * 100}%`)), K(e, t);
 				};
 				J(a, (e) => {
 					W(S).wins > 0 && e(o);
 				});
 				var s = H(a, 2), c = (e) => {
-					var t = o2();
+					var t = c2();
 					U(() => sm(t, `width: ${W(S).ties / W(C) * 100}%`)), K(e, t);
 				};
 				J(s, (e) => {
 					W(S).ties > 0 && e(c);
 				});
 				var l = H(s, 2), u = (e) => {
-					var t = s2();
+					var t = l2();
 					U(() => sm(t, `width: ${W(S).losses / W(C) * 100}%`)), K(e, t);
 				};
 				J(l, (e) => {
@@ -5081,10 +5105,10 @@ ${c}`);
 				W(C) > 0 && e(le);
 			});
 			var ue = H(ce, 2), N = (e) => {
-				var t = u2(), n = z(t), r = H(z(n));
+				var t = f2(), n = z(t), r = H(z(n));
 				em(r, 21, () => W(w), ([e, t]) => e, (e, t) => {
 					let n = /* @__PURE__ */ en(() => p(W(t), 2)), r = () => W(n)[1];
-					var i = l2(), a = z(i), o = V(z(a), !0);
+					var i = d2(), a = z(i), o = V(z(a), !0);
 					P(a);
 					var s = H(a), c = z(s), l = V(c, !0);
 					P(s);
@@ -5103,9 +5127,9 @@ ${c}`);
 							var e = r().status;
 							return e === "PASS" ? "good" : e === "FAIL" ? "bad" : "neutral";
 						},
-						() => cg(r().strict_pass_pp_delta, " pp"),
-						() => cg(r().reasoning_delta),
-						() => cg(r().grounding_violation_pp_delta, " pp")
+						() => ug(r().strict_pass_pp_delta, " pp"),
+						() => ug(r().reasoning_delta),
+						() => ug(r().grounding_violation_pp_delta, " pp")
 					]), K(e, i);
 				}), P(r), P(n), P(t), K(e, t);
 			};
@@ -5113,11 +5137,11 @@ ${c}`);
 				W(w).length > 0 && e(N);
 			});
 			var de = H(ue, 2), fe = (e) => {
-				var t = f2(), n = z(t), r = H(z(n), 2), i = z(r), o = V(i), s = H(i, 2), c = V(s), l = H(s, 2), u = V(l), d = H(l, 2), f = V(d);
+				var t = m2(), n = z(t), r = H(z(n), 2), i = z(r), o = V(i), s = H(i, 2), c = V(s), l = H(s, 2), u = V(l), d = H(l, 2), f = V(d);
 				P(r), P(n);
 				var p = H(n, 2), m = z(p), h = H(z(m));
 				em(h, 21, () => W(E), (e) => e.task_id, (e, t) => {
-					var n = d2(), r = z(n), i = V(z(r), !0);
+					var n = p2(), r = z(n), i = V(z(r), !0);
 					P(r);
 					var a = H(r), o = V(z(a), !0);
 					P(a);
@@ -5151,22 +5175,22 @@ ${c}`);
 			}), P(t), U((e, t, n, r, a, s) => {
 				Y(i, 1, `pill ${W(x).decision === "GO" ? "good" : "bad"}`, "svelte-91ll7b"), q(o, W(x).decision), Y(u, 1, `pill ${W(x).gates.reasoning_gain ? "good" : "bad"}`, "svelte-91ll7b"), q(d, `Reasoning Gain: ${W(x).gates.reasoning_gain ? "PASS" : "FAIL"}`), Y(f, 1, `pill ${W(x).gates.strict_pass_gain ? "good" : "bad"}`, "svelte-91ll7b"), q(m, `Strict Pass: ${W(x).gates.strict_pass_gain ? "PASS" : "FAIL"}`), Y(h, 1, `pill ${W(x).gates.no_control_regression ? "good" : "bad"}`, "svelte-91ll7b"), q(g, `Control Holdout: ${W(x).gates.no_control_regression ? "PASS" : "FAIL"}`), Y(_, 1, `pill ${W(x).gates.no_grounding_regression ? "good" : "bad"}`, "svelte-91ll7b"), q(v, `Grounding: ${W(x).gates.no_grounding_regression ? "PASS" : "FAIL"}`), Y(y, 1, `pill ${W(x).gates.no_slice_regression ? "good" : "bad"}`, "svelte-91ll7b"), q(b, `Slices: ${W(x).gates.no_slice_regression ? "PASS" : "FAIL"}`), q(ee, e), q(te, t), q(re, n), q(ae, r), q(j, a), q(M, s);
 			}, [
-				() => cg(W(x).eval_strict_pass_pp_delta, " pp"),
-				() => cg(W(x).eval_reasoning_delta),
-				() => cg(W(x).eval_style_delta),
-				() => cg(W(x).control_strict_pass_pp_delta, " pp"),
-				() => cg(W(x).eval_grounding_violation_pp_delta, " pp"),
-				() => cg(W(x).eval_escalation_pp_delta, " pp")
+				() => ug(W(x).eval_strict_pass_pp_delta, " pp"),
+				() => ug(W(x).eval_reasoning_delta),
+				() => ug(W(x).eval_style_delta),
+				() => ug(W(x).control_strict_pass_pp_delta, " pp"),
+				() => ug(W(x).eval_grounding_violation_pp_delta, " pp"),
+				() => ug(W(x).eval_escalation_pp_delta, " pp")
 			]), K(e, t);
 		};
 		J(gt, (e) => {
 			W(x) && W(S) && e(_t);
 		});
 		var tn = H(gt, 2), nn = (e) => {
-			var t = h2(), n = H(z(t), 2), r = z(n), i = H(z(r));
+			var t = _2(), n = H(z(t), 2), r = z(n), i = H(z(r));
 			em(i, 21, () => W(O), ([e, t]) => e, (e, t) => {
 				let n = /* @__PURE__ */ en(() => p(W(t), 2)), r = () => W(n)[1];
-				var i = m2(), a = z(i), o = V(z(a), !0);
+				var i = g2(), a = z(i), o = V(z(a), !0);
 				P(a);
 				var s = H(a), c = V(s, !0), l = H(s), u = V(l), d = H(l), f = V(d, !0), m = H(d), h = V(m, !0), g = H(m), _ = V(g, !0), v = H(g), y = V(v), b = V(H(v));
 				P(i), U((e, t, i, a, s, l, d) => {
@@ -5187,7 +5211,7 @@ ${c}`);
 		}), P(k), U(() => {
 			Z(ce, "disabled", !W(y)), Z(ut, "disabled", !W(b));
 		}), $(re, () => W(o), (e) => L(o, e)), $(ae, () => W(s), (e) => L(s, e)), $(M, () => W(c), (e) => L(c, e)), G("click", ce, function() {
-			let e = dh({
+			let e = ph({
 				baseReportPath: W(o),
 				tunedReportPath: W(s),
 				minSliceCount: W(_)
@@ -5244,7 +5268,7 @@ ${c}`);
 		},
 		onCompare: function(e) {
 			N("Compare reports", async () => {
-				let n = await fh(t.host, "compare", e);
+				let n = await mh(t.host, "compare", e);
 				L(E, n), t.host.notifications.show({
 					title: `Go/No-Go: ${n.verdict.decision}`,
 					tone: n.verdict.decision === "GO" ? "success" : "warning"
@@ -5253,8 +5277,8 @@ ${c}`);
 		},
 		onGrade: async function(e) {
 			return N("Grade endpoint", async () => {
-				L(D, await fh(t.host, "grade", e)), W(k).includes(e.out_path) || L(k, R([...W(k), e.out_path]));
-				let n = await fh(t.host, "list_reports", { extra_paths: W(k) }).catch(() => null);
+				L(D, await mh(t.host, "grade", e)), W(k).includes(e.out_path) || L(k, R([...W(k), e.out_path]));
+				let n = await mh(t.host, "list_reports", { extra_paths: W(k) }).catch(() => null);
 				n?.reports && L(O, n.reports.slice()), t.host.notifications.show({
 					title: "Endpoint graded",
 					description: e.out_path,
@@ -5264,7 +5288,7 @@ ${c}`);
 		},
 		onRefreshReports: function() {
 			N("Refresh reports", async () => {
-				let e = await fh(t.host, "list_reports", W(k).length > 0 ? { extra_paths: W(k) } : {});
+				let e = await mh(t.host, "list_reports", W(k).length > 0 ? { extra_paths: W(k) } : {});
 				L(O, e.reports.slice());
 			});
 		}
@@ -5273,8 +5297,8 @@ ${c}`);
 	{
 		let e = /* @__PURE__ */ F(() => W(n) === "simple");
 		(function(e, t) {
-			dt(t, !0), am(e, ay);
-			let n = sh(t, "simpleMode", 3, !1), r = sh(t, "preflight", 3, null), i = sh(t, "profiles", 3, pg), a = sh(t, "discovered", 3, null), o = sh(t, "hfResults", 19, () => []), s = /* @__PURE__ */ I("distill"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(!1), u = /* @__PURE__ */ I(!1), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ F(() => o_(r()).profile), p = /* @__PURE__ */ F(() => o_(r()).reason), m = /* @__PURE__ */ I("auto"), h = /* @__PURE__ */ F(() => W(m) === "auto"), g = /* @__PURE__ */ F(() => W(h) ? W(f) : W(m)), _ = /* @__PURE__ */ F(() => mg(i(), W(g))), v = /* @__PURE__ */ I(""), y = /* @__PURE__ */ I("staging/distill"), b = /* @__PURE__ */ I("open_traffic"), x = /* @__PURE__ */ I(""), S = /* @__PURE__ */ I(""), C = /* @__PURE__ */ F(() => W(_).base_model), w = /* @__PURE__ */ F(() => W(_).recipe), T = /* @__PURE__ */ F(() => W(_).secret_policy), E = /* @__PURE__ */ F(() => W(_).recover_verified_drafts), D = /* @__PURE__ */ F(() => W(_).min_examples), O = /* @__PURE__ */ F(() => W(_).export_gguf), k = /* @__PURE__ */ F(() => W(_).max_wall_secs), ee = /* @__PURE__ */ F(() => W(_).checkpoint_interval_steps), A = /* @__PURE__ */ F(() => !!W(_).packing), te = /* @__PURE__ */ F(() => !!W(_).use_liger_kernel), ne = /* @__PURE__ */ F(() => !!W(_).allow_cpu_fallback), re = /* @__PURE__ */ I(!1), ie = /* @__PURE__ */ I(""), ae = /* @__PURE__ */ I(""), oe = /* @__PURE__ */ I(""), j = /* @__PURE__ */ F(() => function(e, t) {
+			dt(t, !0), am(e, sy);
+			let n = lh(t, "simpleMode", 3, !1), r = lh(t, "preflight", 3, null), i = lh(t, "profiles", 3, hg), a = lh(t, "discovered", 3, null), o = lh(t, "hfResults", 19, () => []), s = /* @__PURE__ */ I("distill"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ I(!1), u = /* @__PURE__ */ I(!1), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ F(() => c_(r()).profile), p = /* @__PURE__ */ F(() => c_(r()).reason), m = /* @__PURE__ */ I("auto"), h = /* @__PURE__ */ F(() => W(m) === "auto"), g = /* @__PURE__ */ F(() => W(h) ? W(f) : W(m)), _ = /* @__PURE__ */ F(() => gg(i(), W(g))), v = /* @__PURE__ */ I(""), y = /* @__PURE__ */ I("staging/distill"), b = /* @__PURE__ */ I("open_traffic"), x = /* @__PURE__ */ I(""), S = /* @__PURE__ */ I(""), C = /* @__PURE__ */ F(() => W(_).base_model), w = /* @__PURE__ */ F(() => W(_).recipe), T = /* @__PURE__ */ F(() => W(_).secret_policy), E = /* @__PURE__ */ F(() => W(_).recover_verified_drafts), D = /* @__PURE__ */ F(() => W(_).min_examples), O = /* @__PURE__ */ F(() => W(_).export_gguf), k = /* @__PURE__ */ F(() => W(_).max_wall_secs), ee = /* @__PURE__ */ F(() => W(_).checkpoint_interval_steps), A = /* @__PURE__ */ F(() => !!W(_).packing), te = /* @__PURE__ */ F(() => !!W(_).use_liger_kernel), ne = /* @__PURE__ */ F(() => !!W(_).allow_cpu_fallback), re = /* @__PURE__ */ I(!1), ie = /* @__PURE__ */ I(""), ae = /* @__PURE__ */ I(""), oe = /* @__PURE__ */ I(""), j = /* @__PURE__ */ F(() => function(e, t) {
 				return t.baseModel.trim() !== e.base_model || t.recipe !== e.recipe || t.secretPolicy !== e.secret_policy || t.recoverVerifiedDrafts !== e.recover_verified_drafts || t.minExamples !== e.min_examples || t.exportGguf !== e.export_gguf || t.maxWallSecs !== e.max_wall_secs || t.packing !== void 0 && t.packing !== !!e.packing || t.useLigerKernel !== void 0 && t.useLigerKernel !== !!e.use_liger_kernel || t.allowCpuFallback !== void 0 && t.allowCpuFallback !== !!e.allow_cpu_fallback;
 			}(W(_), {
 				baseModel: W(C),
@@ -5287,7 +5311,7 @@ ${c}`);
 				packing: W(A),
 				useLigerKernel: W(te),
 				allowCpuFallback: W(ne)
-			})), se = /* @__PURE__ */ F(() => !W(_).builtin || hg(W(_))), M = /* @__PURE__ */ F(() => ({
+			})), se = /* @__PURE__ */ F(() => !W(_).builtin || _g(W(_))), M = /* @__PURE__ */ F(() => ({
 				id: W(u) ? `${W(_).id}-custom` : W(_).id,
 				label: W(u) ? `${W(_).label} (Custom)` : W(_).label,
 				hardware_hint: W(_).hardware_hint,
@@ -5311,7 +5335,7 @@ ${c}`);
 				L(C, e.base_model), L(w, e.recipe), L(T, e.secret_policy), L(E, e.recover_verified_drafts), L(D, e.min_examples), L(O, e.export_gguf), L(k, e.max_wall_secs), L(ee, e.checkpoint_interval_steps), L(A, !!e.packing), L(te, !!e.use_liger_kernel), L(ne, !!e.allow_cpu_fallback);
 			}
 			function le() {
-				L(m, "auto"), L(d, null), ce(mg(i(), W(f)));
+				L(m, "auto"), L(d, null), ce(gg(i(), W(f)));
 			}
 			function ue(e) {
 				L(d, null), L(u, R(e)), L(l, !0);
@@ -5324,10 +5348,10 @@ ${c}`);
 				let e = W(_).id, n = W(_).builtin;
 				await t.onDeleteProfile(e) && (L(d, null), n || le());
 			}
-			let fe = /* @__PURE__ */ F(() => t.busyOp === null && lh(W(v)).length > 0 && W(y).trim().length > 0 && W(C).trim().length > 0 && Number.isInteger(W(D)) && W(D) >= 1 && Number.isInteger(W(k)) && W(k) >= 60 && W(k) <= 604800 && (!W(re) || !W(O) || W(ie).trim().length > 0 && W(ae).trim().length > 0));
+			let fe = /* @__PURE__ */ F(() => t.busyOp === null && dh(W(v)).length > 0 && W(y).trim().length > 0 && W(C).trim().length > 0 && Number.isInteger(W(D)) && W(D) >= 1 && Number.isInteger(W(k)) && W(k) >= 60 && W(k) <= 604800 && (!W(re) || !W(O) || W(ie).trim().length > 0 && W(ae).trim().length > 0));
 			async function me(e) {
 				let n = function(e) {
-					let t = lh(e.capturePathsRaw), n = e.workDir.trim(), r = e.baseModel.trim();
+					let t = dh(e.capturePathsRaw), n = e.workDir.trim(), r = e.baseModel.trim();
 					if (t.length === 0) throw Error("At least one capture JSONL path is required.");
 					if (!n) throw Error("Work directory is required.");
 					if (!r) throw Error("Base model is required.");
@@ -5344,9 +5368,9 @@ ${c}`);
 						min_examples: e.minExamples,
 						...e.checkpointIntervalSteps != null && e.checkpointIntervalSteps > 0 ? { checkpoint_interval_steps: e.checkpointIntervalSteps } : {},
 						...e.maxWallSecs != null && e.maxWallSecs >= 60 ? { max_wall_secs: e.maxWallSecs } : {},
-						...e.packing ? { packing: !0 } : {},
-						...e.useLigerKernel ? { use_liger_kernel: !0 } : {},
-						...e.allowCpuFallback ? { allow_cpu_fallback: !0 } : {},
+						...e.packing === void 0 ? {} : { packing: e.packing },
+						...e.useLigerKernel === void 0 ? {} : { use_liger_kernel: e.useLigerKernel },
+						...e.allowCpuFallback === void 0 ? {} : { allow_cpu_fallback: e.allowCpuFallback },
 						export_gguf: e.exportGguf,
 						dry_run: e.dryRun
 					}, a = i;
@@ -5402,8 +5426,8 @@ ${c}`);
 				});
 				await t.onDistill(n);
 			}
-			var he = iy(), ge = z(he), _e = (e) => {
-				var t = av(), n = z(t), r = H(n, 2), i = H(r, 2), a = H(i, 2);
+			var he = oy(), ge = z(he), _e = (e) => {
+				var t = sv(), n = z(t), r = H(n, 2), i = H(r, 2), a = H(i, 2);
 				P(t), U(() => {
 					Y(n, 1, sp(["subtab", W(s) === "distill" && "active"]), "svelte-1hxpfyd"), Q(n, "aria-selected", W(s) === "distill"), Y(r, 1, sp(["subtab", W(s) === "hygiene" && "active"]), "svelte-1hxpfyd"), Q(r, "aria-selected", W(s) === "hygiene"), Y(i, 1, sp(["subtab", W(s) === "ingest" && "active"]), "svelte-1hxpfyd"), Q(i, "aria-selected", W(s) === "ingest"), Y(a, 1, sp(["subtab", W(s) === "manual" && "active"]), "svelte-1hxpfyd"), Q(a, "aria-selected", W(s) === "manual");
 				}), G("click", n, () => L(s, "distill")), G("click", r, () => L(s, "hygiene")), G("click", i, () => L(s, "ingest")), G("click", a, () => L(s, "manual")), K(e, t);
@@ -5421,144 +5445,147 @@ ${c}`);
 			}), P(it);
 			var ct = H(it, 2);
 			(function(e, t) {
-				dt(t, !0), am(e, iv);
-				let n = sh(t, "autoMode", 3, !0), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I("all"), o = /* @__PURE__ */ F(() => mg(t.profiles, t.selected)), s = /* @__PURE__ */ F(() => mg(t.profiles, t.recommended)), c = /* @__PURE__ */ F(() => t.profiles.filter((e) => e.builtin).length), l = /* @__PURE__ */ F(() => t.profiles.length - W(c)), u = /* @__PURE__ */ F(() => {
+				dt(t, !0), am(e, ov);
+				let n = lh(t, "autoMode", 3, !0), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I("all"), o = /* @__PURE__ */ I(void 0), s = /* @__PURE__ */ F(() => gg(t.profiles, t.selected)), c = /* @__PURE__ */ F(() => gg(t.profiles, t.recommended)), l = /* @__PURE__ */ F(() => t.profiles.filter((e) => e.builtin).length), u = /* @__PURE__ */ F(() => t.profiles.length - W(l)), d = /* @__PURE__ */ F(() => {
 					let e = W(i).trim().toLowerCase();
 					return t.profiles.filter((t) => W(a) === "builtin" && !t.builtin || W(a) === "custom" && t.builtin ? !1 : !e || t.id.toLowerCase().includes(e) || t.label.toLowerCase().includes(e) || t.hardware_hint.toLowerCase().includes(e) || t.base_model.toLowerCase().includes(e) || t.recipe.toLowerCase().includes(e));
-				}), d = /* @__PURE__ */ F(() => {
+				}), f = /* @__PURE__ */ F(() => {
 					if (!t.onSelectAuto || W(a) === "custom") return !1;
 					let e = W(i).trim().toLowerCase();
-					return !e || "auto".includes(e) || "hardware".includes(e) || W(s).label.toLowerCase().includes(e) || W(s).id.toLowerCase().includes(e);
-				}), f = /* @__PURE__ */ F(() => {
+					return !e || "auto".includes(e) || "hardware".includes(e) || W(c).label.toLowerCase().includes(e) || W(c).id.toLowerCase().includes(e);
+				}), p = /* @__PURE__ */ F(() => {
 					let e = [];
-					W(d) && e.push("__auto__");
-					for (let t of W(u)) e.push(t.id);
+					W(f) && e.push("__auto__");
+					for (let t of W(d)) e.push(t.id);
 					return e;
-				}), p = /* @__PURE__ */ F(() => n() && W(d) ? "__auto__" : W(o).id);
-				function m(e, n) {
-					e === "__auto__" ? t.onSelectAuto?.() : t.onSelect(e), n && L(r, !1);
+				}), m = /* @__PURE__ */ F(() => n() && W(f) ? "__auto__" : W(s).id), h = /* @__PURE__ */ F(() => W(p).includes(W(m)) ? W(m) : W(p)[0] ?? "");
+				function g() {
+					L(r, !1), W(o)?.focus();
 				}
-				function h(e) {
+				function _(e, n) {
+					e === "__auto__" ? t.onSelectAuto?.() : t.onSelect(e), n && g();
+				}
+				function v(e) {
 					if (e.key === "Escape") {
-						e.preventDefault(), L(r, !1);
+						e.preventDefault(), g();
 						return;
 					}
-					let t = W(f).length;
+					let t = W(p).length;
 					if (t === 0) return;
-					let n = Math.max(0, W(f).indexOf(W(p))), i = -1;
-					if (e.key === "ArrowRight" || e.key === "ArrowDown" ? i = (n + 1) % t : e.key === "ArrowLeft" || e.key === "ArrowUp" ? i = (n - 1 + t) % t : e.key === "Home" ? i = 0 : e.key === "End" && (i = t - 1), i < 0) return;
+					let n = Math.max(0, W(p).indexOf(W(h))), r = -1;
+					if (e.key === "ArrowRight" || e.key === "ArrowDown" ? r = (n + 1) % t : e.key === "ArrowLeft" || e.key === "ArrowUp" ? r = (n - 1 + t) % t : e.key === "Home" ? r = 0 : e.key === "End" && (r = t - 1), r < 0) return;
 					e.preventDefault();
-					let a = W(f)[i];
-					a && (m(a, !1), e.currentTarget.querySelectorAll("[role=\"radio\"]")[i]?.focus());
+					let i = W(p)[r];
+					i && (_(i, !1), e.currentTarget.querySelectorAll("[role=\"radio\"]")[r]?.focus());
 				}
-				function g() {
+				function y() {
 					L(i, ""), L(a, "all");
 				}
-				var _ = rv(), v = z(_), y = V(H(z(v), 2), !0);
-				P(v);
-				var b = H(v, 2), x = z(b), S = z(x), C = z(S), w = z(C), T = (e) => {
+				var b = av(), x = z(b), S = V(H(z(x), 2), !0);
+				P(x);
+				var C = H(x, 2), w = z(C), T = z(w), E = z(T), D = z(E), O = (e) => {
 					var t = hf();
-					U(() => q(t, `Auto → ${W(o).label ?? ""}`)), K(e, t);
-				}, E = (e) => {
+					U(() => q(t, `Auto → ${W(s).label ?? ""}`)), K(e, t);
+				}, k = (e) => {
 					var t = hf();
-					U(() => q(t, W(o).label)), K(e, t);
+					U(() => q(t, W(s).label)), K(e, t);
 				};
-				J(w, (e) => {
-					n() ? e(T) : e(E, -1);
-				}), P(C);
-				var D = H(C, 2), O = z(D), k = (e) => {
-					K(e, l0());
-				}, ee = (e) => {
-					K(e, u0());
-				};
-				J(O, (e) => {
-					n() ? e(k) : t.recommended === W(o).id && e(ee, 1);
-				});
-				var A = H(O, 2), te = (e) => {
+				J(D, (e) => {
+					n() ? e(O) : e(k, -1);
+				}), P(E);
+				var ee = H(E, 2), A = z(ee), te = (e) => {
 					K(e, d0());
 				}, ne = (e) => {
 					K(e, f0());
-				}, re = /* @__PURE__ */ F(() => hg(W(o)));
+				};
 				J(A, (e) => {
-					W(o).builtin ? W(re) && e(ne, 1) : e(te);
+					n() ? e(te) : t.recommended === W(s).id && e(ne, 1);
 				});
-				var ie = H(A, 2), ae = (e) => {
+				var re = H(A, 2), ie = (e) => {
 					K(e, p0());
-				};
-				J(ie, (e) => {
-					t.customized && e(ae);
-				}), P(D), P(S);
-				var oe = H(S, 2), j = (e) => {
-					var t = m0(), n = V(t, !0);
-					U(() => q(n, W(o).hardware_hint)), K(e, t);
-				};
-				J(oe, (e) => {
-					W(o).hardware_hint && e(j);
+				}, ae = (e) => {
+					K(e, m0());
+				}, oe = /* @__PURE__ */ F(() => _g(W(s)));
+				J(re, (e) => {
+					W(s).builtin ? W(oe) && e(ae, 1) : e(ie);
 				});
-				var se = V(H(oe, 2), !0);
-				P(x);
-				var M = H(x, 2), ce = z(M), le = (e) => {
-					var n = h0();
+				var j = H(re, 2), se = (e) => {
+					K(e, h0());
+				};
+				J(j, (e) => {
+					t.customized && e(se);
+				}), P(ee), P(T);
+				var M = H(T, 2), ce = (e) => {
+					var t = g0(), n = V(t, !0);
+					U(() => q(n, W(s).hardware_hint)), K(e, t);
+				};
+				J(M, (e) => {
+					W(s).hardware_hint && e(ce);
+				});
+				var le = V(H(M, 2), !0);
+				P(w);
+				var ue = H(w, 2), N = z(ue), de = (e) => {
+					var n = _0();
 					G("click", n, () => t.onSelectAuto()), K(e, n);
 				};
-				J(ce, (e) => {
-					!n() && t.onSelectAuto && e(le);
+				J(N, (e) => {
+					!n() && t.onSelectAuto && e(de);
 				});
-				var ue = H(ce, 2), N = V(ue, !0);
-				P(M), P(b);
-				var de = H(b, 2), fe = (e) => {
-					var r = nv(), o = z(r), _ = z(o);
-					X(_);
-					var v = H(_, 2), y = z(v), b = V(y), x = H(y, 2), S = V(x), C = H(x, 2), w = V(C);
-					P(v), P(o);
+				var fe = H(N, 2), pe = V(fe, !0);
+				sh(fe, (e) => L(o, e), () => W(o)), P(ue), P(C);
+				var me = H(C, 2), he = (e) => {
+					var r = iv(), o = z(r), s = z(o);
+					X(s);
+					var m = H(s, 2), g = z(m), b = V(g), x = H(g, 2), S = V(x), C = H(x, 2), w = V(C);
+					P(m), P(o);
 					var T = H(o, 2), E = (e) => {
-						var t = g0(), n = z(t), r = z(n), o = (e) => {
+						var t = ev(), n = z(t), r = z(n), o = (e) => {
 							K(e, hf("No custom profiles saved yet. Use \"Save as New Profile…\" below to add one."));
 						}, s = (e) => {
 							var t = hf();
 							U((e) => q(t, `No profiles match "${e ?? ""}".`), [() => W(i).trim()]), K(e, t);
 						};
 						J(r, (e) => {
-							W(a) === "custom" && W(l) === 0 ? e(o) : e(s, -1);
+							W(a) === "custom" && W(u) === 0 ? e(o) : e(s, -1);
 						}), P(n);
 						var c = H(n, 2);
-						P(t), G("click", c, g), K(e, t);
+						P(t), G("click", c, y), K(e, t);
 					}, D = (e) => {
-						var r = tv(), i = z(r), a = (e) => {
-							var r = _0(), i = z(r), a = H(z(i), 2), o = V(z(a));
+						var r = rv(), i = z(r), a = (e) => {
+							var r = tv(), i = z(r), a = H(z(i), 2), o = V(z(a));
 							P(a), P(i);
-							var c = V(H(i, 2), !0);
+							var s = V(H(i, 2), !0);
 							P(r), U(() => {
-								Q(r, "tabindex", W(p) === "__auto__" ? 0 : -1), Y(r, 1, sp(["row", n() && "selected"]), "svelte-wuhoor"), Q(r, "aria-checked", n()), q(o, `→ ${W(s).label ?? ""}`), q(c, t.recommendationReason);
-							}), G("click", r, () => m("__auto__", !0)), K(e, r);
+								Q(r, "tabindex", W(h) === "__auto__" ? 0 : -1), Y(r, 1, sp(["row", n() && "selected"]), "svelte-wuhoor"), Q(r, "aria-checked", n()), q(o, `→ ${W(c).label ?? ""}`), q(s, t.recommendationReason);
+							}), G("click", r, () => _("__auto__", !0)), K(e, r);
 						};
 						J(i, (e) => {
-							W(d) && e(a);
-						}), em(H(i, 2), 17, () => W(u), (e) => e.id, (e, r) => {
-							var i = ev(), a = z(i), o = z(a), s = z(o), c = V(s, !0), l = V(H(s, 2), !0);
+							W(f) && e(a);
+						}), em(H(i, 2), 17, () => W(d), (e) => e.id, (e, r) => {
+							var i = nv(), a = z(i), o = z(a), s = z(o), c = V(s, !0), l = V(H(s, 2), !0);
 							P(o);
 							var u = H(o, 2), d = z(u), f = (e) => {
-								K(e, u0());
+								K(e, f0());
 							};
 							J(d, (e) => {
 								t.recommended === W(r).id && e(f);
 							});
-							var h = H(d, 2), g = (e) => {
-								K(e, d0());
-							}, _ = (e) => {
-								K(e, f0());
-							}, v = /* @__PURE__ */ F(() => hg(W(r)));
-							J(h, (e) => {
-								W(r).builtin ? W(v) && e(_, 1) : e(g);
-							});
-							var y = H(h, 2), b = (e) => {
+							var p = H(d, 2), m = (e) => {
 								K(e, p0());
+							}, g = (e) => {
+								K(e, m0());
+							}, v = /* @__PURE__ */ F(() => _g(W(r)));
+							J(p, (e) => {
+								W(r).builtin ? W(v) && e(g, 1) : e(m);
+							});
+							var y = H(p, 2), b = (e) => {
+								K(e, h0());
 							};
 							J(y, (e) => {
 								!n() && t.selected === W(r).id && t.customized && e(b);
 							}), P(u), P(a);
 							var x = H(a, 2), S = z(x), C = (e) => {
-								var t = m0(), n = V(t, !0);
+								var t = g0(), n = V(t, !0);
 								U(() => q(n, W(r).hardware_hint)), K(e, t);
 							};
 							J(S, (e) => {
@@ -5566,21 +5593,21 @@ ${c}`);
 							});
 							var w = V(H(S, 2), !0);
 							P(x), P(i), U((e) => {
-								Q(i, "tabindex", !n() && W(p) === W(r).id ? 0 : -1), Y(i, 1, sp(["row", !n() && t.selected === W(r).id && "selected"]), "svelte-wuhoor"), Q(i, "aria-checked", !n() && t.selected === W(r).id), q(c, W(r).label), q(l, W(r).id), q(w, e);
-							}, [() => _g(W(r))]), G("click", i, () => m(W(r).id, !0)), K(e, i);
-						}), P(r), G("keydown", r, h), K(e, r);
+								Q(i, "tabindex", W(h) === W(r).id ? 0 : -1), Y(i, 1, sp(["row", !n() && t.selected === W(r).id && "selected"]), "svelte-wuhoor"), Q(i, "aria-checked", !n() && t.selected === W(r).id), q(c, W(r).label), q(l, W(r).id), q(w, e);
+							}, [() => t_(W(r))]), G("click", i, () => _(W(r).id, !0)), K(e, i);
+						}), P(r), G("keydown", r, v), K(e, r);
 					};
 					J(T, (e) => {
-						W(f).length === 0 ? e(E) : e(D, -1);
+						W(p).length === 0 ? e(E) : e(D, -1);
 					}), P(r), U(() => {
-						Y(y, 1, sp(["filter-btn", W(a) === "all" && "active"]), "svelte-wuhoor"), Q(y, "aria-pressed", W(a) === "all"), q(b, `All (${t.profiles.length ?? ""})`), Y(x, 1, sp(["filter-btn", W(a) === "builtin" && "active"]), "svelte-wuhoor"), Q(x, "aria-pressed", W(a) === "builtin"), q(S, `Built-in (${W(c) ?? ""})`), Y(C, 1, sp(["filter-btn", W(a) === "custom" && "active"]), "svelte-wuhoor"), Q(C, "aria-pressed", W(a) === "custom"), q(w, `Custom (${W(l) ?? ""})`);
-					}), $(_, () => W(i), (e) => L(i, e)), G("click", y, () => L(a, "all")), G("click", x, () => L(a, "builtin")), G("click", C, () => L(a, "custom")), K(e, r);
+						Y(g, 1, sp(["filter-btn", W(a) === "all" && "active"]), "svelte-wuhoor"), Q(g, "aria-pressed", W(a) === "all"), q(b, `All (${t.profiles.length ?? ""})`), Y(x, 1, sp(["filter-btn", W(a) === "builtin" && "active"]), "svelte-wuhoor"), Q(x, "aria-pressed", W(a) === "builtin"), q(S, `Built-in (${W(l) ?? ""})`), Y(C, 1, sp(["filter-btn", W(a) === "custom" && "active"]), "svelte-wuhoor"), Q(C, "aria-pressed", W(a) === "custom"), q(w, `Custom (${W(u) ?? ""})`);
+					}), $(s, () => W(i), (e) => L(i, e)), G("click", g, () => L(a, "all")), G("click", x, () => L(a, "builtin")), G("click", C, () => L(a, "custom")), K(e, r);
 				};
-				J(de, (e) => {
-					W(r) && e(fe);
-				}), P(_), U((e) => {
-					q(y, t.recommendationReason), q(se, e), Q(ue, "aria-expanded", W(r)), q(N, W(r) ? "Hide Profiles" : `Browse Profiles (${t.profiles.length})`);
-				}, [() => _g(W(o))]), G("click", ue, () => L(r, !W(r))), K(e, _), ft();
+				J(me, (e) => {
+					W(r) && e(he);
+				}), P(b), U((e) => {
+					q(S, t.recommendationReason), q(le, e), Q(fe, "aria-expanded", W(r)), q(pe, W(r) ? "Hide Profiles" : `Browse Profiles (${t.profiles.length})`);
+				}, [() => t_(W(s))]), G("click", fe, () => L(r, !W(r))), K(e, b), ft();
 			})(ct, {
 				get profiles() {
 					return i();
@@ -5601,14 +5628,14 @@ ${c}`);
 					return W(p);
 				},
 				onSelect: function(e) {
-					let t = mg(i(), e);
+					let t = gg(i(), e);
 					L(m, R(t.id)), L(d, null), ce(t);
 				},
 				onSelectAuto: le
 			});
 			var lt = H(ct, 2), ut = (e) => {
-				var n = lv(), r = z(n), i = (e) => {
-					var n = ov(), r = B(n), i = V(r), a = H(r, 2);
+				var n = dv(), r = z(n), i = (e) => {
+					var n = cv(), r = B(n), i = V(r), a = H(r, 2);
 					U(() => {
 						Z(r, "disabled", t.busyOp !== null), q(i, `Edit "${W(_).label ?? ""}"`), Z(a, "disabled", t.busyOp !== null);
 					}), G("click", r, () => ue(!1)), G("click", a, () => ue(!0)), K(e, n);
@@ -5618,12 +5645,12 @@ ${c}`);
 				});
 				var a = H(r, 2), o = (e) => {
 					var n = gf(), r = B(n), i = (e) => {
-						var n = sv(), r = B(n), i = V(r, !0), a = H(r, 2);
+						var n = lv(), r = B(n), i = V(r, !0), a = H(r, 2);
 						U(() => {
 							Z(r, "disabled", t.busyOp !== null), q(i, W(_).builtin ? "Confirm Reset" : "Confirm Delete"), Z(a, "disabled", t.busyOp !== null);
 						}), G("click", r, de), G("click", a, () => L(d, null)), K(e, n);
 					}, a = (e) => {
-						var n = cv(), r = V(n, !0);
+						var n = uv(), r = V(n, !0);
 						U(() => {
 							Z(n, "disabled", t.busyOp !== null), q(r, W(_).builtin ? "Reset Built-in" : "Delete Profile");
 						}), G("click", n, () => L(d, R(W(_).id))), K(e, n);
@@ -5641,12 +5668,12 @@ ${c}`);
 			});
 			var pt = H(lt, 2), mt = (e) => {
 				(function(e, t) {
-					dt(t, !0), am(e, c0);
+					dt(t, !0), am(e, u0);
 					let n = /* @__PURE__ */ F(() => t.initialDraft.id), r = /* @__PURE__ */ F(() => t.initialDraft.label), i = /* @__PURE__ */ F(() => t.initialDraft.hardware_hint), a = /* @__PURE__ */ F(() => t.initialDraft.base_model), o = /* @__PURE__ */ F(() => t.initialDraft.recipe), s = /* @__PURE__ */ F(() => t.initialDraft.secret_policy), c = /* @__PURE__ */ F(() => t.initialDraft.recover_verified_drafts), l = /* @__PURE__ */ F(() => t.initialDraft.min_examples), u = /* @__PURE__ */ F(() => t.initialDraft.max_seq_len), d = /* @__PURE__ */ F(() => t.initialDraft.lora_r), f = /* @__PURE__ */ F(() => t.initialDraft.lora_alpha), p = /* @__PURE__ */ F(() => t.initialDraft.checkpoint_interval_steps), m = /* @__PURE__ */ F(() => t.initialDraft.max_wall_secs), h = /* @__PURE__ */ F(() => t.initialDraft.quant_type), g = /* @__PURE__ */ F(() => t.initialDraft.export_gguf), _ = /* @__PURE__ */ F(() => t.initialDraft.packing), v = /* @__PURE__ */ F(() => t.initialDraft.use_liger_kernel), y = /* @__PURE__ */ F(() => t.initialDraft.allow_cpu_fallback), b = /* @__PURE__ */ F(() => {
 						let e = W(n).trim().toLowerCase();
 						return e.length === 0 ? "Profile ID is required." : e === "auto" ? "Profile ID \"auto\" is reserved for automatic hardware selection." : W(a).trim().length === 0 ? "Base model is required." : !Number.isInteger(W(l)) || W(l) < 1 || W(l) > 1e5 ? "Min verified examples must be an integer between 1 and 100,000." : !Number.isInteger(W(m)) || W(m) < 60 || W(m) > 604800 ? "Max wall time must be an integer between 60 and 604,800 seconds." : !Number.isInteger(W(p)) || W(p) < 1 || W(p) > 1e4 ? "Checkpoint interval must be an integer between 1 and 10,000 steps." : !Number.isInteger(W(u)) || W(u) < 128 || W(u) > 65536 ? "Max sequence length must be an integer between 128 and 65,536." : !Number.isInteger(W(d)) || W(d) < 4 || W(d) > 256 ? "LoRA rank (r) must be an integer between 4 and 256." : !Number.isInteger(W(f)) || W(f) < 4 || W(f) > 512 ? "LoRA alpha must be an integer between 4 and 512." : null;
 					}), x = /* @__PURE__ */ F(() => t.busyOp === null && W(b) === null);
-					var S = s0(), C = z(S), w = H(z(C), 2);
+					var S = l0(), C = z(S), w = H(z(C), 2);
 					P(C);
 					var T = H(C, 4), E = z(T), D = H(z(E));
 					X(D), P(E);
@@ -5693,21 +5720,21 @@ ${c}`);
 					var an = H(nn, 2), on = z(an);
 					X(on), pe(2), P(an), P(pt);
 					var sn = H(pt, 2);
-					em(sn, 20, () => dg, (e) => e, (e, t) => {
-						var n = a0(), r = {};
+					em(sn, 20, () => pg, (e) => e, (e, t) => {
+						var n = s0(), r = {};
 						U(() => {
 							r !== (r = t) && (n.value = (n.__value = r) ?? "");
 						}), K(e, n);
 					}), P(sn);
 					var cn = H(sn, 2);
-					em(cn, 20, () => fg, (e) => e, (e, t) => {
-						var n = a0(), r = {};
+					em(cn, 20, () => mg, (e) => e, (e, t) => {
+						var n = s0(), r = {};
 						U(() => {
 							r !== (r = t) && (n.value = (n.__value = r) ?? "");
 						}), K(e, n);
 					}), P(cn);
 					var ln = H(cn, 2), un = (e) => {
-						var t = o0(), n = V(t, !0);
+						var t = c0(), n = V(t, !0);
 						U(() => q(n, W(b))), K(e, t);
 					};
 					J(ln, (e) => {
@@ -5716,7 +5743,7 @@ ${c}`);
 					var dn = V(H(ln, 2));
 					P(S), U((e) => {
 						q(me, `Max wall time (secs · ${e ?? ""}) `), Z(dn, "disabled", !W(x));
-					}, [() => gg(W(m))]), G("click", w, function(...e) {
+					}, [() => e_(W(m))]), G("click", w, function(...e) {
 						t.onCancel?.apply(this, e);
 					}), $(D, () => W(n), (e) => L(n, e)), $(k, () => W(r), (e) => L(r, e)), $(A, () => W(i), (e) => L(i, e)), $(re, () => W(a), (e) => L(a, e)), dm(ae, () => W(o), (e) => L(o, e)), dm(ce, () => W(s), (e) => L(s, e)), $(he, () => W(m), (e) => L(m, e)), $(_e, () => W(l), (e) => L(l, e)), $(tt, () => W(p), (e) => L(p, e)), $(it, () => W(u), (e) => L(u, e)), $(ot, () => W(d), (e) => L(d, e)), $(ct, () => W(f), (e) => L(f, e)), $(ut, () => W(h), (e) => L(h, e)), rh(ht, () => W(g), (e) => L(g, e)), rh(_t, () => W(c), (e) => L(c, e)), rh(tn, () => W(_), (e) => L(_, e)), rh(rn, () => W(v), (e) => L(v, e)), rh(on, () => W(y), (e) => L(y, e)), G("click", dn, async function() {
 						let e = W(n).trim().toLowerCase();
@@ -5758,13 +5785,13 @@ ${c}`);
 			var ht = H(pt, 2), gt = z(ht), _t = H(z(gt));
 			oc(_t), P(gt);
 			var en = H(gt, 2), tn = (e) => {
-				var t = dv();
+				var t = pv();
 				em(H(z(t), 2), 16, () => a().capture_paths.slice(0, 6), (e) => e, (e, t) => {
-					var n = uv(), r = V(n, !0);
+					var n = fv(), r = V(n, !0);
 					U((e) => {
 						Q(n, "title", t), q(r, e);
-					}, [() => c_(t)]), G("click", n, () => L(v, R(function(e, t) {
-						let n = lh(e);
+					}, [() => u_(t)]), G("click", n, () => L(v, R(function(e, t) {
+						let n = dh(e);
 						return n.includes(t) ? e : n.length === 0 ? t : `${n.join("\n")}
 ${t}`;
 					}(W(v), t)))), K(e, n);
@@ -5774,8 +5801,8 @@ ${t}`;
 				a() && a().capture_paths.length > 0 && e(tn);
 			});
 			var nn = H(en, 2), rn = (e) => {
-				var t = pv(), n = z(t), r = V(n, !0), i = H(n, 2), a = (e) => {
-					var t = fv();
+				var t = hv(), n = z(t), r = V(n, !0), i = H(n, 2), a = (e) => {
+					var t = mv();
 					G("click", t, () => ce(W(_))), K(e, t);
 				};
 				J(i, (e) => {
@@ -5788,7 +5815,7 @@ ${t}`;
 				n() && e(rn);
 			});
 			var an = H(nn, 2), on = (e) => {
-				var n = ny(), r = B(n), i = z(r), s = H(z(i));
+				var n = iy(), r = B(n), i = z(r), s = H(z(i));
 				X(s), P(i);
 				var c = H(i, 2), l = H(z(c));
 				X(l), P(c);
@@ -5799,15 +5826,15 @@ ${t}`;
 				var m = H(p);
 				m.value = m.__value = "sft-lora", P(d), um(d), P(u), P(r);
 				var h = H(r, 2);
-				em(h, 20, () => dg, (e) => e, (e, t) => {
-					var n = mv(), r = {};
+				em(h, 20, () => pg, (e) => e, (e, t) => {
+					var n = gv(), r = {};
 					U(() => {
 						r !== (r = t) && (n.value = (n.__value = r) ?? "");
 					}), K(e, n);
 				}), P(h);
 				var g = H(h, 2), _ = (e) => {
 					(function(e, t) {
-						dt(t, !0), am(e, i0);
+						dt(t, !0), am(e, o0);
 						let n = /* @__PURE__ */ I(!1), r = /* @__PURE__ */ I("Qwen3-4B");
 						function i(e) {
 							return e >= 1e6 ? `${(e / 1e6).toFixed(1)}M` : e >= 1e3 ? `${(e / 1e3).toFixed(1)}k` : String(e);
@@ -5817,16 +5844,16 @@ ${t}`;
 							let e = W(r).trim();
 							e && t.onSearch(e);
 						}
-						var o = r0(), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
-							var o = n0(), s = z(o), c = z(s);
+						var o = a0(), s = z(o), c = V(s, !0), l = H(s, 2), u = (e) => {
+							var o = i0(), s = z(o), c = z(s);
 							X(c);
 							var l = H(c, 2), u = V(l, !0);
 							P(s);
 							var d = H(s, 2), f = (e) => {
-								var r = t0();
+								var r = r0();
 								em(r, 21, () => t.results, (e) => e.id, (e, r) => {
-									var a = e0(), o = z(a), s = z(o), c = V(s, !0), l = H(s, 2), u = V(l), d = H(l, 2), f = (e) => {
-										K(e, _1());
+									var a = n0(), o = z(a), s = z(o), c = V(s, !0), l = H(s, 2), u = V(l), d = H(l, 2), f = (e) => {
+										K(e, t0());
 									};
 									J(d, (e) => {
 										W(r).gated && e(f);
@@ -5883,22 +5910,22 @@ ${t}`;
 				var he = H(fe, 2), ge = z(he), _e = H(ge);
 				X(_e), P(he), P(v);
 				var et = H(v, 2), tt = (e) => {
-					var t = hv(), n = H(z(t));
+					var t = _v(), n = H(z(t));
 					X(n), P(t), $(n, () => W(x), (e) => L(x, e)), K(e, t);
 				}, nt = (e) => {
-					var t = gv(), n = H(z(t));
+					var t = ey(), n = H(z(t));
 					X(n), P(t), $(n, () => W(S), (e) => L(S, e)), K(e, t);
 				};
 				J(et, (e) => {
 					W(b) === "benchmark_tasks" ? e(tt) : e(nt, -1);
 				});
 				var rt = H(et, 2), it = (e) => {
-					var t = _v();
+					var t = ty();
 					em(H(z(t), 2), 16, () => a().task_suite_paths.slice(0, 6), (e) => e, (e, t) => {
-						var n = uv(), r = V(n, !0);
+						var n = fv(), r = V(n, !0);
 						U((e) => {
 							Q(n, "title", t), q(r, e);
-						}, [() => c_(t)]), G("click", n, () => {
+						}, [() => u_(t)]), G("click", n, () => {
 							W(b) === "benchmark_tasks" ? L(x, R(t)) : L(S, R(t));
 						}), K(e, n);
 					}), P(t), K(e, t);
@@ -5917,10 +5944,10 @@ ${t}`;
 				var ht = H(pt, 2), gt = z(ht);
 				X(gt), pe(2), P(ht);
 				var _t = H(ht, 2), F = (e) => {
-					var t = ty(), n = B(t), r = z(n);
+					var t = ry(), n = B(t), r = z(n);
 					X(r), pe(2), P(n);
 					var i = H(n, 2), a = (e) => {
-						var t = ey(), n = z(t), r = H(z(n));
+						var t = ny(), n = z(t), r = H(z(n));
 						X(r), P(n);
 						var i = H(n, 2), a = H(z(i));
 						X(a), P(i);
@@ -5933,7 +5960,7 @@ ${t}`;
 				};
 				J(_t, (e) => {
 					W(O) && e(F);
-				}), U((e) => q(ge, `Max wall time (secs · ${e ?? ""}) `), [() => gg(W(k))]), $(s, () => W(y), (e) => L(y, e)), $(l, () => W(C), (e) => L(C, e)), dm(d, () => W(w), (e) => L(w, e)), dm(j, () => W(b), (e) => L(b, j.multiple ? pc(W(b), e) : e)), dm(le, () => W(T), (e) => L(T, e)), $(me, () => W(D), (e) => L(D, e)), $(_e, () => W(k), (e) => L(k, e)), rh(ot, () => W(E), (e) => L(E, e)), rh(ct, () => W(A), (e) => L(A, e)), rh(ut, () => W(te), (e) => L(te, e)), rh(mt, () => W(ne), (e) => L(ne, e)), rh(gt, () => W(O), (e) => L(O, e)), K(e, n);
+				}), U((e) => q(ge, `Max wall time (secs · ${e ?? ""}) `), [() => e_(W(k))]), $(s, () => W(y), (e) => L(y, e)), $(l, () => W(C), (e) => L(C, e)), dm(d, () => W(w), (e) => L(w, e)), dm(j, () => W(b), (e) => L(b, j.multiple ? pc(W(b), e) : e)), dm(le, () => W(T), (e) => L(T, e)), $(me, () => W(D), (e) => L(D, e)), $(_e, () => W(k), (e) => L(k, e)), rh(ot, () => W(E), (e) => L(E, e)), rh(ct, () => W(A), (e) => L(A, e)), rh(ut, () => W(te), (e) => L(te, e)), rh(mt, () => W(ne), (e) => L(ne, e)), rh(gt, () => W(O), (e) => L(O, e)), K(e, n);
 			};
 			J(an, (e) => {
 				(!n() || W(c)) && e(on);
@@ -5941,7 +5968,7 @@ ${t}`;
 			var sn = H(an, 2), cn = z(sn), ln = H(cn, 2);
 			P(sn), P(ht), P(tt);
 			var un = H(tt, 2), dn = (e) => {
-				var n = ry(), r = z(n), i = z(r), a = H(z(i), 2), o = V(a, !0);
+				var n = ay(), r = z(n), i = z(r), a = H(z(i), 2), o = V(a, !0);
 				P(i);
 				var s = H(i, 2), c = V(H(z(s)), !0);
 				P(s), P(r);
@@ -5969,8 +5996,8 @@ ${t}`;
 			}), P(et);
 			var fn = H(et, 2);
 			(function(e, t) {
-				dt(t, !0), am(e, p1);
-				let n = sh(t, "discovered", 3, null), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I("30"), a = /* @__PURE__ */ I(!0), o = /* @__PURE__ */ I(!1), s = /* @__PURE__ */ F(() => String(W(i) ?? "").trim()), c = /* @__PURE__ */ F(() => {
+				dt(t, !0), am(e, h1);
+				let n = lh(t, "discovered", 3, null), r = /* @__PURE__ */ I(""), i = /* @__PURE__ */ I("30"), a = /* @__PURE__ */ I(!0), o = /* @__PURE__ */ I(!1), s = /* @__PURE__ */ F(() => String(W(i) ?? "").trim()), c = /* @__PURE__ */ F(() => {
 					if (W(s).length === 0) return !0;
 					let e = Number(W(s));
 					return Number.isInteger(e) && e >= 1;
@@ -5979,7 +6006,7 @@ ${t}`;
 					let n = function(e) {
 						let t = e.path.trim();
 						if (!t) throw Error("Capture JSONL path is required.");
-						let n = uh(e.maxAgeDays, "Max age (days)");
+						let n = fh(e.maxAgeDays, "Max age (days)");
 						if (n === void 0 && !e.dropSecrets) throw Error("Specify max age (days) or enable dropping secret-bearing turns.");
 						return {
 							path: t,
@@ -5997,15 +6024,15 @@ ${t}`;
 					});
 					await t.onPruneCapture(n);
 				}
-				var d = f1(), f = H(z(d), 4), p = z(f), m = H(z(p));
+				var d = m1(), f = H(z(d), 4), p = z(f), m = H(z(p));
 				X(m), P(p);
 				var h = H(p, 2), g = (e) => {
-					var t = t1();
+					var t = r1();
 					em(H(z(t), 2), 16, () => n().capture_paths.slice(0, 6), (e) => e, (e, t) => {
-						var n = e1(), i = V(n, !0);
+						var n = n1(), i = V(n, !0);
 						U((e) => {
 							Q(n, "title", t), q(i, e);
-						}, [() => c_(t)]), G("click", n, () => L(r, R(t))), K(e, n);
+						}, [() => u_(t)]), G("click", n, () => L(r, R(t))), K(e, n);
 					}), P(t), K(e, t);
 				};
 				J(h, (e) => {
@@ -6020,7 +6047,7 @@ ${t}`;
 				var w = H(S, 2), T = z(w), E = H(T, 2), D = H(E, 2);
 				P(w), P(f);
 				var O = H(f, 2), k = (e) => {
-					var n = u1(), r = B(n), i = z(r), a = V(H(z(i), 2));
+					var n = f1(), r = B(n), i = z(r), a = V(H(z(i), 2));
 					P(i);
 					var o = H(i, 2), s = V(H(z(o), 2));
 					P(o);
@@ -6029,46 +6056,46 @@ ${t}`;
 					var d = H(c, 2), f = V(H(z(d), 2), !0);
 					P(d);
 					var p = H(d, 2), m = (e) => {
-						var n = n1(), r = V(H(z(n), 2));
+						var n = i1(), r = V(H(z(n), 2));
 						P(n), U((e, t) => q(r, `${e ?? ""} →
-            ${t ?? ""}`), [() => sg(t.captureSummary.oldest_ts_unix_secs), () => sg(t.captureSummary.newest_ts_unix_secs)]), K(e, n);
+            ${t ?? ""}`), [() => lg(t.captureSummary.oldest_ts_unix_secs), () => lg(t.captureSummary.newest_ts_unix_secs)]), K(e, n);
 					};
 					J(p, (e) => {
 						(t.captureSummary.oldest_ts_unix_secs || t.captureSummary.newest_ts_unix_secs) && e(m);
 					}), P(r);
 					var h = H(r, 2), g = (e) => {
-						var n = l1(), r = z(n), i = V(H(z(r), 2));
+						var n = d1(), r = z(n), i = V(H(z(r), 2));
 						P(r);
 						var a = H(r, 2);
 						em(a, 21, () => t.captureSummary.sample_preview, (e) => e.line_number, (e, t) => {
-							var n = c1(), r = z(n), i = z(r), a = V(i), o = H(i, 2), s = (e) => {
-								K(e, r1());
+							var n = u1(), r = z(n), i = z(r), a = V(i), o = H(i, 2), s = (e) => {
+								K(e, a1());
 							};
 							J(o, (e) => {
 								W(t).synthesized && e(s);
 							});
 							var c = H(o, 2), l = (e) => {
-								var n = i1(), r = V(n);
+								var n = o1(), r = V(n);
 								U(() => q(r, `${W(t).draft_count ?? ""} drafts`)), K(e, n);
 							};
 							J(c, (e) => {
 								W(t).draft_count > 0 && e(l);
 							});
 							var u = H(c, 2), d = (e) => {
-								K(e, a1());
+								K(e, s1());
 							};
 							J(u, (e) => {
 								W(t).has_secret && e(d);
 							}), P(r);
 							var f = H(r, 2), p = (e) => {
-								var n = o1(), r = H(z(n));
+								var n = c1(), r = H(z(n));
 								P(n), U(() => q(r, ` ${W(t).prompt_preview ?? ""}`)), K(e, n);
 							};
 							J(f, (e) => {
 								W(t).prompt_preview && e(p);
 							});
 							var m = H(f, 2), h = (e) => {
-								var n = s1(), r = H(z(n));
+								var n = l1(), r = H(z(n));
 								P(n), U(() => q(r, ` ${W(t).response_preview ?? ""}`)), K(e, n);
 							};
 							J(m, (e) => {
@@ -6081,13 +6108,13 @@ ${t}`;
 						t.captureSummary.sample_preview && t.captureSummary.sample_preview.length > 0 && e(g);
 					}), U((e) => {
 						q(a, `${t.captureSummary.valid_json_lines ?? ""} / ${t.captureSummary.total_lines ?? ""}`), q(s, `${t.captureSummary.synthesized_turns ?? ""} / ${t.captureSummary.multi_draft_turns ?? ""}`), Y(l, 1, sp(t.captureSummary.turns_with_secrets > 0 ? "warn-text" : ""), "svelte-5504rd"), q(u, t.captureSummary.turns_with_secrets), q(f, e);
-					}, [() => ag(t.captureSummary.file_bytes)]), K(e, n);
+					}, [() => sg(t.captureSummary.file_bytes)]), K(e, n);
 				};
 				J(O, (e) => {
 					t.captureSummary && e(k);
 				});
 				var ee = H(O, 2), A = (e) => {
-					var n = d1(), r = z(n), i = H(z(r), 2), a = V(i, !0);
+					var n = p1(), r = z(n), i = H(z(r), 2), a = V(i, !0);
 					P(r);
 					var o = H(r, 2), s = z(o), c = V(H(z(s), 2));
 					P(s);
@@ -6125,9 +6152,9 @@ ${t}`;
 			}), P(fn);
 			var pn = H(fn, 2);
 			(function(e, t) {
-				dt(t, !0), am(e, g1);
-				let n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I("staging/ingested"), i = /* @__PURE__ */ I("auto"), a = /* @__PURE__ */ I(""), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I("redact"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ F(() => t.busyOp === null && lh(W(n)).length > 0 && W(r).trim().length > 0);
-				var u = h1(), d = H(z(u), 4), f = z(d), p = H(z(f));
+				dt(t, !0), am(e, e0);
+				let n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I("staging/ingested"), i = /* @__PURE__ */ I("auto"), a = /* @__PURE__ */ I(""), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I("redact"), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ F(() => t.busyOp === null && dh(W(n)).length > 0 && W(r).trim().length > 0);
+				var u = _1(), d = H(z(u), 4), f = z(d), p = H(z(f));
 				oc(p), P(f);
 				var m = H(f, 2), h = z(m), g = H(z(h));
 				X(g), P(h);
@@ -6156,7 +6183,7 @@ ${t}`;
 				var ae = V(H(re, 2));
 				P(d);
 				var oe = H(d, 2), j = (e) => {
-					var n = m1(), r = z(n), i = V(H(z(r), 2));
+					var n = g1(), r = z(n), i = V(H(z(r), 2));
 					P(r);
 					var a = H(r, 2), o = V(H(z(a), 2));
 					P(a);
@@ -6171,7 +6198,7 @@ ${t}`;
 					t.ingestManifest && e(j);
 				}), P(u), U(() => Z(ae, "disabled", !W(l))), $(p, () => W(n), (e) => L(n, e)), $(g, () => W(r), (e) => L(r, e)), dm(v, () => W(i), (e) => L(i, v.multiple ? pc(W(i), e) : e)), dm(T, () => W(s), (e) => L(s, T.multiple ? pc(W(s), e) : e)), $(A, () => W(a), (e) => L(a, e)), $(ne, () => W(o), (e) => L(o, e)), rh(ie, () => W(c), (e) => L(c, e)), G("click", ae, async function() {
 					let e = function(e) {
-						let t = lh(e.inputPathsRaw), n = e.outDir.trim();
+						let t = dh(e.inputPathsRaw), n = e.outDir.trim();
 						if (t.length === 0) throw Error("At least one input dataset path is required.");
 						if (!n) throw Error("Dataset output directory is required.");
 						let r = e.valPath.trim(), i = e.testPath.trim();
@@ -6208,19 +6235,19 @@ ${t}`;
 			}), P(pn);
 			var mn = H(pn, 2);
 			(function(e, t) {
-				dt(t, !0), am(e, __);
+				dt(t, !0), am(e, t1);
 				let n = /* @__PURE__ */ I(""), r = /* @__PURE__ */ I("staging/dataset"), i = /* @__PURE__ */ I("open_traffic"), a = /* @__PURE__ */ I(""), o = /* @__PURE__ */ I(""), s = /* @__PURE__ */ I("redact"), c = /* @__PURE__ */ I(!0), l = /* @__PURE__ */ I("Qwen/Qwen3-4B"), u = /* @__PURE__ */ I("sft-dpo-lora"), d = /* @__PURE__ */ I("staging/dataset/train_sft.jsonl"), f = /* @__PURE__ */ I("staging/dataset/train_dpo.jsonl"), p = /* @__PURE__ */ I("staging/job-run"), m = /* @__PURE__ */ I(!1), h = /* @__PURE__ */ I(!1), g = /* @__PURE__ */ I(!1), _ = /* @__PURE__ */ I(!0), v = /* @__PURE__ */ F(() => t.busyOp === null && W(n).trim().length > 0 && W(r).trim().length > 0 && (W(i) === "open_traffic" || W(a).trim().length > 0)), y = /* @__PURE__ */ F(() => t.busyOp === null && W(l).trim().length > 0 && W(d).trim().length > 0 && W(p).trim().length > 0 && (W(u) === "sft-lora" || W(f).trim().length > 0));
-				var b = g_(), x = z(b), S = H(z(x), 2), C = z(S), w = H(z(C));
+				var b = e1(), x = z(b), S = H(z(x), 2), C = z(S), w = H(z(C));
 				X(w), P(C);
 				var T = H(C, 2), E = H(z(T)), D = z(E);
 				D.value = D.__value = "open_traffic";
 				var O = H(D);
 				O.value = O.__value = "benchmark_tasks", P(E), um(E), P(T);
 				var k = H(T, 2), ee = (e) => {
-					var t = u_(), n = H(z(t));
+					var t = f_(), n = H(z(t));
 					X(n), P(t), $(n, () => W(a), (e) => L(a, e)), K(e, t);
 				}, A = (e) => {
-					var t = d_(), n = H(z(t));
+					var t = p_(), n = H(z(t));
 					X(n), P(t), $(n, () => W(o), (e) => L(o, e)), K(e, t);
 				};
 				J(k, (e) => {
@@ -6239,7 +6266,7 @@ ${t}`;
 				var le = H(M, 2), ue = z(le), N = H(ue, 2);
 				P(le);
 				var de = H(le, 2), fe = (e) => {
-					var n = p_(), r = z(n), i = V(H(z(r), 2));
+					var n = h_(), r = z(n), i = V(H(z(r), 2));
 					P(r);
 					var a = H(r, 2), o = V(H(z(a), 2));
 					P(a);
@@ -6248,15 +6275,15 @@ ${t}`;
 					var u = H(s, 2), d = V(H(z(u), 2), !0);
 					P(u);
 					var f = H(u, 2), p = (e) => {
-						var n = f_(), r = V(H(z(n), 2));
+						var n = m_(), r = V(H(z(n), 2));
 						P(n), U((e, t) => q(r, `${e ?? ""} →
-                ${t ?? ""}`), [() => sg(t.captureSummary.oldest_ts_unix_secs), () => sg(t.captureSummary.newest_ts_unix_secs)]), K(e, n);
+                ${t ?? ""}`), [() => lg(t.captureSummary.oldest_ts_unix_secs), () => lg(t.captureSummary.newest_ts_unix_secs)]), K(e, n);
 					};
 					J(f, (e) => {
 						(t.captureSummary.oldest_ts_unix_secs || t.captureSummary.newest_ts_unix_secs) && e(p);
 					}), P(n), U((e) => {
 						q(i, `${t.captureSummary.valid_json_lines ?? ""} / ${t.captureSummary.total_lines ?? ""}`), q(o, `${t.captureSummary.synthesized_turns ?? ""} / ${t.captureSummary.multi_draft_turns ?? ""}`), Y(c, 1, sp(t.captureSummary.turns_with_secrets > 0 ? "warn-text" : ""), "svelte-17jdxoj"), q(l, t.captureSummary.turns_with_secrets), q(d, e);
-					}, [() => ag(t.captureSummary.file_bytes)]), K(e, n);
+					}, [() => sg(t.captureSummary.file_bytes)]), K(e, n);
 				};
 				J(de, (e) => {
 					t.captureSummary && e(fe);
@@ -6264,8 +6291,8 @@ ${t}`;
 				var me = H(x, 2), he = H(z(me), 2), ge = z(he), _e = H(z(ge));
 				X(_e), P(ge);
 				var et = H(ge, 2);
-				em(et, 20, () => dg, (e) => e, (e, t) => {
-					var n = m_(), r = {};
+				em(et, 20, () => pg, (e) => e, (e, t) => {
+					var n = g_(), r = {};
 					U(() => {
 						r !== (r = t) && (n.value = (n.__value = r) ?? "");
 					}), K(e, n);
@@ -6279,7 +6306,7 @@ ${t}`;
 				var ot = H(tt, 2), st = H(z(ot));
 				X(st), P(ot);
 				var ct = H(ot, 2), lt = (e) => {
-					var t = h_(), n = z(t), r = H(n);
+					var t = __(), n = z(t), r = H(n);
 					X(r), P(t), U(() => q(n, `${W(u) === "orpo-lora" ? "Preference pairs JSONL path (ORPO)" : "DPO JSONL path"} `)), $(r, () => W(f), (e) => L(f, e)), K(e, t);
 				};
 				J(ct, (e) => {
@@ -6348,9 +6375,9 @@ ${t}`;
 							train_sft_path: n,
 							...a ? { train_dpo_path: i } : {},
 							output_dir: r,
-							...e.packing ? { packing: !0 } : {},
-							...e.useLigerKernel ? { use_liger_kernel: !0 } : {},
-							...e.allowCpuFallback ? { allow_cpu_fallback: !0 } : {},
+							...e.packing === void 0 ? {} : { packing: e.packing },
+							...e.useLigerKernel === void 0 ? {} : { use_liger_kernel: e.useLigerKernel },
+							...e.allowCpuFallback === void 0 ? {} : { allow_cpu_fallback: e.allowCpuFallback },
 							export_gguf: e.exportGguf
 						};
 					}({
@@ -6418,7 +6445,7 @@ ${t}`;
 			},
 			onDistill: async function(e) {
 				await N(e.dry_run ? "Dry-run distill" : "Start distillation", async () => {
-					let n = await fh(t.host, "distill", e);
+					let n = await mh(t.host, "distill", e);
 					L(w, n), t.host.notifications.show({
 						title: e.dry_run ? `Dry-run: ${n.status}` : `Distill: ${n.status}`,
 						description: n.detail,
@@ -6428,19 +6455,19 @@ ${t}`;
 			},
 			onSaveProfile: async function(e) {
 				return N("Save profile", async () => {
-					let n = await fh(t.host, "save_profile", e);
+					let n = await mh(t.host, "save_profile", e);
 					n.profiles.length > 0 && L(m, n.profiles.slice()), ue("good", "Profile saved", `${n.profile.label} (${n.profile.id})`);
 				});
 			},
 			onDeleteProfile: async function(e) {
 				return N("Delete profile", async () => {
-					let n = await fh(t.host, "delete_profile", { id: e });
+					let n = await mh(t.host, "delete_profile", { id: e });
 					n.profiles.length > 0 && L(m, n.profiles.slice()), ue("good", n.reset_to_builtin ? "Built-in profile reset" : "Profile deleted", n.deleted_id);
 				});
 			},
 			onSearchHf: function(e) {
 				N("Search Hugging Face", async () => {
-					let n = await fh(t.host, "search_hf", {
+					let n = await mh(t.host, "search_hf", {
 						query: e,
 						kind: "models",
 						limit: 8
@@ -6450,12 +6477,12 @@ ${t}`;
 			},
 			onInspectCapture: function(e) {
 				N("Inspect capture", async () => {
-					L(S, await fh(t.host, "capture_inspect", { path: e }));
+					L(S, await mh(t.host, "capture_inspect", { path: e }));
 				});
 			},
 			onPruneCapture: async function(e) {
 				await N(e.dry_run ? "Preview capture prune" : "Prune capture", async () => {
-					let n = await fh(t.host, "capture_prune", e);
+					let n = await mh(t.host, "capture_prune", e);
 					L(C, n), t.host.notifications.show({
 						title: n.dry_run ? "Prune dry-run complete" : "Capture pruned",
 						description: `${n.lines_before} → ${n.lines_kept} lines`,
@@ -6465,7 +6492,7 @@ ${t}`;
 			},
 			onIngestDataset: async function(e) {
 				await N("Ingest dataset", async () => {
-					let n = await fh(t.host, "ingest_dataset", e);
+					let n = await mh(t.host, "ingest_dataset", e);
 					L(T, n), t.host.notifications.show({
 						title: "Dataset ingested",
 						description: `${n.kept_examples} training examples written`,
@@ -6475,7 +6502,7 @@ ${t}`;
 			},
 			onPrepareDataset: async function(e) {
 				return N("Prepare dataset", async () => {
-					await fh(t.host, "prepare", e), t.host.notifications.show({
+					await mh(t.host, "prepare", e), t.host.notifications.show({
 						title: "Dataset prepared",
 						description: e.out_dir,
 						tone: "success"
@@ -6484,7 +6511,7 @@ ${t}`;
 			},
 			onPlanJob: async function(e) {
 				await N("Plan job", async () => {
-					let n = await fh(t.host, "plan_job", e);
+					let n = await mh(t.host, "plan_job", e);
 					t.host.notifications.show({
 						title: "Job planned",
 						description: n.id,
@@ -6497,17 +6524,17 @@ ${t}`;
 	P(fr);
 	var mr = H(fr, 2);
 	(function(e, t) {
-		dt(t, !0), am(e, tx);
-		let n = sh(t, "discovered", 3, null), r = sh(t, "probeResult", 3, null), i = sh(t, "stageResult", 3, null), a = /* @__PURE__ */ I("Qwen/Qwen3-4B"), o = /* @__PURE__ */ I("staging/job-run/adapter"), s = /* @__PURE__ */ I("staging/job-run/export"), c = /* @__PURE__ */ I("Q4_K_M"), l = /* @__PURE__ */ F(() => t.busyOp === null && W(a).trim().length > 0 && W(o).trim().length > 0 && W(s).trim().length > 0);
-		var u = ex(), d = z(u), f = z(d), p = z(f), m = H(z(p), 2), h = (e) => {
-			var n = i8(), r = V(z(n), !0);
+		dt(t, !0), am(e, rx);
+		let n = lh(t, "discovered", 3, null), r = lh(t, "probeResult", 3, null), i = lh(t, "stageResult", 3, null), a = /* @__PURE__ */ I("Qwen/Qwen3-4B"), o = /* @__PURE__ */ I("staging/job-run/adapter"), s = /* @__PURE__ */ I("staging/job-run/export"), c = /* @__PURE__ */ I("Q4_K_M"), l = /* @__PURE__ */ F(() => t.busyOp === null && W(a).trim().length > 0 && W(o).trim().length > 0 && W(s).trim().length > 0);
+		var u = nx(), d = z(u), f = z(d), p = z(f), m = H(z(p), 2), h = (e) => {
+			var n = o8(), r = V(z(n), !0);
 			P(n), U(() => q(r, t.slot.slot_dir)), K(e, n);
 		};
 		J(m, (e) => {
 			t.slot?.slot_dir && e(h);
 		}), P(p);
 		var g = H(p, 2), _ = (e) => {
-			var n = a8();
+			var n = s8();
 			U(() => Z(n, "disabled", t.busyOp !== null)), G("click", n, function(...e) {
 				t.onRollback?.apply(this, e);
 			}), K(e, n);
@@ -6516,48 +6543,48 @@ ${t}`;
 			t.slot?.rollback_available && e(_);
 		}), P(f);
 		var v = H(f, 2), y = (e) => {
-			var n = m8(), r = H(z(n), 2), i = z(r), a = V(i, !0), o = H(i, 2), s = (e) => {
-				K(e, o8());
+			var n = g8(), r = H(z(n), 2), i = z(r), a = V(i, !0), o = H(i, 2), s = (e) => {
+				K(e, c8());
 			}, c = (e) => {
-				K(e, s8());
+				K(e, l8());
 			};
 			J(o, (e) => {
 				t.slot.active_file_exists ? e(s) : e(c, -1);
 			}), P(r);
 			var l = H(r, 4), u = V(l, !0), d = H(l, 4), f = z(d), p = V(f, !0), m = H(f, 2), h = (e) => {
-				K(e, c8());
-			}, g = (e) => {
-				K(e, l8());
-			}, _ = (e) => {
 				K(e, u8());
+			}, g = (e) => {
+				K(e, d8());
+			}, _ = (e) => {
+				K(e, f8());
 			};
 			J(m, (e) => {
 				t.slot.active_sha256_verified === !0 ? e(h) : t.slot.active_sha256_verified === !1 ? e(g, 1) : e(_, -1);
 			}), P(d);
 			var v = H(d, 4), y = z(v), b = (e) => {
-				var n = f8(), r = B(n), i = V(r, !0), a = H(r, 2), o = (e) => {
-					K(e, d8());
+				var n = m8(), r = B(n), i = V(r, !0), a = H(r, 2), o = (e) => {
+					K(e, p8());
 				};
 				J(a, (e) => {
 					t.slot.rollback_available || e(o);
 				}), U(() => q(i, t.slot.previous_gguf)), K(e, n);
 			}, x = (e) => {
-				K(e, p8());
+				K(e, h8());
 			};
 			J(y, (e) => {
 				t.slot.previous_gguf ? e(b) : e(x, -1);
 			}), P(v), P(n), U((e) => {
 				q(a, t.slot.active_gguf ?? "—"), q(u, e), q(p, t.slot.active_sha256 ?? "—");
-			}, [() => ag(t.slot.active_file_bytes)]), K(e, n);
+			}, [() => sg(t.slot.active_file_bytes)]), K(e, n);
 		}, b = (e) => {
-			var n = h8(), r = V(H(z(n)), !0);
+			var n = _8(), r = V(H(z(n)), !0);
 			pe(), P(n), U(() => q(r, t.slot?.slot_dir ?? "default slot")), K(e, n);
 		};
 		J(v, (e) => {
 			t.slot?.has_active ? e(y) : e(b, -1);
 		}), P(d);
 		var x = H(d, 2), S = (e) => {
-			fb(e, {
+			mb(e, {
 				get slot() {
 					return t.slot;
 				},
@@ -6577,8 +6604,8 @@ ${t}`;
 		});
 		var C = H(x, 2), w = (e) => {
 			(function(e, t) {
-				dt(t, !0), am(e, ob);
-				let n = sh(t, "discovered", 3, null), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(""), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("base")) ?? n()?.eval_report_paths[0] ?? ""), u = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("tuned")) ?? n()?.eval_report_paths[1] ?? ""), d = /* @__PURE__ */ F(() => W(a) ?? W(l)), f = /* @__PURE__ */ F(() => W(o) ?? W(u)), p = /* @__PURE__ */ F(() => t.busyOp === null && W(i).trim().length > 0 && W(d).trim().length > 0 && W(f).trim().length > 0);
+				dt(t, !0), am(e, cb);
+				let n = lh(t, "discovered", 3, null), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I(""), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I(""), c = /* @__PURE__ */ I(!1), l = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("base")) ?? n()?.eval_report_paths[0] ?? ""), u = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("tuned")) ?? n()?.eval_report_paths[1] ?? ""), d = /* @__PURE__ */ F(() => W(a) ?? W(l)), f = /* @__PURE__ */ F(() => W(o) ?? W(u)), p = /* @__PURE__ */ F(() => t.busyOp === null && W(i).trim().length > 0 && W(d).trim().length > 0 && W(f).trim().length > 0);
 				function m() {
 					t.onPromote(function(e) {
 						let t = e.candidateGguf.trim(), n = e.baseReportPath.trim(), r = e.tunedReportPath.trim();
@@ -6599,10 +6626,10 @@ ${t}`;
 						allowUnverifiedDigest: W(c)
 					}));
 				}
-				var h = ab(), g = z(h), _ = H(z(g), 2), v = V(_, !0);
+				var h = sb(), g = z(h), _ = H(z(g), 2), v = V(_, !0);
 				P(g);
 				var y = H(g, 2), b = (e) => {
-					var n = ib(), r = B(n), l = z(r), u = H(z(l));
+					var n = ob(), r = B(n), l = z(r), u = H(z(l));
 					X(u), P(l);
 					var h = H(l, 2), g = H(z(h));
 					X(g), P(h);
@@ -6639,8 +6666,8 @@ ${t}`;
 		});
 		var T = H(C, 2), E = (e) => {
 			(function(e, t) {
-				dt(t, !0), am(e, r8);
-				let n = sh(t, "discovered", 3, null), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I("model"), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I("staging/hf-model-repo"), c = /* @__PURE__ */ I("your-org/Qwen3-4B-MoA-Distill-GGUF"), l = /* @__PURE__ */ I("Qwen/Qwen3-4B"), u = /* @__PURE__ */ I("your-org/moa-distill-dataset"), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ I(""), p = /* @__PURE__ */ I(""), m = /* @__PURE__ */ I("staging/prepared"), h = /* @__PURE__ */ I(null), g = /* @__PURE__ */ I("staging/hf-dataset-repo"), _ = /* @__PURE__ */ I("your-org/moa-distill-dataset"), v = /* @__PURE__ */ I("your-org/Qwen3-4B-MoA-Distill-GGUF"), y = /* @__PURE__ */ I(""), b = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("base")) ?? n()?.eval_report_paths[0] ?? ""), x = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("tuned")) ?? n()?.eval_report_paths[1] ?? ""), S = /* @__PURE__ */ F(() => t.slot?.active_gguf ? c_(t.slot.active_gguf) : "model-Q4_K_M.gguf"), C = /* @__PURE__ */ F(() => n()?.task_suite_paths[0] ?? ""), w = /* @__PURE__ */ F(() => W(a) ?? W(b)), T = /* @__PURE__ */ F(() => W(o) ?? W(x)), E = /* @__PURE__ */ F(() => W(d) ?? W(S)), D = /* @__PURE__ */ F(() => W(h) ?? W(C)), O = /* @__PURE__ */ F(() => t.busyOp === null && W(w).trim().length > 0 && W(T).trim().length > 0 && W(s).trim().length > 0 && W(c).trim().length > 0 && W(l).trim().length > 0 && W(u).trim().length > 0 && W(E).trim().length > 0), k = /* @__PURE__ */ F(() => t.busyOp === null && t.onStageHfDataset !== void 0 && W(m).trim().length > 0 && W(D).trim().length > 0 && W(g).trim().length > 0 && W(_).trim().length > 0);
+				dt(t, !0), am(e, a8);
+				let n = lh(t, "discovered", 3, null), r = /* @__PURE__ */ I(!1), i = /* @__PURE__ */ I("model"), a = /* @__PURE__ */ I(null), o = /* @__PURE__ */ I(null), s = /* @__PURE__ */ I("staging/hf-model-repo"), c = /* @__PURE__ */ I("your-org/Qwen3-4B-MoA-Distill-GGUF"), l = /* @__PURE__ */ I("Qwen/Qwen3-4B"), u = /* @__PURE__ */ I("your-org/moa-distill-dataset"), d = /* @__PURE__ */ I(null), f = /* @__PURE__ */ I(""), p = /* @__PURE__ */ I(""), m = /* @__PURE__ */ I("staging/prepared"), h = /* @__PURE__ */ I(null), g = /* @__PURE__ */ I("staging/hf-dataset-repo"), _ = /* @__PURE__ */ I("your-org/moa-distill-dataset"), v = /* @__PURE__ */ I("your-org/Qwen3-4B-MoA-Distill-GGUF"), y = /* @__PURE__ */ I(""), b = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("base")) ?? n()?.eval_report_paths[0] ?? ""), x = /* @__PURE__ */ F(() => n()?.eval_report_paths.find((e) => e.toLowerCase().includes("tuned")) ?? n()?.eval_report_paths[1] ?? ""), S = /* @__PURE__ */ F(() => t.slot?.active_gguf ? u_(t.slot.active_gguf) : "model-Q4_K_M.gguf"), C = /* @__PURE__ */ F(() => n()?.task_suite_paths[0] ?? ""), w = /* @__PURE__ */ F(() => W(a) ?? W(b)), T = /* @__PURE__ */ F(() => W(o) ?? W(x)), E = /* @__PURE__ */ F(() => W(d) ?? W(S)), D = /* @__PURE__ */ F(() => W(h) ?? W(C)), O = /* @__PURE__ */ F(() => t.busyOp === null && W(w).trim().length > 0 && W(T).trim().length > 0 && W(s).trim().length > 0 && W(c).trim().length > 0 && W(l).trim().length > 0 && W(u).trim().length > 0 && W(E).trim().length > 0), k = /* @__PURE__ */ F(() => t.busyOp === null && t.onStageHfDataset !== void 0 && W(m).trim().length > 0 && W(D).trim().length > 0 && W(g).trim().length > 0 && W(_).trim().length > 0);
 				function ee() {
 					t.onStageHfModel(function(e) {
 						let t = e.baseReportPath.trim(), n = e.tunedReportPath.trim(), r = e.outDir.trim(), i = e.repoId.trim(), a = e.baseModel.trim(), o = e.datasetRepoId.trim(), s = e.quantGgufName.trim();
@@ -6696,11 +6723,11 @@ ${t}`;
 						domainSummary: W(y)
 					}));
 				}
-				var te = n8(), ne = z(te), re = H(z(ne), 2), ie = V(re, !0);
+				var te = i8(), ne = z(te), re = H(z(ne), 2), ie = V(re, !0);
 				P(ne);
 				var ae = H(ne, 2), oe = (e) => {
-					var n = _b(), r = B(n), b = (e) => {
-						var t = pb(), n = z(t), r = H(n, 2);
+					var n = t8(), r = B(n), b = (e) => {
+						var t = hb(), n = z(t), r = H(n, 2);
 						P(t), U(() => {
 							Y(n, 1, sp(["kind-btn", W(i) === "model" && "active"]), "svelte-ybmjne"), Q(n, "aria-pressed", W(i) === "model"), Y(r, 1, sp(["kind-btn", W(i) === "dataset" && "active"]), "svelte-ybmjne"), Q(r, "aria-pressed", W(i) === "dataset");
 						}), G("click", n, () => L(i, "model")), G("click", r, () => L(i, "dataset")), K(e, t);
@@ -6709,7 +6736,7 @@ ${t}`;
 						t.onStageHfDataset && e(b);
 					});
 					var x = H(r, 2), S = (e) => {
-						var n = hb(), r = B(n), i = z(r), m = H(z(i));
+						var n = _b(), r = B(n), i = z(r), m = H(z(i));
 						X(m), P(i);
 						var h = H(i, 2), g = H(z(h));
 						X(g), P(h);
@@ -6722,8 +6749,8 @@ ${t}`;
 						var D = H(S, 2), k = H(z(D));
 						X(k), P(D), P(y);
 						var A = H(y, 2);
-						em(A, 20, () => dg, (e) => e, (e, t) => {
-							var n = mb(), r = {};
+						em(A, 20, () => pg, (e) => e, (e, t) => {
+							var n = gb(), r = {};
 							U(() => {
 								r !== (r = t) && (n.value = (n.__value = r) ?? "");
 							}), K(e, n);
@@ -6739,7 +6766,7 @@ ${t}`;
 							_m(m, W(w)), _m(g, W(T)), _m(re, W(E)), Z(M, "disabled", !W(O)), q(ce, t.busyOp === "Stage HF model" ? "Staging…" : "Stage Sanitized Model Repo");
 						}), G("input", m, (e) => L(a, R(e.currentTarget.value))), G("input", g, (e) => L(o, R(e.currentTarget.value))), $(v, () => W(s), (e) => L(s, e)), $(x, () => W(c), (e) => L(c, e)), $(C, () => W(l), (e) => L(l, e)), $(k, () => W(u), (e) => L(u, e)), G("input", re, (e) => L(d, R(e.currentTarget.value))), $(ae, () => W(f), (e) => L(f, e)), $(j, () => W(p), (e) => L(p, e)), G("click", M, ee), K(e, n);
 					}, C = (e) => {
-						var n = gb(), r = B(n), i = z(r), a = H(z(i));
+						var n = e8(), r = B(n), i = z(r), a = H(z(i));
 						X(a), P(i);
 						var o = H(i, 2), s = H(z(o));
 						X(s), P(o);
@@ -6764,10 +6791,10 @@ ${t}`;
 					W(r) && e(oe);
 				});
 				var j = H(ae, 2), se = (e) => {
-					var n = t8(), r = z(n), i = z(r), a = V(H(z(i)), !0);
+					var n = r8(), r = z(n), i = z(r), a = V(H(z(i)), !0);
 					pe(), P(i);
 					var o = H(i, 2), s = (e) => {
-						var n = e8();
+						var n = n8();
 						G("click", n, () => t.onCopy("HF upload command", t.stageResult.upload_cmd)), K(e, n);
 					};
 					J(o, (e) => {
@@ -6819,21 +6846,21 @@ ${t}`;
 		var ie = H(ne, 2), ae = H(z(ie));
 		X(ae), P(ie), P(O);
 		var oe = H(O, 2);
-		em(oe, 20, () => dg, (e) => e, (e, t) => {
-			var n = g8(), r = {};
+		em(oe, 20, () => pg, (e) => e, (e, t) => {
+			var n = ex(), r = {};
 			U(() => {
 				r !== (r = t) && (n.value = (n.__value = r) ?? "");
 			}), K(e, n);
 		}), P(oe);
 		var j = H(oe, 2);
-		em(j, 20, () => fg, (e) => e, (e, t) => {
-			var n = g8(), r = {};
+		em(j, 20, () => mg, (e) => e, (e, t) => {
+			var n = ex(), r = {};
 			U(() => {
 				r !== (r = t) && (n.value = (n.__value = r) ?? "");
 			}), K(e, n);
 		}), P(j);
 		var se = H(j, 2), M = V(se), ce = H(se, 2), le = (e) => {
-			var n = _8(), r = B(n), i = H(z(r), 2), a = V(z(i), !0);
+			var n = tx(), r = B(n), i = H(z(r), 2), a = V(z(i), !0);
 			P(i);
 			var o = H(i, 4), s = V(z(o), !0);
 			P(o);
@@ -6891,43 +6918,43 @@ ${r ?? ""}`);
 		onRollback: st,
 		onPromote: function(e) {
 			N("Promote GGUF", async () => {
-				await fh(t.host, "promote", e), ue("good", "Standalone GGUF promoted", c_(e.candidate_gguf));
+				await mh(t.host, "promote", e), ue("good", "Standalone GGUF promoted", u_(e.candidate_gguf));
 			});
 		},
 		onPreviewExportPlan: function(e) {
 			N("Export plan", async () => {
-				L(re, await fh(t.host, "export_plan", e));
+				L(re, await mh(t.host, "export_plan", e));
 			});
 		},
 		onTestEndpoint: ct,
 		onStageHfModel: function(e) {
 			N("Stage HF model", async () => {
-				L(A, await fh(t.host, "stage_hf_model", e)), ue("good", "Model staged for Hugging Face", W(A).staged_dir);
+				L(A, await mh(t.host, "stage_hf_model", e)), ue("good", "Model staged for Hugging Face", W(A).staged_dir);
 			});
 		},
 		onStageHfDataset: function(e) {
 			N("Stage HF dataset", async () => {
-				L(A, await fh(t.host, "stage_hf_dataset", e)), ue("good", "Dataset staged for Hugging Face", W(A).staged_dir);
+				L(A, await mh(t.host, "stage_hf_dataset", e)), ue("good", "Dataset staged for Hugging Face", W(A).staged_dir);
 			});
 		},
 		onCopy: lt
 	}), P(mr), P(ut), U((e) => {
 		sm(ut, e), q(tn, t.page.label), Y(sn, 1, sp(["mode-btn", W(n) === "simple" && "active"]), "svelte-1qah6rb"), Q(sn, "aria-pressed", W(n) === "simple"), Y(cn, 1, sp(["mode-btn", W(n) === "advanced" && "active"]), "svelte-1qah6rb"), Q(cn, "aria-pressed", W(n) === "advanced"), Y(ln, 1, sp(["btn", W(a) && "active-btn"]), "svelte-1qah6rb"), Q(ln, "aria-expanded", W(a)), Z(un, "disabled", W(l) !== null), Y(_n, 1, sp(["tab", W(r) === "jobs" && "active"]), "svelte-1qah6rb"), Q(_n, "aria-current", W(r) === "jobs" ? "page" : void 0), q(er, `Jobs (${W(g).length ?? ""})`), Y(rr, 1, sp(["tab", W(r) === "distill" && "active"]), "svelte-1qah6rb"), Q(rr, "aria-current", W(r) === "distill" ? "page" : void 0), q(ir, W(n) === "simple" ? "Quick Distill" : "Distill & Data"), Q(dr, "hidden", W(n) !== "advanced" || W(r) !== "evaluate"), Q(fr, "hidden", W(r) !== "distill"), Q(mr, "hidden", W(n) !== "advanced" || W(r) !== "slot");
-	}, [() => l_(t.host.appearance)]), G("click", sn, () => s("simple")), G("click", cn, () => s("advanced")), G("click", ln, () => L(a, !W(a))), G("click", un, () => le(!0, !1)), G("click", _n, () => L(r, "jobs")), G("click", rr, () => L(r, "distill")), K(e, ut), ft();
+	}, [() => d_(t.host.appearance)]), G("click", sn, () => s("simple")), G("click", cn, () => s("advanced")), G("click", ln, () => L(a, !W(a))), G("click", un, () => le(!0, !1)), G("click", _n, () => L(r, "jobs")), G("click", rr, () => L(r, "distill")), K(e, ut), ft();
 }
 ac(["click"]);
 // node_modules/svelte/src/reactivity/set.js
-var o9 = [
+var c9 = [
 	"forEach",
 	"isDisjointFrom",
 	"isSubsetOf",
 	"isSupersetOf"
-], s9 = [
+], l9 = [
 	"difference",
 	"intersection",
 	"symmetricDifference",
 	"union"
-], c9 = !1, l9 = class e extends Set {
+], u9 = !1, d9 = class e extends Set {
 	#e = /* @__PURE__ */ new Map();
 	#t = /* @__PURE__ */ I(0);
 	#n = /* @__PURE__ */ I(0);
@@ -6937,18 +6964,18 @@ var o9 = [
 			for (var t of e) super.add(t);
 			this.#n.v = super.size;
 		}
-		c9 || this.#a();
+		u9 || this.#a();
 	}
 	#i(e) {
 		return _l === this.#r ? /* @__PURE__ */ I(e) : li(e);
 	}
 	#a() {
-		c9 = !0;
+		u9 = !0;
 		var t = e.prototype, n = Set.prototype;
-		for (let e of o9) t[e] = function(...t) {
+		for (let e of c9) t[e] = function(...t) {
 			return W(this.#t), n[e].apply(this, t);
 		};
-		for (let r of s9) t[r] = function(...t) {
+		for (let r of l9) t[r] = function(...t) {
 			W(this.#t);
 			var i = n[r].apply(this, t);
 			return new e(i);
@@ -6996,16 +7023,16 @@ var o9 = [
 	}
 }, 
 // src/GuardrailsSection.svelte
-u9 = /* @__PURE__ */ n("<section class=\"guardrails svelte-1d3b9og\"><header class=\"hdr svelte-1d3b9og\"><h3 class=\"svelte-1d3b9og\"> </h3> <p class=\"sub svelte-1d3b9og\">Admission and preemption bounds enforced before any isolated training worker starts.</p></header> <div class=\"grid svelte-1d3b9og\"><label class=\"field toggle svelte-1d3b9og\"><input type=\"checkbox\" class=\"svelte-1d3b9og\"/> <span>Preempt active training immediately when local inference starts</span></label> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-resume\">Auto-resume idle cooldown (s, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-resume\" type=\"number\" min=\"0\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-temp\">Max GPU/SoC temp (°C, 0 or 40–110)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-temp\" type=\"number\" min=\"0\" max=\"110\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-min-disk\">Min free disk headroom (GiB, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-min-disk\" type=\"number\" min=\"0\" max=\"10000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-power\">Max Jetson / desktop NVIDIA GPU power (mW, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-power\" type=\"number\" min=\"0\" max=\"1000000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-wall\">Max wall time per job (s, 0 or 60–604800)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-wall\" type=\"number\" min=\"0\" max=\"604800\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div></div> <div class=\"divider svelte-1d3b9og\"></div> <header class=\"hdr svelte-1d3b9og\"><h4 class=\"svelte-1d3b9og\">Autonomous Idle-GPU Auto-Distill (Opt-In)</h4> <p class=\"sub svelte-1d3b9og\">When enabled, idle GPUs periodically check for new MoA captures and launch bounded training\n      automatically using your chosen hardware profile.</p></header> <div class=\"grid svelte-1d3b9og\"><label class=\"field toggle svelte-1d3b9og\"><input type=\"checkbox\" class=\"svelte-1d3b9og\"/> <span>Enable autonomous idle-GPU distillation when new captures accumulate</span></label> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-cap\">Watched capture JSONL path (optional, defaults to env)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-cap\" type=\"text\" placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-min\">Auto-distill min verified examples (1–100000)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-min\" type=\"number\" min=\"1\" max=\"100000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-profile\">Auto-distill hardware profile ID</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-profile\" type=\"text\" placeholder=\"edge\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-cooldown\">Auto-distill cooldown (s, 60–604800)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-cooldown\" type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div></div></section>"), d9 = {
+f9 = /* @__PURE__ */ n("<section class=\"guardrails svelte-1d3b9og\"><header class=\"hdr svelte-1d3b9og\"><h3 class=\"svelte-1d3b9og\"> </h3> <p class=\"sub svelte-1d3b9og\">Admission and preemption bounds enforced before any isolated training worker starts.</p></header> <div class=\"grid svelte-1d3b9og\"><label class=\"field toggle svelte-1d3b9og\"><input type=\"checkbox\" class=\"svelte-1d3b9og\"/> <span>Preempt active training immediately when local inference starts</span></label> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-resume\">Auto-resume idle cooldown (s, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-resume\" type=\"number\" min=\"0\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-temp\">Max GPU/SoC temp (°C, 0 or 40–110)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-temp\" type=\"number\" min=\"0\" max=\"110\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-min-disk\">Min free disk headroom (GiB, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-min-disk\" type=\"number\" min=\"0\" max=\"10000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-power\">Max Jetson / desktop NVIDIA GPU power (mW, 0 disables)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-power\" type=\"number\" min=\"0\" max=\"1000000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-max-wall\">Max wall time per job (s, 0 or 60–604800)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-max-wall\" type=\"number\" min=\"0\" max=\"604800\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div></div> <div class=\"divider svelte-1d3b9og\"></div> <header class=\"hdr svelte-1d3b9og\"><h4 class=\"svelte-1d3b9og\">Autonomous Idle-GPU Auto-Distill (Opt-In)</h4> <p class=\"sub svelte-1d3b9og\">When enabled, idle GPUs periodically check for new MoA captures and launch bounded training\n      automatically using your chosen hardware profile.</p></header> <div class=\"grid svelte-1d3b9og\"><label class=\"field toggle svelte-1d3b9og\"><input type=\"checkbox\" class=\"svelte-1d3b9og\"/> <span>Enable autonomous idle-GPU distillation when new captures accumulate</span></label> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-cap\">Watched capture JSONL path (optional, defaults to env)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-cap\" type=\"text\" placeholder=\"/path/to/moa-captures.jsonl\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-min\">Auto-distill min verified examples (1–100000)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-min\" type=\"number\" min=\"1\" max=\"100000\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-profile\">Auto-distill hardware profile ID</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-profile\" type=\"text\" placeholder=\"edge\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div> <div class=\"field svelte-1d3b9og\"><label for=\"md-auto-distill-cooldown\">Auto-distill cooldown (s, 60–604800)</label> <div class=\"row svelte-1d3b9og\"><input id=\"md-auto-distill-cooldown\" type=\"number\" min=\"60\" max=\"604800\" step=\"60\" class=\"svelte-1d3b9og\"/> <button type=\"button\" class=\"svelte-1d3b9og\">Save</button></div></div></div></section>"), p9 = {
 	hash: "svelte-1d3b9og",
 	code: ".guardrails.svelte-1d3b9og {background:var(--md-panel-strong);border:1px solid var(--md-border);border-radius:var(--md-radius-lg);color:var(--md-fg);display:grid;gap:12px;padding:14px 16px;}.hdr.svelte-1d3b9og h3:where(.svelte-1d3b9og),\n  .hdr.svelte-1d3b9og h4:where(.svelte-1d3b9og) {font-size:1rem;font-weight:600;margin:0 0 4px;}.divider.svelte-1d3b9og {border-top:1px solid var(--md-border-soft);}.sub.svelte-1d3b9og {color:var(--md-muted);font-size:0.85rem;margin:0;}.grid.svelte-1d3b9og {display:grid;gap:12px;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));}.field.svelte-1d3b9og {display:grid;font-size:0.85rem;gap:6px;}.toggle.svelte-1d3b9og {align-items:center;display:flex;gap:8px;grid-column:1 / -1;}.row.svelte-1d3b9og {display:flex;gap:8px;}input[type=\"number\"].svelte-1d3b9og,\n  input[type=\"text\"].svelte-1d3b9og {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);flex:1;font:inherit;min-width:0;padding:6px 10px;}button.svelte-1d3b9og {background:var(--md-panel);border:1px solid var(--md-border);border-radius:var(--md-radius);color:var(--md-fg);cursor:pointer;font:inherit;padding:6px 12px;}input.svelte-1d3b9og:focus-visible,\n  button.svelte-1d3b9og:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}button.svelte-1d3b9og:disabled {cursor:not-allowed;opacity:0.5;}"
 };
-function f9(e, t) {
-	dt(t, !0), am(e, d9);
+function m9(e, t) {
+	dt(t, !0), am(e, p9);
 	function n(e, t) {
 		return t === "preempt_on_inference" ? !!(e.preempt_on_inference ?? !0) : t === "auto_distill_enabled" ? !!(e.auto_distill_enabled ?? !1) : t === "auto_distill_capture_path" ? String(e.auto_distill_capture_path ?? "") : t === "auto_distill_profile" ? String(e.auto_distill_profile ?? "edge") : Number(t === "auto_distill_min_examples" ? e.auto_distill_min_examples ?? 25 : t === "auto_distill_cooldown_secs" ? e.auto_distill_cooldown_secs ?? 3600 : e[t] ?? 0);
 	}
-	let r = /* @__PURE__ */ I({}), i = /* @__PURE__ */ I({}), a = new l9(), o = /* @__PURE__ */ F(() => {
+	let r = /* @__PURE__ */ I({}), i = /* @__PURE__ */ I({}), a = new d9(), o = /* @__PURE__ */ F(() => {
 		let e = t.host.config.visible.settings ?? {};
 		return {
 			preempt_on_inference: W(r).preempt_on_inference ?? n(e, "preempt_on_inference"),
@@ -7054,14 +7081,14 @@ function f9(e, t) {
 		} catch (n) {
 			W(i)[e] === o && l(e), t.host.notifications.show({
 				title: "Failed updating guardrail",
-				description: ug(n),
+				description: fg(n),
 				tone: "error"
 			});
 		} finally {
 			a.delete(e);
 		}
 	}
-	var d = u9(), f = z(d), p = V(z(f), !0);
+	var d = f9(), f = z(d), p = V(z(f), !0);
 	pe(2), P(f);
 	var m = H(f, 2), h = z(m), g = z(h);
 	X(g), pe(2), P(h);
@@ -7105,7 +7132,7 @@ function f9(e, t) {
 	P(nt), P(tt), P(oe), P(d), U((e, n, r, i, a, o, s, c, l, u, f, m, h, _, v, x, S, T, E, k, ee, ne, re) => {
 		sm(d, e), q(p, t.section.title), eh(g, n), Z(g, "disabled", r), _m(y, i), Z(b, "disabled", a), _m(C, o), Z(w, "disabled", s), _m(D, c), Z(O, "disabled", l), _m(A, u), Z(te, "disabled", f), _m(ie, m), Z(ae, "disabled", h), eh(se, _), Z(se, "disabled", v), _m(le, x), Z(ue, "disabled", S), _m(fe, T), Z(me, "disabled", E), _m(_e, k), Z(et, "disabled", ee), _m(rt, ne), Z(it, "disabled", re);
 	}, [
-		() => l_(t.host.appearance),
+		() => d_(t.host.appearance),
 		() => s("preempt_on_inference"),
 		() => a.has("preempt_on_inference"),
 		() => s("auto_resume_idle_secs"),
@@ -7142,12 +7169,12 @@ ac([
 	"click"
 ]);
 // src/components/LogsDistillContribution.svelte
-var p9 = /* @__PURE__ */ n("<span class=\"contrib svelte-6nevnw\"><button type=\"button\"> </button></span>"), m9 = {
+var h9 = /* @__PURE__ */ n("<span class=\"contrib svelte-6nevnw\"><button type=\"button\"> </button></span>"), g9 = {
 	hash: "svelte-6nevnw",
 	code: ".contrib.svelte-6nevnw {display:inline-flex;align-items:center;}.pill-btn.svelte-6nevnw {background:var(--md-panel);border:1px solid var(--md-border);border-radius:999px;color:var(--md-fg);cursor:pointer;font:inherit;font-size:0.78rem;font-weight:600;padding:2px 10px;white-space:nowrap;}.pill-btn.good.svelte-6nevnw {border-color:var(--md-good);color:var(--md-good);}.pill-btn.warn.svelte-6nevnw {border-color:var(--md-warn);color:var(--md-warn);}.pill-btn.svelte-6nevnw:focus-visible {outline:2px solid var(--md-accent);outline-offset:2px;}"
 };
-function h9(e, t) {
-	dt(t, !0), am(e, m9);
+function _9(e, t) {
+	dt(t, !0), am(e, g9);
 	let n = /* @__PURE__ */ I(null), r = /* @__PURE__ */ F(() => {
 		let e = W(n)?.supervisor;
 		return e ? e.active_job_id ? {
@@ -7164,23 +7191,23 @@ function h9(e, t) {
 			tone: "neutral"
 		};
 	}), i = /* @__PURE__ */ F(() => t.subject.slot === "logs_request" ? `Open Distillation console (request ${t.subject.requestId})` : "Open Distillation console");
-	ch(() => {
+	uh(() => {
 		let e = new AbortController();
-		return fh(t.host, "status", {}, e.signal).then((t) => {
+		return mh(t.host, "status", {}, e.signal).then((t) => {
 			e.signal.aborted || L(n, t);
 		}).catch(() => {}), () => e.abort();
 	});
-	var a = p9(), o = z(a), s = V(o, !0);
+	var a = h9(), o = z(a), s = V(o, !0);
 	P(a), U((e) => {
 		sm(a, e), Y(o, 1, sp(["pill-btn", W(r).tone]), "svelte-6nevnw"), Q(o, "title", W(i)), q(s, W(r).label);
-	}, [() => l_(t.host.appearance)]), G("click", o, () => t.host.navigation.openPluginPage("jobs")), K(e, a), ft();
+	}, [() => d_(t.host.appearance)]), G("click", o, () => t.host.navigation.openPluginPage("jobs")), K(e, a), ft();
 }
 ac(["click"]);
 // src/register-mesh-plugin-ui.ts
-async function g9(e) {
+async function eS(e) {
 	return {
 		pages: { jobs: ({ element: e, host: t, page: n }) => {
-			let r = tp(a9, {
+			let r = tp(s9, {
 				target: e,
 				props: {
 					host: t,
@@ -7190,7 +7217,7 @@ async function g9(e) {
 			return { unmount: () => ip(r) };
 		} },
 		configSections: { guardrails: ({ element: e, host: t, section: n }) => {
-			let r = tp(f9, {
+			let r = tp(m9, {
 				target: e,
 				props: {
 					host: t,
@@ -7200,7 +7227,7 @@ async function g9(e) {
 			return { unmount: () => ip(r) };
 		} },
 		contributions: { "logs-distill": ({ element: e, host: t, subject: n }) => {
-			let r = tp(h9, {
+			let r = tp(_9, {
 				target: e,
 				props: {
 					host: t,
@@ -7211,4 +7238,4 @@ async function g9(e) {
 		} }
 	};
 }
-export { g9 as registerMeshPluginUi };
+export { eS as registerMeshPluginUi };

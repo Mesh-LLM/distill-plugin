@@ -1203,13 +1203,18 @@ pub fn recommend_profile_from_preflight(preflight: &PreflightReport) -> ProfileR
     }
 }
 
-/// Probe local host hardware without running Python imports and return the recommended profile.
+/// Probe local host hardware and return the recommended built-in profile.
+///
+/// When `nvidia-smi`, `rocm-smi`, and Apple Silicon probes find no GPU devices, optionally
+/// queries `worker_python` (`probe_worker_deps`) so Intel XPU or driverless `PyTorch` backends
+/// resolve to `Edge`/`ApuRocm` instead of falling back to `CpuSmoke`.
 #[must_use]
-pub fn recommend_host_profile() -> ProfileRecommendation {
+pub fn recommend_host_profile_with_python(worker_python: Option<&Path>) -> ProfileRecommendation {
     let (mem_total_mib, mem_available_mib, swap_free_mib) = probe_host_memory_mib();
     let jetson_tegra = Path::new("/etc/nv_tegra_release").is_file()
         || fs::read_to_string("/proc/device-tree/compatible")
             .is_ok_and(|c| c.contains("nvidia,tegra"));
+    let apple_silicon = std::env::consts::OS == "macos" && std::env::consts::ARCH == "aarch64";
     let mut gpus = probe_nvidia_gpus(jetson_tegra, mem_total_mib, mem_available_mib);
     if gpus.is_empty() {
         gpus = probe_rocm_gpus();
@@ -1217,6 +1222,14 @@ pub fn recommend_host_profile() -> ProfileRecommendation {
     if gpus.is_empty() {
         gpus = probe_apple_silicon_gpus(mem_total_mib);
     }
+    let worker_deps = if gpus.is_empty() && !jetson_tegra && !apple_silicon {
+        worker_python.map_or_else(WorkerDepsProbe::default, |py| {
+            let resolved_py = resolve_effective_worker_python(py).display().to_string();
+            probe_worker_deps(&resolved_py, false)
+        })
+    } else {
+        WorkerDepsProbe::default()
+    };
     let report = PreflightReport {
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
@@ -1233,11 +1246,37 @@ pub fn recommend_host_profile() -> ProfileRecommendation {
         skippy_quantize_found: false,
         llama_quantize_found: false,
         worker_python_version: None,
-        mlx_lm_found: false,
+        mlx_lm_found: worker_deps.mlx_lm_found,
         resolved_mesh_llm_bin: String::new(),
-        worker_deps: WorkerDepsProbe::default(),
+        worker_deps,
     };
     recommend_profile_from_preflight(&report)
+}
+
+/// Probe local host hardware using the default worker Python fallback and return the recommended profile.
+#[must_use]
+pub fn recommend_host_profile() -> ProfileRecommendation {
+    recommend_host_profile_with_python(Some(Path::new(crate::cli::DEFAULT_WORKER_PYTHON)))
+}
+
+/// Resolve a profile identifier against [`ProfileStore`], expanding `"auto"` to the
+/// hardware-recommended built-in profile using `worker_python` for XPU/PyTorch fallback detection
+/// (while preserving any user override saved for that built-in profile).
+///
+/// # Errors
+///
+/// Returns [`ProfileError`] if the profile does not exist or `profiles.json` cannot be read.
+pub fn resolve_profile_config_with_python(
+    jobs_dir: &Path,
+    worker_python: Option<&Path>,
+    raw_id: &str,
+) -> Result<DistillProfileConfig, ProfileError> {
+    let store = ProfileStore::for_jobs_dir(jobs_dir);
+    if raw_id.trim().eq_ignore_ascii_case("auto") {
+        let rec = recommend_host_profile_with_python(worker_python);
+        return store.get(rec.profile.as_str());
+    }
+    store.get(raw_id)
 }
 
 /// Resolve a profile identifier against [`ProfileStore`], expanding `"auto"` to the
@@ -1250,12 +1289,11 @@ pub fn resolve_profile_config(
     jobs_dir: &Path,
     raw_id: &str,
 ) -> Result<DistillProfileConfig, ProfileError> {
-    let store = ProfileStore::for_jobs_dir(jobs_dir);
-    if raw_id.trim().eq_ignore_ascii_case("auto") {
-        let rec = recommend_host_profile();
-        return store.get(rec.profile.as_str());
-    }
-    store.get(raw_id)
+    resolve_profile_config_with_python(
+        jobs_dir,
+        Some(Path::new(crate::cli::DEFAULT_WORKER_PYTHON)),
+        raw_id,
+    )
 }
 
 /// Probe host RAM, swap, GPU/Jetson/Apple Silicon topology, INA3221 power telemetry, and required CLI tools.

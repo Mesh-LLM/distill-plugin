@@ -39,7 +39,9 @@ use mesh_distill::eval_client::{
     write_eval_report,
 };
 use mesh_distill::hf_search::{HfSearchKind, search_hf_hub};
-use mesh_distill::hw_probe::{recommend_host_profile, resolve_profile_config, run_preflight};
+use mesh_distill::hw_probe::{
+    recommend_host_profile_with_python, resolve_profile_config_with_python, run_preflight,
+};
 use mesh_distill::mesh_adapter::{
     build_manifest, build_workflow_guide, resolved_plugin_name_from_env, run_mesh_plugin,
 };
@@ -506,7 +508,13 @@ fn cmd_job_plan(
     let prof = args
         .profile
         .as_deref()
-        .map(|id| resolve_profile_config(&plugin_args.resolved_jobs_dir(), id))
+        .map(|id| {
+            resolve_profile_config_with_python(
+                &plugin_args.resolved_jobs_dir(),
+                Some(&plugin_args.worker_python),
+                id,
+            )
+        })
         .transpose()?;
     let base_model = args.base_model.unwrap_or_else(|| {
         prof.as_ref()
@@ -536,12 +544,29 @@ fn cmd_job_plan(
     spec.max_wall_secs = args
         .max_wall_secs
         .or_else(|| prof.as_ref().map(|p| p.max_wall_secs));
+    if let Some(quant) = args
+        .quant_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| prof.as_ref().map(|p| p.quant_type.clone()))
+    {
+        spec.quant_type = quant;
+    }
     spec.license = args.license;
-    spec.packing = args.packing || prof.as_ref().is_some_and(|p| p.packing);
-    spec.use_liger_kernel =
-        args.use_liger_kernel || prof.as_ref().is_some_and(|p| p.use_liger_kernel);
-    spec.allow_cpu_fallback =
-        args.allow_cpu_fallback || prof.as_ref().is_some_and(|p| p.allow_cpu_fallback);
+    spec.packing = resolve_tri_flag(
+        (args.packing, args.no_packing),
+        prof.as_ref().is_some_and(|p| p.packing),
+    );
+    spec.use_liger_kernel = resolve_tri_flag(
+        (args.use_liger_kernel, args.no_use_liger_kernel),
+        prof.as_ref().is_some_and(|p| p.use_liger_kernel),
+    );
+    spec.allow_cpu_fallback = resolve_tri_flag(
+        (args.allow_cpu_fallback, args.no_allow_cpu_fallback),
+        prof.as_ref().is_some_and(|p| p.allow_cpu_fallback),
+    );
     spec.post_train = build_post_train_pipeline(PostTrainOptions {
         export_gguf,
         skippy_quantize_bin: args.skippy_quantize,
@@ -1044,7 +1069,7 @@ fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileC
             Ok(())
         }
         ProfileCmd::Recommend => {
-            let rec = recommend_host_profile();
+            let rec = recommend_host_profile_with_python(Some(&plugin_args.worker_python));
             let resolved = store.get(rec.profile.as_str())?;
             println!(
                 "{}",
@@ -1109,6 +1134,39 @@ fn run_profile_cli(plugin_args: &mesh_distill::cli::PluginArgs, action: ProfileC
     }
 }
 
+fn resolve_tri_flag(override_pair: (bool, bool), profile_default: bool) -> bool {
+    match override_pair {
+        (true, _) => true,
+        (false, true) => false,
+        (false, false) => profile_default,
+    }
+}
+
+fn build_standalone_distill_prepare(
+    args: &DistillArgs,
+    prof: Option<&DistillProfileConfig>,
+) -> PrepareOptions {
+    let recover_verified_drafts =
+        args.recover_verified_drafts || prof.is_some_and(|p| p.recover_verified_drafts);
+    PrepareOptions {
+        min_drafts: args.min_drafts,
+        verification: if args.no_grade_filter {
+            VerificationMode::Unfiltered
+        } else {
+            VerificationMode::RequireScore {
+                min_score: args.min_score,
+            }
+        },
+        draft_recovery: if recover_verified_drafts {
+            DraftRecovery::RecoverVerified
+        } else {
+            DraftRecovery::Disabled
+        },
+        secret_policy: args.secret_policy,
+        redact_emails: args.redact_emails,
+    }
+}
+
 fn build_standalone_distill_options(
     plugin_args: &mesh_distill::cli::PluginArgs,
     args: DistillArgs,
@@ -1116,32 +1174,41 @@ fn build_standalone_distill_options(
     let prof = args
         .profile
         .as_deref()
-        .map(|id| resolve_profile_config(&plugin_args.resolved_jobs_dir(), id))
+        .map(|id| {
+            resolve_profile_config_with_python(
+                &plugin_args.resolved_jobs_dir(),
+                Some(&plugin_args.worker_python),
+                id,
+            )
+        })
         .transpose()?;
+    let prepare = build_standalone_distill_prepare(&args, prof.as_ref());
     let source = resolve_distill_source(args.open_traffic, args.tasks, args.holdout_tasks)?;
-    let recover_verified_drafts =
-        args.recover_verified_drafts || prof.as_ref().is_some_and(|p| p.recover_verified_drafts);
     let export_gguf = args.export_gguf || prof.as_ref().is_some_and(|p| p.export_gguf);
+    let quant_type = args
+        .quant_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| prof.as_ref().map(|p| p.quant_type.clone()));
+    let post_train = PostTrainOptions {
+        export_gguf,
+        skippy_quantize_bin: args.skippy_quantize,
+        promote_base_report: args.promote_base_report,
+        promote_tuned_report: args.promote_tuned_report,
+        promote_eval_url: args.promote_eval_url,
+        promote_auto_serve: args.promote_auto_serve,
+        promote_eval_ctx_size: args.promote_eval_ctx_size,
+        promote_mesh_llm_bin: (args.promote_auto_serve && plugin_args.mesh_llm != "mesh-llm")
+            .then(|| std::path::PathBuf::from(&plugin_args.mesh_llm)),
+        promote_tasks: args.promote_tasks,
+        promote_slot_dir: args.promote_slot_dir,
+    };
     Ok(DistillOptions {
         captures: args.captures,
         source,
-        prepare: PrepareOptions {
-            min_drafts: args.min_drafts,
-            verification: if args.no_grade_filter {
-                VerificationMode::Unfiltered
-            } else {
-                VerificationMode::RequireScore {
-                    min_score: args.min_score,
-                }
-            },
-            draft_recovery: if recover_verified_drafts {
-                DraftRecovery::RecoverVerified
-            } else {
-                DraftRecovery::Disabled
-            },
-            secret_policy: args.secret_policy,
-            redact_emails: args.redact_emails,
-        },
+        prepare,
         work_dir: args.work_dir,
         base_model: args.base_model.unwrap_or_else(|| {
             prof.as_ref()
@@ -1168,28 +1235,21 @@ fn build_standalone_distill_options(
         max_wall_secs: args
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
+        quant_type,
         license: args.license,
-        packing: args.packing || prof.as_ref().is_some_and(|p| p.packing),
-        use_liger_kernel: args.use_liger_kernel
-            || prof.as_ref().is_some_and(|p| p.use_liger_kernel),
-        allow_cpu_fallback: args.allow_cpu_fallback
-            || prof.as_ref().is_some_and(|p| p.allow_cpu_fallback),
-        post_train: PostTrainOptions {
-            export_gguf,
-            skippy_quantize_bin: args.skippy_quantize,
-            promote_base_report: args.promote_base_report,
-            promote_tuned_report: args.promote_tuned_report,
-            promote_eval_url: args.promote_eval_url,
-            promote_auto_serve: args.promote_auto_serve,
-            promote_eval_ctx_size: args.promote_eval_ctx_size,
-            promote_mesh_llm_bin: if args.promote_auto_serve && plugin_args.mesh_llm != "mesh-llm" {
-                Some(std::path::PathBuf::from(&plugin_args.mesh_llm))
-            } else {
-                None
-            },
-            promote_tasks: args.promote_tasks,
-            promote_slot_dir: args.promote_slot_dir,
-        },
+        packing: resolve_tri_flag(
+            (args.packing, args.no_packing),
+            prof.as_ref().is_some_and(|p| p.packing),
+        ),
+        use_liger_kernel: resolve_tri_flag(
+            (args.use_liger_kernel, args.no_use_liger_kernel),
+            prof.as_ref().is_some_and(|p| p.use_liger_kernel),
+        ),
+        allow_cpu_fallback: resolve_tri_flag(
+            (args.allow_cpu_fallback, args.no_allow_cpu_fallback),
+            prof.as_ref().is_some_and(|p| p.allow_cpu_fallback),
+        ),
+        post_train,
         run_mode: if args.dry_run {
             DistillRunMode::DryRun
         } else {

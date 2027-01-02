@@ -28,7 +28,7 @@ use crate::eval_client::{
     write_eval_report,
 };
 use crate::hf_search::{HfSearchKind, search_hf_hub};
-use crate::hw_probe::{resolve_profile_config, run_preflight};
+use crate::hw_probe::{resolve_profile_config_with_python, run_preflight};
 use crate::paths::default_promoted_slot_dir;
 use crate::post_train::PostTrainOptions;
 use crate::reports::list_discovered_reports;
@@ -345,6 +345,7 @@ fn build_distill_prepare_options(
 fn build_distill_options(
     args: DistillOpArgs,
     jobs_dir: &Path,
+    worker_python: &Path,
 ) -> Result<DistillOptions, PluginError> {
     let captures: Vec<PathBuf> = args
         .capture_paths
@@ -364,7 +365,7 @@ fn build_distill_options(
     }
     let prof = match trim_non_blank(args.profile.clone()).as_deref() {
         Some(raw) => Some(
-            resolve_profile_config(jobs_dir, raw)
+            resolve_profile_config_with_python(jobs_dir, Some(worker_python), raw)
                 .map_err(|e| PluginError::invalid_params(e.to_string()))?,
         ),
         None => None,
@@ -414,6 +415,8 @@ fn build_distill_options(
         max_wall_secs: args
             .max_wall_secs
             .or_else(|| prof.as_ref().map(|p| p.max_wall_secs)),
+        quant_type: trim_non_blank(args.quant_type)
+            .or_else(|| prof.as_ref().map(|p| p.quant_type.clone())),
         license: trim_non_blank(args.license),
         packing: args
             .packing
@@ -442,8 +445,13 @@ pub(super) fn register_distill_op(router: &mut OperationRouter, supervisor: Trai
         move |args, _ctx| {
             let sup = supervisor.clone();
             Box::pin(async move {
-                let jobs_dir = sup.jobs_dir().clone();
-                let opts = build_distill_options(args, &jobs_dir)?;
+                let jobs_dir = sup.jobs_dir();
+                let worker_py = sup.worker_python();
+                let opts = tokio::task::spawn_blocking(move || {
+                    build_distill_options(args, &jobs_dir, &worker_py)
+                })
+                .await
+                .map_err(|e| PluginError::internal(format!("distill options join failed: {e}")))??;
                 let report = run_distill_async(opts, sup, DistillExecMode::StartDetached)
                     .await
                     .map_err(|e| PluginError::invalid_params(e.to_string()))?;

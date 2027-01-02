@@ -15,7 +15,7 @@ use crate::distill_flow::{
     DistillExecMode, DistillOptions, DistillRunMode, DistillSource, DistillStatus,
     run_distill_async,
 };
-use crate::hw_probe::resolve_profile_config;
+use crate::hw_probe::resolve_profile_config_with_python;
 use crate::post_train::PostTrainOptions;
 use crate::worker_log::parse_worker_progress_line;
 use crate::worker_proc::is_recorded_worker_live;
@@ -326,7 +326,8 @@ impl TrainerSupervisor {
         min_examples: usize,
     ) -> DistillOptions {
         let jobs_dir = self.jobs_dir();
-        let profile = resolve_profile_config(&jobs_dir, profile_id)
+        let worker_py = self.worker_python();
+        let profile = resolve_profile_config_with_python(&jobs_dir, Some(&worker_py), profile_id)
             .ok()
             .unwrap_or_else(|| builtin_profile_config(distill_core::DistillProfile::Edge));
         let work_dir = jobs_dir
@@ -359,6 +360,7 @@ impl TrainerSupervisor {
             lora_alpha: profile.lora_alpha,
             checkpoint_interval_steps: Some(profile.checkpoint_interval_steps),
             max_wall_secs: Some(profile.max_wall_secs),
+            quant_type: Some(profile.quant_type),
             license: None,
             packing: profile.packing,
             use_liger_kernel: profile.use_liger_kernel,

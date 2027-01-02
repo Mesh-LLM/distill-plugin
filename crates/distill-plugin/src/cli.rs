@@ -623,18 +623,30 @@ pub struct DistillArgs {
     /// Optional per-job wall-time ceiling in seconds (`60..=604800`) before clean checkpoint preemption.
     #[arg(long, value_parser = clap::value_parser!(u64).range(60..=604_800))]
     pub max_wall_secs: Option<u64>,
+    /// Target GGUF quantization scheme (defaults to profile or `Q4_K_M`).
+    #[arg(long)]
+    pub quant_type: Option<String>,
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
     /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_packing")]
     pub packing: bool,
+    /// Disable TRL sequence packing even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "packing")]
+    pub no_packing: bool,
     /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_use_liger_kernel")]
     pub use_liger_kernel: bool,
+    /// Disable Liger fused kernels even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "use_liger_kernel")]
+    pub no_use_liger_kernel: bool,
     /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_allow_cpu_fallback")]
     pub allow_cpu_fallback: bool,
+    /// Disable CPU-only fallback even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "allow_cpu_fallback")]
+    pub no_allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,
@@ -716,18 +728,30 @@ pub struct JobPlanArgs {
     /// Optional per-job wall-time ceiling in seconds (`60..=604800`) before clean checkpoint preemption.
     #[arg(long, value_parser = clap::value_parser!(u64).range(60..=604_800))]
     pub max_wall_secs: Option<u64>,
+    /// Target GGUF quantization scheme (defaults to profile or `Q4_K_M`).
+    #[arg(long)]
+    pub quant_type: Option<String>,
     /// Optional SPDX license or provenance declaration recorded in `bundle-manifest.json`.
     #[arg(long)]
     pub license: Option<String>,
     /// Enable TRL sequence packing in SFT (`packing=True`) for higher throughput on short examples.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_packing")]
     pub packing: bool,
+    /// Disable TRL sequence packing even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "packing")]
+    pub no_packing: bool,
     /// Enable Liger fused Triton/CUDA kernels (`use_liger_kernel=True`) when `liger-kernel` is installed.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_use_liger_kernel")]
     pub use_liger_kernel: bool,
+    /// Disable Liger fused kernels even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "use_liger_kernel")]
+    pub no_use_liger_kernel: bool,
     /// Explicitly allow CPU-only `LoRA` training (`bf16`/`fp32`, no `bitsandbytes`) when no GPU is available.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_allow_cpu_fallback")]
     pub allow_cpu_fallback: bool,
+    /// Disable CPU-only fallback even when enabled by the selected profile.
+    #[arg(long, conflicts_with = "allow_cpu_fallback")]
+    pub no_allow_cpu_fallback: bool,
     /// Run post-training GGUF conversion and quantization (`ExportingGguf`).
     #[arg(long)]
     pub export_gguf: bool,

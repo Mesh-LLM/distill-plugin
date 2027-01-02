@@ -443,6 +443,9 @@ pub(super) struct DistillOpArgs {
     /// Override wall-time ceiling in seconds before clean checkpoint preemption.
     #[serde(default)]
     pub(super) max_wall_secs: Option<u64>,
+    /// Override target GGUF quantization preset (defaults to profile's `quant_type` or `Q4_K_M`).
+    #[serde(default)]
+    pub(super) quant_type: Option<String>,
     /// Optional SPDX license string for `bundle-manifest.json`.
     #[serde(default)]
     pub(super) license: Option<String>,

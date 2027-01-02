@@ -252,6 +252,38 @@ describe("Rust contract alignment", () => {
     ).toEqual(rustContracts.requests.distill_dry_run);
 
     expect(
+      buildDistillPayload({
+        capturePathsRaw: "/tmp/moa-captures.jsonl",
+        workDir: "staging/distill",
+        profile: "workstation",
+        mode: "open_traffic",
+        tasksPath: "",
+        holdoutTasksPath: "",
+        baseModel: "Qwen/Qwen3-4B",
+        recipe: "sft-dpo-lora",
+        secretPolicy: "redact",
+        recoverVerifiedDrafts: true,
+        minExamples: 10,
+        maxWallSecs: 7200,
+        checkpointIntervalSteps: 50,
+        packing: false,
+        useLigerKernel: false,
+        allowCpuFallback: false,
+        exportGguf: true,
+        promoteAutoServe: false,
+        promoteBaseReportPath: "",
+        promoteTasksPath: "",
+        promoteSlotDir: "",
+        dryRun: true,
+      }),
+    ).toMatchObject({
+      profile: "workstation",
+      packing: false,
+      use_liger_kernel: false,
+      allow_cpu_fallback: false,
+    });
+
+    expect(
       buildCapturePrunePayload({
         path: "/tmp/moa-captures.jsonl",
         maxAgeDays: "30",

@@ -27,6 +27,7 @@
   let open = $state(false);
   let searchQuery = $state("");
   let filterTab = $state<FilterTab>("all");
+  let browseButton = $state<HTMLButtonElement | undefined>(undefined);
 
   const activeProfile = $derived(findProfile(profiles, selected));
   const recommendedProfile = $derived(findProfile(profiles, recommended));
@@ -69,6 +70,14 @@
   });
 
   const activeRadioId = $derived(autoMode && showAutoRow ? "__auto__" : activeProfile.id);
+  const tabStopOptionId = $derived(
+    radioOptionIds.includes(activeRadioId) ? activeRadioId : (radioOptionIds[0] ?? ""),
+  );
+
+  function closeBrowserAndRestoreFocus(): void {
+    open = false;
+    browseButton?.focus();
+  }
 
   function selectOptionById(optionId: string, closeDrawer: boolean): void {
     if (optionId === "__auto__") {
@@ -77,19 +86,19 @@
       onSelect(optionId);
     }
     if (closeDrawer) {
-      open = false;
+      closeBrowserAndRestoreFocus();
     }
   }
 
   function handleKeydown(event: KeyboardEvent & { currentTarget: HTMLElement }): void {
     if (event.key === "Escape") {
       event.preventDefault();
-      open = false;
+      closeBrowserAndRestoreFocus();
       return;
     }
     const len = radioOptionIds.length;
     if (len === 0) return;
-    const idx = Math.max(0, radioOptionIds.indexOf(activeRadioId));
+    const idx = Math.max(0, radioOptionIds.indexOf(tabStopOptionId));
     let next = -1;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (idx + 1) % len;
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (idx - 1 + len) % len;
@@ -154,6 +163,7 @@
       <button
         type="button"
         class="btn"
+        bind:this={browseButton}
         aria-expanded={open}
         aria-controls="md-profile-browser"
         onclick={() => (open = !open)}
@@ -224,7 +234,7 @@
             <button
               type="button"
               role="radio"
-              tabindex={activeRadioId === "__auto__" ? 0 : -1}
+              tabindex={tabStopOptionId === "__auto__" ? 0 : -1}
               class={["row", autoMode && "selected"]}
               aria-checked={autoMode}
               onclick={() => selectOptionById("__auto__", true)}
@@ -243,7 +253,7 @@
             <button
               type="button"
               role="radio"
-              tabindex={!autoMode && activeRadioId === item.id ? 0 : -1}
+              tabindex={tabStopOptionId === item.id ? 0 : -1}
               class={["row", !autoMode && selected === item.id && "selected"]}
               aria-checked={!autoMode && selected === item.id}
               onclick={() => selectOptionById(item.id, true)}
